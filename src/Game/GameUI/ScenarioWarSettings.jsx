@@ -201,12 +201,16 @@ const ScenarioWarSettings = ({ value, gameDate = "", onChange }) => {
             <option value="">Automatic (read off the date)</option>
             <option value="front">Fronts</option>
             <option value="swarm">Swarms</option>
+            <option value="army">Armies</option>
           </select>
           <div style={{ ...hintStyle, marginTop: "0.3rem" }}>
             Read off the game date: <span>{dateWarfare === "swarm" ? <>Swarms</> : <>Fronts</>}</span>
           </div>
           <div style={{ ...hintStyle, marginTop: "0.3rem" }}>
             Before {FRONTS_FROM_YEAR} a war&apos;s troops come as swarms: groups, each under a general of its own, not a line where the two sides meet. Each troop still moves and fights as it would on a front, and players can deploy either way in the war room.
+          </div>
+          <div style={{ ...hintStyle, marginTop: "0.3rem" }}>
+            Armies: a war is fought by named armies — the 1st Prussian Army, the 4th Prussian Army — each one block on the map with its divisions, commander and objective. When two enemy armies meet, a battle is fought between them.
           </div>
         </div>
         <div>

@@ -118,6 +118,10 @@ const LazyCountryPanel = lazy(() =>
 const LazyAfterActionReports = lazy(() =>
   import("./afterAction.jsx").then((module) => ({ default: module.AfterActionReports })),
 );
+// A war's summary, put before the player once as the war ends (warSummary.jsx).
+const LazyWarSummaries = lazy(() =>
+  import("./warSummary.jsx").then((module) => ({ default: module.WarSummariesAuto })),
+);
 const LazyWarRoomPanel = lazy(() =>
   import("./warRoom.jsx").then((module) => ({ default: module.WarRoomPanel })),
 );
@@ -863,6 +867,9 @@ const Main = ({
       )}
       <Suspense fallback={null}>
         <LazyAfterActionReports />
+      </Suspense>
+      <Suspense fallback={null}>
+        <LazyWarSummaries />
       </Suspense>
       <Suspense fallback={null}>
         {shouldLoadWarRoom && (

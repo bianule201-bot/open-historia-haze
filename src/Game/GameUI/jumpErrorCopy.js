@@ -13,5 +13,11 @@ export const playerFacingJumpError = (error) => {
     return "The AI described a political change but did not update the Political World to match it. Nothing was written. Retry the time skip; the technical reason is saved in Diagnostics.";
   }
 
+  // A request cut off before it answered (the AI connection closed or a
+  // provider aborted it) is a failed skip, not a player cancel: say so plainly.
+  if (/abort/i.test(message)) {
+    return "The AI request ended before it answered. Nothing was written. Try the time skip again.";
+  }
+
   return message;
 };

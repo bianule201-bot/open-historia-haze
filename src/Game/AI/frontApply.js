@@ -329,6 +329,8 @@ const foreseen = new globalThis.Map();
 // as it always was and the engine runs after it.
 export const forecastTurnFronts = async ({ world = {}, game = {}, campaignId = "", toDate = "", requestedDays = 0, loadRegions = null, signal = null, given = [] } = {}) => {
   if (!frontsOn() || !fighting(world)) return null;
+  // A war fought by named armies (runtime/armies.js) is not fought on battlefields.
+  if (warfareOf(world, clean(toDate) || clean(game?.gameDate)) === "army") return null;
   const fromDate = clean(game?.gameDate);
   const target = clean(toDate) || fromDate;
   const round = (Number(game?.round) || 1) + 1;
@@ -417,6 +419,8 @@ export const applyTurnFronts = async ({
   warUpdates = [],
 } = {}) => {
   if (!frontsOn()) return null;
+  // A war fought by named armies (runtime/armies.js) is not fought on battlefields.
+  if (warfareOf(baseWorld, clean(baseGame?.gameDate)) === "army") return null;
   const startedAt = Date.now();
   const fromDate = clean(baseGame?.gameDate);
   const toDate = clean(nextGame?.gameDate) || fromDate;
@@ -877,6 +881,7 @@ export const warRoomChartFor = async ({ world = {}, game = {}, campaignId = "", 
 // returns, its `battlefields` null when the map could not be read.
 export const openScenarioFronts = async ({ world = {}, game = {}, campaignId = "", loadRegions = null } = {}) => {
   if (!frontsOn() || !scenarioFrontsPending(world)) return null;
+  if (warfareOf(world, clean(game?.gameDate || game?.startDate)) === "army") return null;
   let front = null;
   return buildScenarioFronts({
     world,

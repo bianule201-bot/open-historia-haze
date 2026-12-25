@@ -54,6 +54,82 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // The "army" war style (runtime/armies.js, AI/armyTurn.js, Map/ArmyLayer.jsx,
+    // Selection/Armies.jsx): named armies, square blocks in the nation's colour,
+    // their card with divisions and orders, and the battle report.
+    id: "2026-12-named-armies",
+    kind: "major",
+    date: "2026-12-25",
+    banners: [
+      {
+        title: "Named Armies",
+        subtitle: "A war fought by armies, not fronts",
+        lead: "A new war style fights a war with whole named armies, such as the 1st French Army. Each one is a solid square counter on the map in its country's colour, with an arrow showing where it marches.",
+        palette: { accent: "#c0392b", ink: "#f7f6f0", soft: "#fcd34d", ground: "#14110f", card: "#1f1a17", buttonInk: "#ffffff" },
+        sections: [
+          {
+            heading: "On the map",
+            icon: "flag",
+            items: [
+              "Choose Armies under How its wars are fought in a scenario's Features tab, then start a new game.",
+              "Each army is one clean counter: a rounded block in its country's colour with a white mark on its face for its main arm (a crossed X for infantry, a slash for cavalry, a dot for artillery). No cards, ring or pennant cover it, and no men count or battle result is written on it; a routed army has a dashed rim.",
+              "A coloured arrow with a dark edge shows where an army is marching. A routed army falls back away from the enemy armies and does not fight again while it falls back: its arrow points to the ground it is falling back to, and the block moves there each turn. A province a battle's winner takes is shown in wider stripes of the occupier's colour and its old owner's colour, with a thin edge in the occupier's colour, until peace. When a war ends, no contested or occupied land is left between its two sides: land the peace gives back returns to its owner in full, land the winner keeps through the peace is no longer contested, and no claim stripe or occupation is left. A routed army falls back only inside its own country or an allied country, never deeper into enemy land. The game and the AI are told when an army is routed: it is falling back to regroup and cannot fight or take ground, and the turn's report says where it falls back to. When a war ends, a summary shows the whole war: the men mobilised, the casualties, the battles won and lost, and the places taken on each side.",
+              "An army that marches into an enemy province with no strong enemy army near it takes the province without a battle. It is occupied under the same rule, shown in stripes until peace, and the turn's events note it.",
+              "Armies that stand close together are spread around their spots so their blocks do not cover each other. The spread is fixed on the ground, so a block keeps its place when you zoom in or out.",
+              "Each counter keeps one size at play zoom and gets smaller, never bigger, when you zoom far out, so the counters do not crowd the map. Its name shows below it on a dark rounded plate, only when you are zoomed in.",
+              "Army blocks and armies stay on land: a place in the sea moves to the nearest land.",
+              "No result is written on the map: click a counter to open its card and battle report, where the verdict and the story of the battle are shown.",
+              "Select one of your armies and it gets white corner brackets, a dotted circle for its march reach, and a small red cross on each enemy army inside that reach.",
+              "The army blocks are solid and stay on top of the map's colour fills, so the map is not seen through them.",
+              "Each turn the armies march and fight on their own; the turn's events list each battle, the provinces occupied and any new army raised.",
+              "The game tells the AI about the named armies, where each one really stands and what it is attacking, so the turn's story names them and does not put them in another place.",
+              "Old war units stay hidden in this style, so only the armies fighting the war show.",
+            ],
+          },
+          {
+            heading: "Their card and orders",
+            icon: "swords",
+            items: [
+              "Click an army to see its commander, its goal, the region it stands in, its experience and every division: infantry, cavalry, artillery and more.",
+              "Order one of your armies to advance to a spot you click, hold, dig in, retreat, or attack an enemy army. Its commander answers in the card.",
+              "The arrow turns at once toward the block of the enemy army you pick to attack, even when armies stand close and their blocks are spread apart. On the next turn the army marches on that enemy and fights it, even when another enemy stands nearer.",
+              "The card shows the army's arms as a thin stacked colour bar and its level with chevrons. Each order button has a small symbol: a right arrow for advance, a square for hold, a pick for dig in, a left arrow for retreat and crossed swords for attack.",
+              "Change a commander: pick another general from those free, and he takes over at once with no battle experience of his own. You can also rename the current commander, or talk to him: he answers with his army's real state.",
+              "Disband one of your armies, or merge a friendly army within reach into another: the armies' men are added together, and the bigger army takes a new name, such as the Army of the Rhine. It keeps its commander and its place.",
+              "When a country is no longer at war, its field armies are demobilised: they leave the map at the end of the turn, and the timeline notes it.",
+              "Armies gain experience in battle and rise from Green to Seasoned, Veteran and Elite, which makes them fight a little better. A commander also gains experience from every battle he fights, and a veteran commander makes his army stronger.",
+              "A new army musters: it is raised at about a third of its full strength and fills up over the days that follow. Its card shows the men it has and the full strength it is mustering to.",
+              "The advisor knows the named armies and how they fight: their strength, experience, orders, the provinces they occupy and their latest battles.",
+            ],
+          },
+          {
+            heading: "Battles",
+            icon: "star",
+            items: [
+              "Armies form at war within realistic limits: at most 2 people in every 1000 serve in the field armies, never more than 300,000 men, and the field force is also held to a part of the men the country can put under arms. Two enemy armies that meet fight a named battle.",
+              "Each battle is named after the place where it was fought. When more than one battle is fought in the same region, the first keeps the region's name and the others get a random name of their own, such as the Battle of the Red Field. Each battle gets a verdict: Decisive victory, Victory, Pyrrhic victory, Stalemate, Defeat or Decisive defeat, with one short line. The battle report shows the verdict for both sides.",
+              "The verdict follows the battle's real numbers and clear rules: Stalemate when the two sides were nearly equal in power and the beaten side lost over 20% of its men. A Decisive victory needs the winner's battle power to be at least 1.55 times the loser's and the winner to lose 16% of its men or less. A Pyrrhic victory needs the winner to lose at least 25% of its own men, or to lose at least as many men in number as the loser and at least 15% of its own men. Any other win is a Victory.",
+              "An overwhelming win with light losses is never called Pyrrhic: a big army that loses more men in number than a tiny beaten army, but only a small share of its own men, gets the verdict its numbers give it.",
+              "Who wins follows clear rules, not luck: the size of each army, its training (quality), its battle experience and its commander's experience decide the fight. The defender has the advantage of the ground, and luck only shades the result a little.",
+              "When a new battle is fought, the two counters charge at each other on the map: dust, a clash burst, rising smoke, the loser driven back, and a verdict tag. Click to skip it. Battles of other countries that are on screen get only the burst and a little smoke; battles off screen get nothing beyond their pin. With Reduce motion on, nothing moves: the smoke and the verdict tag only fade in and out.",
+              "The battle report has a new look: the two sides at the top in their country's colours with a VS mark, the verdict as a stamp, a loss bar beside each side's losses, the heaviest-hit division gently tinted, and the story on a warm paper panel like a dispatch.",
+              "The battle report lists what each side lost, division by division, and tells how the battle took place as a story: how it opened with guns, horse and foot, where the fighting was hardest, the turning point, why the winner won and what it cost. The story follows the battle on the ground: it says a side fought on its own ground only when it really did, and quotes the battle's real losses. The AI writes a fresh account for each battle; without AI the game tells it from the battle's numbers.",
+              "The battle event on the time skip timeline tells the same story, with the verdict for both sides. The battle report and its event always give the same verdict, and an old battle in a save is corrected to fit its real losses.",
+            ],
+          },
+          {
+            heading: "Time skips",
+            icon: "star",
+            items: [
+              "When a time skip cannot start or finish, the reason now shows at the top of the Timeline panel, above the skip buttons. It used to sit below them, out of view, so a fast failure looked like nothing happened.",
+              "An AI request that ends before it answers is now reported as a failed skip with the reason, not quietly treated as a cancel. The technical reason is also saved in Diagnostics.",
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
     // "remove the reccomended thing from command code on the popup when you start a game and dont have a configured key"
     // (the owner, 2026-11-10): GameUI/apiSetupPrompt.jsx ChoiceCard has no recommended badge or highlight.
     id: "2026-11-setup-choices-alike",

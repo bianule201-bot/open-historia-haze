@@ -57,12 +57,16 @@ export const POSTURE_LABEL = {
 
 const MODE_HINT = {
   deploy: "Click the map to place your unit",
+  "army-place": "Click the map to muster your army there",
+  "army-order-place": "Click the map to send this army there",
   "admin-place": "Click the map to move this unit",
   "structure-place": "Click the map where this structure really is",
 };
 // The same instruction where there is no mouse to click with.
 const TOUCH_MODE_HINT = {
   deploy: "Tap the map to place your unit",
+  "army-place": "Tap the map to muster your army there",
+  "army-order-place": "Tap the map to send this army there",
   "admin-place": "Tap the map to move this unit",
   "structure-place": "Tap the map where this structure really is",
 };
@@ -237,6 +241,14 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
   const [deployStrength, setDeployStrength] = useState(100);
   const [deployComposition, setDeployComposition] = useState("");
   const [deployName, setDeployName] = useState("");
+  // Mustering a named army (runtime/armies.js): its shape, its commander, what
+  // it is meant to do, and its first divisions. The place is clicked on the map.
+  const [armyName, setArmyName] = useState("");
+  const [armyCommander, setArmyCommander] = useState("");
+  const [armyObjective, setArmyObjective] = useState("");
+  const [armyInfantry, setArmyInfantry] = useState(12000);
+  const [armyCavalry, setArmyCavalry] = useState(2000);
+  const [armyArtillery, setArmyArtillery] = useState(1000);
   const isMobile = useIsMobile();
   const isTouch = useTouchPrimary();
   // On a phone, either way up, the deploy form scrolls with the units under
@@ -306,6 +318,28 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
         strength: Math.max(1, Math.min(100, Number(deployStrength) || 100)),
         name,
         composition: deployComposition.trim(),
+      },
+    });
+    setOpen(false);
+  };
+
+  const startArmyDeploy = () => {
+    if (turnRunning || !playerCode) return;
+    const divisions = [
+      { type: "infantry", men: Number(armyInfantry) },
+      { type: "cavalry", men: Number(armyCavalry) },
+      { type: "artillery", men: Number(armyArtillery) },
+    ].filter((division) => Number.isFinite(division.men) && division.men > 0);
+    if (!divisions.length) return;
+    setInteractionMode({
+      kind: "army-place",
+      params: {
+        owner: playerCode,
+        countryName: polityDisplayName(playerCode),
+        name: armyName.trim(),
+        commander: armyCommander.trim(),
+        objective: armyObjective.trim(),
+        divisions,
       },
     });
     setOpen(false);
@@ -481,6 +515,59 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
                 {TURN_RUNNING_NOTE}
               </div>
             )}
+          </div>
+
+          {/* Named army muster (the "army" war style): one block on the map with
+              its divisions, commander and objective. */}
+          <div style={{ background: "rgba(255,255,255,0.05)", borderRadius: "8px", padding: "8px", marginBottom: "10px" }}>
+            <div style={{ fontSize: "11px", color: "rgba(255,255,255,0.6)", marginBottom: "6px" }}>Muster an army</div>
+            <input
+              type="text"
+              className="oh-tap-row"
+              value={armyName}
+              placeholder="Army name, e.g. 1st Army (optional)"
+              onChange={(e) => setArmyName(e.target.value)}
+              style={{ width: "100%", boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "12px", marginBottom: "6px" }}
+            />
+            <input
+              type="text"
+              className="oh-tap-row"
+              value={armyCommander}
+              placeholder="Commander (optional)"
+              onChange={(e) => setArmyCommander(e.target.value)}
+              style={{ width: "100%", boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "12px", marginBottom: "6px" }}
+            />
+            <input
+              type="text"
+              className="oh-tap-row"
+              value={armyObjective}
+              placeholder="Objective (optional)"
+              onChange={(e) => setArmyObjective(e.target.value)}
+              style={{ width: "100%", boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "12px", marginBottom: "6px" }}
+            />
+            <div style={{ display: "flex", gap: "4px", marginBottom: "6px" }}>
+              {[["Infantry", armyInfantry, setArmyInfantry], ["Cavalry", armyCavalry, setArmyCavalry], ["Artillery", armyArtillery, setArmyArtillery]].map(([label, value, setter]) => (
+                <label key={label} style={{ flex: 1, fontSize: "10px", color: "rgba(255,255,255,0.55)" }}>
+                  {label}
+                  <input
+                    type="number"
+                    className="oh-tap-row"
+                    min={0}
+                    value={value}
+                    onChange={(e) => setter(e.target.value)}
+                    style={{ width: "100%", boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "3px", fontSize: "11px", marginTop: "2px" }}
+                  />
+                </label>
+              ))}
+            </div>
+            <button
+              className="oh-tap-row"
+              onClick={startArmyDeploy}
+              disabled={turnRunning}
+              style={{ width: "100%", background: "rgba(192,57,43,0.4)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", color: turnRunning ? "rgba(255,255,255,0.4)" : "white", cursor: turnRunning ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: 600, padding: "6px 0" }}
+            >
+              Muster on map →
+            </button>
           </div>
 
           <div style={scrollAsOne ? undefined : { overflowY: "auto", flex: 1 }}>

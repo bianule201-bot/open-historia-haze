@@ -5,6 +5,11 @@ import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { onRegionSelected, onOceanClicked, dismissRegionPopup } from "../Selection/Regions";
 import { onUnitSelected, dismissUnitPopup } from "../Selection/Units";
 import { onFeatureSelected, dismissFeaturePopup } from "../Selection/Features";
+import { onArmySelected, dismissArmyPopup } from "../Selection/Armies.jsx";
+import { ARMY_BLOCK_LAYER_ID } from "./ArmyLayer.jsx";
+import { createArmy, setArmyOrder } from "../../runtime/armies.js";
+import { warfareOf } from "../../runtime/warSettings.js";
+import { mutateWorldState } from "../../runtime/gameState.js";
 import { saveSettledStructure } from "../../runtime/structurePlacement.js";
 import {
   getInteractionMode,
@@ -12,6 +17,7 @@ import {
   clearInteractionMode,
   deployUnit,
   placeUnitAdmin,
+  getPlayerCode,
   UNIT_NOT_SAVED,
 } from "./unitsController.js";
 import { recordMapTrace, recordMapWork } from "../../runtime/mapPerfTrace.js";
@@ -283,7 +289,7 @@ const shallowEqualColors = (a, b) => {
 // missing-image resolver can rebuild any tile the style asks for — including
 // after the globe/mercator toggle remounts the map and its images are gone.
 const STRIPE_PREFIX = "oh-stripes-";
-const STRIPE_BAND_PX = 8;
+const STRIPE_BAND_PX = 10;
 
 const stripeImageId = (rgbList) => STRIPE_PREFIX + rgbList.map((rgb) => rgb.join("_")).join("-");
 
@@ -388,7 +394,7 @@ const POLITICAL_FILL_OPACITY = buildPoliticalFillOpacity();
 // A region whose fill something else is drawing in its place: the hand-over
 // sweep, or a battlefield's ground (frontGround.js).
 const FILL_HIDDEN = ["boolean", ["feature-state", "ownershipTransitionHidden"], false];
-const DISPUTED_STRIPE_OPACITY = 0.22;
+const DISPUTED_STRIPE_OPACITY = 0.26;
 
 // Experiment F: stop drawing the stock GeoJSON fallback and the stock vector
 // tile fill at the same zoom. The previous z4->z5 alpha crossfade painted two
@@ -1013,10 +1019,14 @@ const WorldMap = ({ isGlobe = false }) => {
   ], [currentLabelZoom, legacyPtrOwnerFilter, visibleDerivedOwnerFilter]);
 
   const handleRegionClick = useCallback(async (event) => {
-    const unitsAt = () =>
-      map.getLayer("units-fill")
+    // In the "army" war style the old unit counters are hidden (Units.jsx), so
+    // they neither show nor take a click.
+    const unitsAt = () => {
+      if (warfareOf(getWorldStateSnapshot() ?? {}, "") === "army") return [];
+      return map.getLayer("units-fill")
         ? map.queryRenderedFeatures(event.point, { layers: ["units-fill"] })
         : [];
+    };
 
     // Resolve the province under this click using the existing region layer
     // stack. Fully authored worlds must never fall through to leftover GADM Earth.
@@ -1160,19 +1170,88 @@ const WorldMap = ({ isGlobe = false }) => {
       });
       return;
     }
+
+    // Send one of the player's armies to a clicked spot (army card -> Advance
+    // to spot; runtime/armies.js setArmyOrder).
+    if (mode.kind === "army-order-place") {
+      clearInteractionMode();
+      const armyId = String(mode.params?.armyId ?? "");
+      if (!armyId) return;
+      const place = resolveRegionHit();
+      void mutateWorldState((world) => {
+        const armies = Array.isArray(world?.armies) ? world.armies : [];
+        const index = armies.findIndex((army) => army.id === armyId);
+        if (index < 0) return world;
+        const nextArmy = setArmyOrder(armies[index], "advance", {
+          lng: clicked.lng,
+          lat: clicked.lat,
+          placeName: place?.regionName || "",
+        });
+        if (!nextArmy || nextArmy === armies[index]) return world;
+        const nextArmies = armies.slice();
+        nextArmies[index] = nextArmy;
+        return { ...world, armies: nextArmies };
+      }).catch((error) => logDebugEvent("warn", "[army] Advance order failed.", error));
+      return;
+    }
+
+    // Muster a named army where the player clicks (Forces panel -> Muster an
+    // army; runtime/armies.js holds its record in world.armies).
+    if (mode.kind === "army-place") {
+      clearInteractionMode();
+      const params = mode.params ?? {};
+      const owner = params.owner || getPlayerCode() || "";
+      if (!owner) return;
+      const place = resolveRegionHit();
+      void mutateWorldState((world) => {
+        const armies = Array.isArray(world?.armies) ? world.armies : [];
+        const army = createArmy(armies, {
+          owner,
+          countryName: params.countryName || "",
+          name: params.name,
+          commander: params.commander,
+          objective: params.objective,
+          lng: clicked.lng,
+          lat: clicked.lat,
+          regionId: place?.regionId || "",
+          regionName: place?.regionName || "",
+          divisions: params.divisions,
+        });
+        if (!army) return world;
+        return { ...world, armies: [...armies, army] };
+      }).catch((error) => logDebugEvent("warn", "[army] Mustering failed.", error));
+      return;
+    }
     const unitHits = unitsAt();
     if (unitHits.length) {
       dismissRegionPopup();
       dismissFeaturePopup();
+      dismissArmyPopup();
       onUnitSelected({ id: unitHits[0].properties.id, lngLat: event.lngLat });
       return;
     }
 
     dismissUnitPopup();
 
+    // A named army block or its name plate (ArmyLayer.jsx) takes the click
+    // before a region does.
+    const armyLayerIds = [ARMY_BLOCK_LAYER_ID, "armies-name"].filter((id) => map.getLayer(id));
+    const armyHits = armyLayerIds.length
+      ? map.queryRenderedFeatures(event.point, { layers: armyLayerIds })
+      : [];
+    if (armyHits.length) {
+      dismissRegionPopup();
+      dismissFeaturePopup();
+      const props = armyHits[0].properties ?? {};
+      onArmySelected({ id: String(props.id ?? ""), lng: clicked.lng, lat: clicked.lat });
+      return;
+    }
+    dismissArmyPopup();
+
     const featureHit = featureAt();
     if (featureHit) {
       dismissRegionPopup();
+      dismissArmyPopup();
       onFeatureSelected(featureHit);
       return;
     }
@@ -2188,7 +2267,7 @@ const WorldMap = ({ isGlobe = false }) => {
           properties: {
             ...props,
             _fillColor: liveOwner ? ownerColorCss(liveOwner) : NEUTRAL_LAND_COLOR,
-            ...(stripes ? { _stripes: stripes } : {}),
+            ...(stripes ? { _stripes: stripes, _claimEdge: liveOwner ? ownerColorCss(liveOwner) : NEUTRAL_LAND_COLOR } : {}),
           },
         };
       }),
@@ -3483,6 +3562,18 @@ const WorldMap = ({ isGlobe = false }) => {
             paint={{
               "fill-pattern": ["get", "_stripes"],
               "fill-opacity": customActive && worldKnown ? DISPUTED_STRIPE_OPACITY : 0,
+            }}
+          />
+          <Layer
+            id="custom-regions-claimed-edge"
+            type="line"
+            beforeId={hasMapLayer("polity-boundaries-shadow") ? "polity-boundaries-shadow" : undefined}
+            filter={["has", "_claimEdge"]}
+            layout={{ "line-cap": "round", "line-join": "round" }}
+            paint={{
+              "line-color": ["get", "_claimEdge"],
+              "line-width": 1.4,
+              "line-opacity": customActive && worldKnown ? 0.55 : 0,
             }}
           />
         </Source>

@@ -145,6 +145,29 @@ test("a battlefield's taken ground lies over the fills and under the borders, it
   assert.equal(new Set(MAP_LAYER_ORDER).size, MAP_LAYER_ORDER.length, "no layer is listed twice");
 });
 
+test("the army style's pieces lie above the political fills and cities, reach under arrows, names on top", () => {
+  const armyLayers = [
+    "armies-reach-casing",
+    "armies-reach-line",
+    "armies-arrow-casing",
+    "armies-arrow-line",
+    "armies-arrow-head",
+    "armies-block",
+    "armies-target-mark",
+    "armies-selected",
+    "armies-name",
+  ];
+  for (const id of armyLayers) assert.ok(index(id) >= 0, `${id} is missing from canonical order`);
+  assert.deepEqual([...armyLayers].sort((a, b) => index(a) - index(b)), armyLayers);
+  for (const id of armyLayers) {
+    assert.ok(index(id) > index("regions-fill"));
+    assert.ok(index(id) > index("seasons-tint"));
+    assert.ok(index(id) > index("cities-labels"));
+    assert.ok(index(id) > index("markers-labels-local"));
+    assert.ok(index(id) < index("units-fill"));
+  }
+});
+
 test("PTR-0 polity text renderer stays above legacy polity labels and below cities", () => {
   assert.ok(index("polity-text-renderer") > index("country-labels"));
   assert.ok(index("polity-text-renderer") < index("cities-shapes"));

@@ -20,6 +20,7 @@ import { waterTypeIds } from "../../runtime/regionTypes.js";
 import { isPendingAction, selectFocusPowers } from "./regionFocus.js";
 import { filterChatsVisibleTo } from "./chatVisibility.js";
 import { buildForcePostureText } from "./forcePosture.js";
+import { armiesPostureText } from "./armyTurn.js";
 import { regionNamer, unitHandles } from "./nameRefs.js";
 import { describePlayerGroupForPrompt } from "../../runtime/groups.js";
 import { isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
@@ -3054,6 +3055,11 @@ export const buildPromptContext = async (bundle, {
   if (wants("forcePosture")) {
     result.forcePosture = await (async () => {
       const world = normalizeWorldState(bundle.world);
+      // The "army" war style hides the old units and puts named armies on the
+      // map: the forces a task is shown are those armies, its own list is not
+      // the blank one the hidden units would make it.
+      const armiesPosture = armiesPostureText(world, normalizeString(bundle.game?.country), normalizeString(bundle.game?.gameDate || bundle.game?.startDate));
+      if (armiesPosture) return armiesPosture;
       const owners = [
         normalizeString(bundle.game?.country),
         ...normalizeArray(world.units).map((unit) => normalizeString(unit.ownerCode)),

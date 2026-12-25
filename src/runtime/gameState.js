@@ -10,6 +10,8 @@ import { normalizeCallsToArms } from "./alliances.js";
 import { normalizePeaceOffers, normalizePeaceTreaties, normalizeReparations } from "./peaceTerms.js";
 import { normalizeWarWeariness } from "./warWeariness.js";
 import { normalizeWarResources } from "./warResources.js";
+import { normalizeArmies, normalizeArmyBattles, normalizeArmyOccupations } from "./armies.js";
+import { normalizeWarSummaries } from "./warSummary.js";
 import { normalizeAttrition } from "./attrition.js";
 import { eraSettingOf, normalizeWarSettings } from "./warSettings.js";
 import { normalizeClimateZones, normalizeFortifications, normalizeFreezingRegions, normalizeTerrainAreas, normalizeZoneWeather } from "./warGeography.js";
@@ -183,6 +185,18 @@ export const WORLD_DEFAULTS = {
   // and rendered as map markers beside the stock cities. Stored here so they
   // share every existing read/write/poll/normalize path, exactly like units.
   markers: [],
+  // Named field armies (runtime/armies.js) for the "army" war style: each one
+  // feature on the map — the 1st Prussian Army, the 4th Prussian Army — with a
+  // commander, an objective and its divisions. And the battles they fought
+  // (world.armyBattles[]), each with its name and its losses division by division.
+  armies: [],
+  armyBattles: [],
+  // Provinces held by the winner of an army battle (runtime/armies.js),
+  // occupied only until a peace ends that war.
+  armyOccupations: [],
+  // The record of each war as it ends (runtime/warSummary.js): mobilised men,
+  // losses and places taken, for the war summary the screen shows.
+  warSummaries: [],
   // Documents held by the governments they were addressed to (runtime/reports.js):
   // a secret pact, a letter, an intelligence assessment. Written by events
   // (impacts.reports); read by an audience through visibleTo. Listed in the
@@ -4607,6 +4621,10 @@ export const normalizeWorldState = (world) => {
       })
       .filter(Boolean),
     markers: normalizeMarkers(nextWorld.markers),
+    armies: normalizeArmies(nextWorld.armies),
+    armyBattles: normalizeArmyBattles(nextWorld.armyBattles),
+    armyOccupations: normalizeArmyOccupations(nextWorld.armyOccupations),
+    warSummaries: normalizeWarSummaries(nextWorld.warSummaries),
     reports: normalizeReports(nextWorld.reports),
     chatKnowledgeCursors: (() => {
       const source = nextWorld.chatKnowledgeCursors;

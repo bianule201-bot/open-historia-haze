@@ -259,7 +259,9 @@ import { CAPTURE_REACH_KM, findNarratedCaptures, mayNarrateCapture, statedAnnexa
 import { EVENT_PLACES_RULE, findEventPlace, findEventPlaces, placesAsWritten, readEventPlace } from "./eventPlaces.js";
 import { normalizeEventPlaces } from "../../runtime/eventPlaces.js";
 import { describeTravelPace, eraOf, kmOnMap, seaShareOf } from "../../runtime/unitMotion.js";
-import { eraSettingOf } from "../../runtime/warSettings.js";
+import { eraSettingOf, warfareOf } from "../../runtime/warSettings.js";
+import { armiesPromptBlock, armyTurnEvents, armyTurnRng, runArmyTurn } from "./armyTurn.js";
+import { applyBattleVerdict } from "../../runtime/armies.js";
 import { PLACEMENT_DIRECTIVE, describeApproximatePlacement, describeOtherKind, distanceKm as placementDistanceKm, hashText as placementHash, homeWaters, isOpenSea, nearestInteriorPoint, nearestSea, pointInGeometry, regionWithinContainer, resolvePlacement, resolveRegionPlacement, seasForMap } from "./placement.js";
 import { loadWorldCities } from "./worldCities.js";
 import { FOOTPRINT_KM, obstaclesOf, spaceOut } from "../../runtime/featureSpacing.js";
@@ -3162,6 +3164,9 @@ ${brief}`);
   // what happened on them by date.
   const fronts = frontsLiveBlock(world, game, variables.frontsForecast ?? null, { orderLines: !rulesAbove });
   if (fronts) blocks.push(fronts);
+  // The named armies of the "army" war style (armyTurn.js): "" in every other style.
+  const armiesBlock = armiesPromptBlock(world, game);
+  if (armiesBlock) blocks.push(armiesBlock);
   // What its wars are fought without (the Wars feature): "" when the scenario has air units and navies.
   const warParts = warPartsOffBlock();
   if (warParts) blocks.push(warParts);
@@ -10574,6 +10579,86 @@ const applySimulationResult = async ({
   nextWorld = await citiesFollowCountries({ world: nextWorld, baseWorld, game: nextGame, campaignId, loadRegions: createRenderedRegionsReader() });
   // And a country the player has come into conflict with is asked for its sheet, so that the war has its people and its economy to go by.
   requestConflictSheets(nextWorld, nextGame);
+  // The "army" war style (runtime/armies.js through AI/armyTurn.js): wars raise
+  // named armies, they march, and where two enemies meet a battle is fought and
+  // kept in world.armyBattles. Touches nothing unless the scenario chose it.
+  const armyEventIds = [];
+  if (warfareOf(nextWorld, nextGame.gameDate) === "army") {
+    const beforeArmies = nextWorld;
+    try {
+      const places = await loadRegionCatalog().catch(() => []);
+      // The small land grid keeps armies and battlefields on land
+      // (runtime/armyLand.js); without it, places are left as they are.
+      const landGrid = await import("../../runtime/armyLand.js").then((module) => module.loadLandGrid()).catch(() => null);
+      const armyFromDate = baseGame.gameDate || baseGame.startDate || "";
+      const armyToDate = nextGame.gameDate || nextGame.startDate || "";
+      nextWorld = runArmyTurn(nextWorld, {
+        fromDate: armyFromDate,
+        toDate: armyToDate,
+        playerCountry: nextGame.country || baseGame.country || "",
+        places,
+        landGrid,
+        // The same turn fights the same battles when it is applied again.
+        rng: armyTurnRng(`${campaignId}|${nextGame.round || 0}|${armyFromDate}`),
+      });
+      // What the armies did this turn joins the turn's events, so its timeline
+      // shows every battle, occupied province and newly raised army, like any
+      // other event of the turn. Like the life cycle's events they carry no
+      // impacts and stay off the Intervene journal: a replay runs the armies again.
+      const knownEventIds = new Set(nextEvents.map((event) => event?.id));
+      for (const event of armyTurnEvents(beforeArmies, nextWorld, {
+        date: armyToDate,
+        playerCountry: nextGame.country || baseGame.country || "",
+      })) {
+        const entry = normalizeEventEntry(event, freshEvents.length);
+        if (!entry || knownEventIds.has(entry.id)) continue;
+        knownEventIds.add(entry.id);
+        freshEvents.push(entry);
+        nextEvents.push(entry);
+        armyEventIds.push(entry.id);
+      }
+      if (armyEventIds.length) {
+        nextWorld = withLatestTurnEventIds(nextWorld, (ids) => [...ids, ...armyEventIds]);
+      }
+    } catch (error) {
+      console.warn("[armies] the army turn could not be run; the finished turn is kept.", error);
+    }
+    // New battles carry a verdict from their numbers at once; the AI is asked
+    // for its own verdict and one short line, written into the world when it
+    // answers (AI/armyAI.js). With no AI, the numbers' verdict stays. Only the
+    // battles fought this turn are asked about, never the older ones again.
+    try {
+      const beforeBattleIds = new Set((beforeArmies.armyBattles || []).map((battle) => battle?.id).filter(Boolean));
+      const newBattles = (nextWorld.armyBattles || []).filter((battle) => battle?.id && !beforeBattleIds.has(battle.id) && battle?.verdict?.by !== "ai");
+      if (newBattles.length) {
+        const askedCampaign = activeCampaignId();
+        const language = normalizeString(nextGame.language || nextWorld.language || "");
+        void import("./armyAI.js")
+          .then(({ decideArmyBattleVerdicts }) => decideArmyBattleVerdicts(newBattles, { language }))
+          .then((verdicts) => {
+            if (!verdicts || !Object.keys(verdicts).length) return null;
+            if (activeCampaignId() !== askedCampaign) return null;
+            return mutateWorldState((world) => {
+              const battles = Array.isArray(world?.armyBattles) ? world.armyBattles : [];
+              let changed = false;
+              const next = battles.map((battle) => {
+                const verdict = verdicts[battle?.id];
+                if (!verdict || battle?.verdict?.by === "ai") return battle;
+                changed = true;
+                // The AI's summary of how the battle took place replaces the
+                // numbers' own account in the battle report. Its verdict is
+                // kept true to the battle's losses and ground (applyBattleVerdict).
+                return applyBattleVerdict(battle, verdict);
+              });
+              return changed ? { ...world, armyBattles: next } : null;
+            });
+          })
+          .catch((error) => console.warn("[armies] the battle verdicts could not be asked.", error));
+      }
+    } catch (error) {
+      console.warn("[armies] the battle verdicts were not asked.", error);
+    }
+  }
 
   const lifecycleEventIds = [];
   // Native institution lifecycle clock: withdrawal notice periods and other
@@ -10744,7 +10829,7 @@ const applySimulationResult = async ({
     turn: result.mode === "jump" || result.mode === "auto"
       ? journalTurn({
         events: freshEvents,
-        excludeEventIds: [...espionageEventIds, ...lifecycleEventIds],
+        excludeEventIds: [...espionageEventIds, ...lifecycleEventIds, ...armyEventIds],
         warUpdates,
         relationUpdates,
         agreementUpdates,

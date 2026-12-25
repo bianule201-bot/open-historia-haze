@@ -14,4 +14,8 @@ test("Political World validation failures are explained without exposing interna
 
 test("unrelated failures keep their useful original message", () => {
   assert.equal(playerFacingJumpError(new Error("No model in your Fallback list can answer.")), "No model in your Fallback list can answer.");
+  // An AI request cut off before it answered is reported as a failed skip.
+  const aborted = new Error("The user aborted a request.");
+  aborted.name = "AbortError";
+  assert.match(playerFacingJumpError(aborted), /ended before it answered/);
 });

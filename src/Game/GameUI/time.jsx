@@ -1604,6 +1604,27 @@ const TimelineSkipPanel = ({
             gap: 0,
         }}
         >
+        {/* The reason a skip did not finish or start goes at the top of the panel:
+            below the skip buttons it was off-screen, so a fast failure looked like
+            nothing happened at all. */}
+        {error && (
+            <div
+            role="alert"
+            style={{
+                background: "rgba(127,29,29,0.24)",
+                border: "1px solid rgba(248,113,113,0.3)",
+                borderRadius: "16px",
+                color: "#fecaca",
+                fontSize: "0.76rem",
+                lineHeight: "1.5",
+                marginBottom: "0.75rem",
+                padding: "0.85rem 0.9rem",
+                width: "12.5rem",
+            }}
+            >
+            {error}
+            </div>
+        )}
         {sceneInProgress && (
             <div style={{ background: "rgba(250,204,21,0.1)", border: "1px solid rgba(250,204,21,0.5)", borderRadius: "10px", color: "#fef08a", fontSize: "0.72rem", lineHeight: 1.45, marginBottom: "0.6rem", padding: "0.5rem 0.6rem", textAlign: "center", width: "12.5rem" }}>
                 ⚡ A scene is in progress. Time stands still until it ends or is set aside.
@@ -1805,22 +1826,6 @@ const TimelineSkipPanel = ({
             onCancel={onCancel}
             startedAt={progressStartedAt}
             />
-        )}
-
-        {error && (
-            <div
-            style={{
-                background: "rgba(127,29,29,0.24)",
-                   border: "1px solid rgba(248,113,113,0.3)",
-                   borderRadius: "16px",
-                   color: "#fecaca",
-                   fontSize: "0.76rem",
-                   lineHeight: "1.5",
-                   padding: "0.85rem 0.9rem",
-            }}
-            >
-            {error}
-            </div>
         )}
 
         {/* A KEPT skip: it finished while another campaign was open, so it was
@@ -2927,7 +2932,7 @@ const DateWidget = ({
             // Every notice that explains why lives in the Timeline panel, so go
             // back rather than leave the player on a panel that stopped filling.
             setPanel("skip");
-            if (controller.signal.aborted || jumpError?.name === "AbortError") {
+            if (controller.signal.aborted) {
                 // Player cancelled — nothing was written, so just close out quietly.
                 setError("");
                 // With how long it had run and what its open request had
@@ -2943,6 +2948,13 @@ const DateWidget = ({
                 logDebugEvent("turn", `Turn HELD after ${Math.round((Date.now() - startedAt) / 1000)}s (${jumpError.heldKind}); nothing was written.`, jumpError.message);
             } else {
                 console.error("Failed to simulate jump:", jumpError);
+                // In the Diagnostics log too: a skip that stops at once leaves
+                // no other record of why, and the reason is the first thing
+                // asked for when it is reported.
+                logDebugEvent("turn", `Turn FAILED after ${Math.round((Date.now() - startedAt) / 1000)} s: ${jumpError?.message || jumpError}`, {
+                    round: gameData?.round ?? 0,
+                    name: jumpError?.name || "",
+                });
                 setError(playerFacingJumpError(jumpError));
             }
         } finally {
