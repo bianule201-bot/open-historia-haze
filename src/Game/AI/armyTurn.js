@@ -4,10 +4,11 @@
 // things the rest of the game never asks the model for:
 //
 //   raise   every country at war gets armies of its own, formed from what its
-//           military figures and people allow (militaryPower.js militaryProfile:
-//           the men it can mobilise, their quality). A country with no army
-//           raises its first ones at once; after that it reinforces up to what
-//           its strength allows, one army a turn;
+//           military figures, people and land allow (militaryPower.js
+//           militaryProfile: the men it can mobilise, their quality; the
+//           country's size on the map; its own unit mix). A country with no
+//           army raises its first ones at once; after that it reinforces up
+//           to what its strength allows, one army a turn;
 //   march   each army moves toward the nearest enemy army, or toward the
 //           enemy's home where no enemy army stands, at a fixed pace; a
 //           routed or retreating army falls back away from the enemy armies
@@ -21,17 +22,20 @@
 // Pure apart from the battle ids it reads from the world: dates and places are
 // handed in, `rng` fixes the random rolls for a test. Loads under plain Node.
 
-import { diffGameDays } from "../../runtime/gameDates.js";
+import { diffGameDays, parseGameDate } from "../../runtime/gameDates.js";
 import { nearestLandPoint } from "../../runtime/armyLand.js";
-import { militaryProfile, peopleFor } from "../../runtime/militaryPower.js";
+import { MANPOWER_PERCENT, militaryProfile, peopleFor } from "../../runtime/militaryPower.js";
+import { militaryLookup } from "../../runtime/militaryStats.js";
 import { resolveStockCountryCode } from "../../runtime/polityIdentity.js";
-import { warfareOf } from "../../runtime/warSettings.js";
+import { regionBaseOwner } from "../../runtime/ownerNames.js";
+import { eraSettingOf, warSettingsOf, warfareOf } from "../../runtime/warSettings.js";
+import { runArmyField } from "./armyField.js";
 import {
+  ARMY_REST_DAYS,
   COMMANDER_NAMES,
   MAX_ARMY_BATTLES,
   ORDER_LABELS,
   MUSTER_START_SHARE,
-  applyBattleToArmy,
   armyCompositionText,
   armyLevel,
   armyMen,
@@ -42,7 +46,7 @@ import {
   normalizeArmies,
   normalizeArmyBattles,
   normalizeArmyOccupations,
-  resolveBattle,
+  normalizeArmySieges,
 } from "../../runtime/armies.js";
 
 const ARMY_MARCH_KM_PER_DAY = 35;
@@ -54,24 +58,110 @@ export const ARMY_MEETING_KM = 180;
 // within ARMY_CONTEST_KM to defend the province.
 const ARMY_CONTEST_KM = 450;
 const ARMY_CONTEST_SHARE = 0.5;
-const ARMY_MEN_MOST = 90000;
-const ARMIES_PER_COUNTRY_MOST = 5;
+// What one age allows a country at war to put in the field, from what history
+// allows rather than one flat number for every century. Each band is its own
+// ceiling, and inside a band the ceiling is soft: a country's own people,
+// manpower and land set what it actually raises, so two great powers of one age
+// do not field the same number and a small state raises only a few thousand
+// even in an age when great powers raise a million.
+//   id        the band's name and the year range it covers
+//   fieldMost a great power's field armies together saturate smoothly toward
+//             this many men (never reach it); before 1500 about 80,000, in the
+//             18th century up to 800,000, and from 1836 millions
+//   targetMen men wanted in one army: a country raises as many armies as that
+//   armyMenMost never more men in one army
+//   armiesMost never more armies raised for one country
+// The band is read off the year of the game date; a date with no readable year
+// (a calendar of its own) goes by the scenario's own era setting
+// (warSettings.js eraSettingOf), else the present.
+export const ARMY_ERAS = Object.freeze([
+  { id: "before-1500", label: "before 1500", fromYear: -Infinity, fieldMost: 80000, targetMen: 12000, armyMenMost: 30000, armiesMost: 6 },
+  { id: "1500-1699", label: "1500 to 1699", fromYear: 1500, fieldMost: 150000, targetMen: 18000, armyMenMost: 50000, armiesMost: 6 },
+  { id: "1700-1835", label: "1700 to 1835", fromYear: 1700, fieldMost: 800000, targetMen: 50000, armyMenMost: 150000, armiesMost: 8 },
+  { id: "1836-1945", label: "1836 to 1945", fromYear: 1836, fieldMost: 3000000, targetMen: 120000, armyMenMost: 450000, armiesMost: 10 },
+  { id: "from-1946", label: "from 1946", fromYear: 1946, fieldMost: 2500000, targetMen: 100000, armyMenMost: 400000, armiesMost: 8 },
+]);
+// The band a scenario's era setting picks where the date has no year to read:
+// era 0 before 1500, 1 the 1500s and 1600s, 2 the age from the railways to
+// 1945, 3 the present.
+const ERA_BANDS = Object.freeze([0, 1, 3, 4]);
 
-// How many men a country can put in the field (its field armies together), by
-// realistic limits rather than the paper strength of its whole army:
-//   people     at most ARMY_FIELD_PEOPLE_SHARE of its people (2 in every 1000)
-//              serve in the field armies at one time;
+// The mobilisation limits of the age the game is in, for a world and a date:
+// the matching ARMY_ERAS band as { ...band, fieldOfManpower }.
+export const armyLimitsFor = (world, date = "") => {
+  const year = parseGameDate(date)?.year;
+  let index;
+  if (Number.isFinite(year)) {
+    index = 0;
+    for (let at = 0; at < ARMY_ERAS.length; at += 1) if (year >= ARMY_ERAS[at].fromYear) index = at;
+  } else {
+    const setEra = eraSettingOf(world);
+    index = setEra !== null && setEra !== undefined ? ERA_BANDS[setEra] : ARMY_ERAS.length - 1;
+  }
+  return { ...ARMY_ERAS[index], fieldOfManpower: ARMY_FIELD_OF_MANPOWER };
+};
+
+// How far a country's military reforms lift its age's ceiling: up to half
+// again (ARMY_REFORM_BOOST_MOST). Its military figures say how far it has
+// reformed, against its age's norm:
+//   manpower  its manpower share above the usual share of its people (the
+//             world's own, else 12): conscription, a reserve and a mass
+//             call-up are what let a nation raise armies beyond its age's norm;
+//   army      its land arm, technology, quality and spending above the middle
+//             (50): a larger standing army, a general staff, better arms and
+//             the money to keep men in the field.
+// The boost climbs from 1 with each gain, never falls below 1, and is held at
+// ARMY_REFORM_BOOST_MOST. A small state stays small: its own people, manpower
+// and land still set what it actually raises.
+export const ARMY_REFORM_BOOST_MOST = 1.5;
+export const armyReformFactor = (world, country, figures = null) => {
+  const counted = figures ?? militaryProfile(world, country)?.figures ?? {};
+  const settings = warSettingsOf(world);
+  const usualShare = Number(settings?.manpowerShare) > 0 ? Number(settings.manpowerShare) : MANPOWER_PERCENT;
+  const share = Number(counted.manpowerShare);
+  const shareGain = Number.isFinite(share) && usualShare > 0
+    ? clamp((share - usualShare) / usualShare, 0, 2)
+    : 0;
+  const armGain = ["land", "quality", "technology", "spending"].reduce((sum, field) => {
+    const value = Number(counted[field]);
+    return sum + (Number.isFinite(value) ? clamp((value - 50) / 50, 0, 1) : 0);
+  }, 0) / 4;
+  return clamp(1 + 0.35 * shareGain + 0.3 * armGain, 1, ARMY_REFORM_BOOST_MOST);
+};
+
+// How many men a country can put in the field (its field armies together),
+// from what it really has rather than the paper strength of its whole army:
 //   manpower   at most ARMY_FIELD_OF_MANPOWER of the men its military figures
-//              say it can put under arms (militaryProfile.base): most of an
-//              army's people stay behind as depots, training and home guard;
-//   the whole field force never passes ARMY_FIELD_MEN_MOST (300,000 men).
-// The smaller of the first two is the limit; a country nobody rated or counted
-// gets FIELD_MEN_FALLBACK men.
-export const ARMY_FIELD_PEOPLE_SHARE = 0.002;
-const ARMY_FIELD_OF_MANPOWER = 0.15;
-export const ARMY_FIELD_MEN_MOST = 300000;
+//              say can be called up (its people times its manpower share;
+//              militaryProfile.js): most stay behind as depots, training and
+//              home guard;
+//   land       scaled by the country's size on the map (landSizeFactor): a
+//              country with more regions held raises a larger field force
+//              than a smaller one with the same people and manpower, and one
+//              with fewer raises a smaller one;
+//   era        the age of the game caps it smoothly toward its ARMY_ERAS
+//              fieldMost: a medieval country cannot field a million men, and a
+//              19th-century great power can field more than an army of 1600.
+// A country nobody counted gets a small force from the regions it holds, or
+// FIELD_MEN_FALLBACK men when its land is unknown too.
+export const ARMY_FIELD_OF_MANPOWER = 0.15;
 const ARMY_FIELD_MEN_LEAST = 1000;
+const ARMY_FIELD_MEN_PER_REGION = 1500;
 const FIELD_MEN_FALLBACK = 12000;
+// The size of a country on the map, by regions held: a country with the
+// median (LAND_SIZE_MEDIAN) fields its full force; one with more or fewer is
+// scaled by the square root of its share of that land, held between
+// LAND_SIZE_FACTOR_LEAST and LAND_SIZE_FACTOR_MOST.
+export const LAND_SIZE_MEDIAN = 12;
+const LAND_SIZE_FACTOR_LEAST = 0.35;
+const LAND_SIZE_FACTOR_MOST = 3;
+export const landSizeFactor = (regions) => {
+  const count = Number(regions);
+  if (!Number.isFinite(count) || count <= 0) return 1;
+  return clamp(Math.sqrt(count / LAND_SIZE_MEDIAN), LAND_SIZE_FACTOR_LEAST, LAND_SIZE_FACTOR_MOST);
+};
+// The field force a raw number of men comes to under the age's smooth ceiling.
+const softFieldForce = (raw, most) => (raw > 0 && most > 0 ? (raw * most) / (raw + most) : 0);
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const fold = (value) => clean(value).toLowerCase();
@@ -223,6 +313,32 @@ export const warSidesOf = (world) => {
   return sides;
 };
 
+// The regions a country holds outright: its own land by the ownership rule
+// (an ownership override wins, else the owner the catalog bakes in, the same
+// rule as regionOwnerNow in gmAnnex.js), minus any province it only occupies
+// (regionSovereigntyOverrides names another lawful owner there; holdProvince
+// in runArmyTurn). A war never turns an enemy's province or an occupied
+// province into a country's own land.
+const heldRegionsOf = (world, country, places = []) => {
+  const key = fold(country);
+  if (!key) return [];
+  const overrides = world?.regionOwnershipOverrides && typeof world.regionOwnershipOverrides === "object" ? world.regionOwnershipOverrides : {};
+  const sovereignty = world?.regionSovereigntyOverrides && typeof world.regionSovereigntyOverrides === "object" ? world.regionSovereigntyOverrides : {};
+  const overrideOf = (map, id) => (id && Object.prototype.hasOwnProperty.call(map, id) ? map[id] : undefined);
+  return list(places).filter((entry) => {
+    if (!entry || typeof entry !== "object") return false;
+    const id = clean(entry.id);
+    const override = overrideOf(overrides, id);
+    if (fold(override != null ? override : regionBaseOwner(entry)) !== key) return false;
+    const sovereign = overrideOf(sovereignty, id);
+    return sovereign == null || fold(sovereign) === key;
+  });
+};
+
+// How many regions a country holds outright on the map: its size on the map,
+// which scales what it can mobilise (fieldForceFor).
+export const landSizeOf = (world, country, places = []) => heldRegionsOf(world, country, list(places).filter((entry) => latLngOf(entry) || clean(entry?.id) || clean(entry?.name))).length;
+
 // Where a country's armies stand: a region it owns in the catalog handed in
 // (`places`), else its own unit, else its own structure. null when none is known.
 export const homeOf = (world, country, places = []) => {
@@ -230,20 +346,16 @@ export const homeOf = (world, country, places = []) => {
   if (!key) return null;
   const catalog = list(places).filter((entry) => latLngOf(entry));
   if (catalog.length) {
-    const overrides = world?.regionOwnershipOverrides && typeof world.regionOwnershipOverrides === "object" ? world.regionOwnershipOverrides : {};
-    const ownedIds = new Set(Object.entries(overrides).filter(([, owner]) => fold(owner) === key).map(([id]) => clean(id)));
-    // The country's own land first (its regions name it as their country), so
-    // an overseas territory listed first in the overrides does not count as
-    // home: France's armies should form in France, not in New Caledonia.
-    const own = catalog.filter((entry) => fold(entry.country) === key || fold(entry.countryCode) === key);
-    const held = own.length ? own : catalog.filter((entry) => ownedIds.has(clean(entry.id)));
+    const held = heldRegionsOf(world, country, catalog);
     if (held.length) {
-      // Its main land: the regions whose country code is the country's own
+      // Its main land first: the regions the catalog bakes as the country's own
       // (France's are FRA, while Mayotte, Réunion and New Caledonia carry their
-      // own codes), so an overseas territory never stands in for the homeland.
-      const code = fold(resolveStockCountryCode(country));
-      const main = code ? held.filter((entry) => fold(entry.countryCode) === code) : [];
-      const land = main.length ? main : held;
+      // own codes), so an overseas territory or a conquest never stands in for
+      // the homeland.
+      const code = fold(resolveStockCountryCode(country) || "");
+      const byCode = code ? held.filter((entry) => fold(entry.countryCode) === code) : [];
+      const byBase = byCode.length ? [] : held.filter((entry) => fold(regionBaseOwner(entry)) === key);
+      const land = byCode.length ? byCode : byBase.length ? byBase : held;
       // The place near the middle of that land, so the army forms in the heart
       // of the country and not on a far edge.
       const mid = land.reduce((sum, entry) => {
@@ -293,37 +405,72 @@ const nearestPlace = (places, point) => {
   return best;
 };
 
-// The men a country at war can put in the field, from its people and its
-// military figures (militaryProfile.js), within the realistic limits above.
-// Never more than ARMY_MEN_MOST is spent on one army; the whole field force is
-// capped at ARMY_FIELD_MEN_MOST per country so a great power does not fill the
-// map.
-export const fieldForceFor = (world, country) => {
+// The men a country at war can put in the field, from its people, its
+// manpower figures and its land on the map (see the limits above). Also the
+// unit mix its military figures give it (cavalryShare, siegeShare) and its
+// size on the map in regions.
+export const fieldForceFor = (world, country, places = [], date = "") => {
   const profile = militaryProfile(world, country);
-  const base = Number(profile?.base);
   const people = Number(peopleFor(world, country)) || 0;
   const figures = profile?.figures ?? {};
-  const byPeople = people > 0 ? people * ARMY_FIELD_PEOPLE_SHARE : 0;
-  const byManpower = Number.isFinite(base) && base > 0 ? base * 1000 * ARMY_FIELD_OF_MANPOWER : 0;
-  const limits = [byPeople, byManpower].filter((value) => value > 0);
-  const men = limits.length
-    ? Math.min(ARMY_FIELD_MEN_MOST, Math.max(ARMY_FIELD_MEN_LEAST, Math.min(...limits)))
-    : FIELD_MEN_FALLBACK;
+  const share = Number(figures.manpowerShare);
+  const regions = landSizeOf(world, country, places);
+  const size = regions > 0 ? landSizeFactor(regions) : 1;
+  const eraLimits = armyLimitsFor(world, date);
+  // The age's ceiling, lifted by the country's own military reforms, but never
+  // past what its armies of that age can hold.
+  const reform = armyReformFactor(world, country, figures);
+  const fieldMost = Math.min(eraLimits.fieldMost * reform, eraLimits.armiesMost * eraLimits.armyMenMost);
+  // Every man its people and manpower share allow it to call up.
+  const fitMen = people > 0 && Number.isFinite(share) && share > 0 ? (people * share) / 100 : 0;
+  const raw = fitMen * ARMY_FIELD_OF_MANPOWER * size;
+  // A country nobody counted still fields men from the land it holds.
+  const fallback = regions > 0 ? regions * ARMY_FIELD_MEN_PER_REGION : FIELD_MEN_FALLBACK;
+  const men = clamp(raw > 0 ? softFieldForce(raw, fieldMost) : fallback, ARMY_FIELD_MEN_LEAST, fieldMost);
+  // Its own unit mix, where its military figures are counted: how much of its
+  // army is horse (cavalry) and guns (artillery).
+  const rating = profile?.counted ? militaryLookup(world)(country) : null;
   return {
     men: Math.round(men),
     quality: clamp(Math.round(Number(figures.quality ?? 50) || 50), 0, 100),
     power: Number.isFinite(Number(profile?.power)) ? Number(profile.power) : null,
+    era: eraLimits.id,
+    fieldMost,
+    reform,
+    regions,
+    cavalryShare: rating?.cavalryShare ?? null,
+    siegeShare: rating?.siegeShare ?? null,
   };
 };
 
-// The divisions a body of `men` is made of: mostly foot, with horse and guns,
-// as a 19th-century field army was; small armies keep at least one of each that
-// has men.
-export const divisionsFor = (men) => {
+// The default unit mix when a country's military figures give none: about two
+// thirds foot, an eighth horse and the rest guns, as a 19th-century army was.
+const DEFAULT_CAVALRY_SHARE = 0.12;
+const DEFAULT_SIEGE_SHARE = 0.23;
+
+// The divisions a body of `men` is made of, in the unit mix of its country's
+// military figures when given (cavalryShare, siegeShare, each 0 to 1), else
+// the default mix above. Foot is always at least a fifth of the army; empty
+// of any division without men.
+export const divisionsFor = (men, mix = {}) => {
   const total = Math.max(0, Math.round(Number(men) || 0));
-  const infantry = Math.round(total * 0.65);
-  const cavalry = Math.round(total * 0.12);
-  const artillery = Math.max(0, total - infantry - cavalry);
+  if (total <= 0) return [];
+  const shareOf = (value, fallback, most) => {
+    const number = Number(value);
+    const usable = value !== null && value !== undefined && value !== "" && Number.isFinite(number);
+    return clamp(usable ? number : fallback, 0, most);
+  };
+  let cavalryShare = shareOf(mix?.cavalryShare, DEFAULT_CAVALRY_SHARE, 0.6);
+  let artilleryShare = shareOf(mix?.siegeShare, DEFAULT_SIEGE_SHARE, 0.5);
+  const horseAndGuns = cavalryShare + artilleryShare;
+  if (horseAndGuns > 0.8) {
+    const scale = 0.8 / horseAndGuns;
+    cavalryShare *= scale;
+    artilleryShare *= scale;
+  }
+  const cavalry = Math.min(total, Math.round(total * cavalryShare));
+  const artillery = Math.min(total - cavalry, Math.round(total * artilleryShare));
+  const infantry = total - cavalry - artillery;
   return [
     { id: "infantry-1", type: "infantry", men: infantry },
     { id: "cavalry-1", type: "cavalry", men: cavalry },
@@ -341,7 +488,7 @@ const objectiveFor = (side, home, enemyNames) => {
 // Runs the armies of one time skip over `world`. Touches nothing unless the
 // war style is "army". `landGrid` (runtime/armyLand.js) keeps every army and
 // every battle on land: a place in the sea moves to the nearest land.
-export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], rng = Math.random, landGrid = null } = {}) => {
+export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], cities = [], rng = Math.random, landGrid = null } = {}) => {
   if (!world || typeof world !== "object") return world;
   if (warfareOf(world, toDate) !== "army") return world;
   const random = typeof rng === "function" ? rng : Math.random;
@@ -405,7 +552,9 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], rn
   // ---- muster --------------------------------------------------------------------------
   // A newly raised army fills up toward its full strength over the days that
   // follow; an army already at full strength is left as it is.
-  armies = armies.map((army) => musterArmy(army, days));
+  // A routed army does not muster: it gets its men back by resting at its rally
+  // point (Game/AI/armyField.js recoverArmy).
+  armies = armies.map((army) => (army.status === "routed" ? army : musterArmy(army, days)));
 
   // Land held by a battle's winner stays occupied only while that war goes on.
   // At peace the occupier keeps it for good (the legal title follows it) and
@@ -494,12 +643,14 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], rn
   }
 
   // ---- raise ----------------------------------------------------------------------------
+  // The age's own limits: what an army of this period can be, and how many.
+  const limits = armyLimitsFor(world, toDate);
   if (sides.size) {
     for (const [key, side] of sides) {
-      const force = fieldForceFor(world, side.name);
+      const force = fieldForceFor(world, side.name, places, toDate);
       const mine = armies.filter((army) => fold(army.owner) === key);
       const have = mine.reduce((sum, army) => sum + armyMen(army), 0);
-      const wantedCount = clamp(Math.round(force.men / 45000) || 1, 1, ARMIES_PER_COUNTRY_MOST);
+      const wantedCount = clamp(Math.round(force.men / limits.targetMen) || 1, 1, limits.armiesMost);
       const home = homeOf(world, side.name, places);
       if (!home) continue;
       // A country with no army raises its first ones at once; one already
@@ -508,7 +659,7 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], rn
         ? wantedCount
         : (mine.length < wantedCount && have < force.men * 0.8 ? 1 : 0);
       for (let index = 0; index < wantNew; index += 1) {
-        const menEach = Math.max(2000, Math.min(ARMY_MEN_MOST, Math.round(force.men / wantedCount)));
+        const menEach = Math.max(2000, Math.min(limits.armyMenMost, Math.round(force.men / wantedCount)));
         const spread = mine.length === 0 ? index : mine.length;
         // Fan the first armies out a little around their home, so the blocks do
         // not sit exactly one on another; the rng keeps a test still.
@@ -517,14 +668,19 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], rn
           lng: clamp(home.lng + Math.cos(angle) * 0.6, -180, 180),
           lat: clamp(home.lat + Math.sin(angle) * 0.45, -90, 90),
         };
-        const spot = onLand(fan);
+        const fanned = onLand(fan);
+        // The fan must not push an army over a border: when the fanned spot
+        // lies in another country's land, the army forms at its home instead.
+        const fannedAt = nearestPlace(places, fanned);
+        const fannedOwner = fannedAt ? clean(ownership[clean(fannedAt.regionId)]) || clean(fannedAt.country) : "";
+        const spot = !fannedOwner || fold(fannedOwner) === key ? fanned : onLand(home);
         const lng = spot.lng;
         const lat = spot.lat;
         const near = nearestPlace(places, spot);
         const commander = COMMANDER_NAMES[Math.floor(random() * COMMANDER_NAMES.length) % COMMANDER_NAMES.length];
         // A new army musters: it is raised at MUSTER_START_SHARE of its full
         // strength and fills up in the turns that follow (musterArmy).
-        const draft = divisionsFor(menEach).map((division) => ({
+        const draft = divisionsFor(menEach, force).map((division) => ({
           ...division,
           men: Math.max(1, Math.round(division.men * MUSTER_START_SHARE)),
         }));
@@ -546,304 +702,61 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], rn
     }
   }
 
-  // ---- march ----------------------------------------------------------------------------
-  const stepKm = ARMY_MARCH_KM_PER_DAY * days;
+  // ---- march, fight, rest, siege: day by day ---------------------------------------------
+  // Each day of the period the armies move one day's march, enemies in reach
+  // fight, routed armies rest at their rally point and besiegers press their
+  // siege (Game/AI/armyField.js). The general staff is a fixed set of rules,
+  // not a language model: relieve a besieged city first, then the nearest enemy
+  // army no nearer friendly army has taken on, or the enemy capital where no
+  // enemy army stands.
   const atWar = (army) => sides.get(fold(army.owner)) ?? null;
-
-  armies = armies.map((army) => {
-    const side = atWar(army);
-    if (!side) return army;
-    const myPoint = { lng: army.lng, lat: army.lat };
-    // Enemy armies in the field against this one.
-    const enemies = armies.filter((other) => (
-      other.id !== army.id && side.enemies.has(fold(other.owner))
-    ));
-    // A routed or retreating army falls back away from the enemy armies, even
-    // with a hold or dig order. It falls back only on its own country's land
-    // and that of its allies; the rest of the land is no refuge. Its arrow
-    // points to the ground it falls back to, and the block moves toward it this
-    // turn and the turns after.
-    if (army.status === "routed" || army.order === "retreat") {
-      if (!enemies.length) {
-        return { ...army, marchTo: null, status: army.status === "routed" ? "routed" : "ready" };
-      }
-      const allowed = retreatCountriesOf(world, army.owner);
-      const countryAt = (point) => {
-        const near = nearestPlace(places, point);
-        if (!near) return "";
-        return clean(ownership[clean(near.regionId)]) || near.country;
-      };
-      const inside = (point) => {
-        if (!list(places).length) return true;
-        const country = countryAt(point);
-        return !country || allowed.has(fold(country));
-      };
-      // The nearest place of its own or an allied country: when no safe land
-      // is within reach (an army cut off across the sea), it heads home there.
-      const nearestAllowedPlace = () => {
-        if (!list(places).some((entry) => latLngOf(entry))) return null;
-        let best = null;
-        let bestDistance = Infinity;
-        for (const entry of list(places)) {
-          const at = latLngOf(entry);
-          if (!at) continue;
-          const country = clean(ownership[clean(entry.id)]) || clean(entry.country);
-          if (!country || !allowed.has(fold(country))) continue;
-          const distance = distanceKm(myPoint, at);
-          if (distance < bestDistance) {
-            best = { ...at, regionId: clean(entry.id), regionName: clean(entry.name) };
-            bestDistance = distance;
-          }
-        }
-        return best;
-      };
-      let destination = confinedRetreatPoint(myPoint, enemies, stepKm + ARMY_RETREAT_ARROW_KM, { inside, land: onLand });
-      if (!destination) {
-        // No safe land in reach: fall back on the nearest place of the
-        // country or its allies, else the country's own home.
-        const nearest = nearestAllowedPlace();
-        if (nearest) destination = onLand({ lng: nearest.lng, lat: nearest.lat });
-      }
-      if (!destination) {
-        const home = homeOf(world, army.owner, places);
-        if (home) destination = onLand({ lng: home.lng, lat: home.lat });
-      }
-      if (!destination) destination = onLand(retreatPoint(myPoint, enemies, stepKm + ARMY_RETREAT_ARROW_KM));
-      const moved = onLand(moveToward(myPoint, destination, stepKm));
-      const at = nearestPlace(places, moved);
-      const to = nearestPlace(places, destination);
-      return {
-        ...army,
-        lng: moved.lng,
-        lat: moved.lat,
-        ...(at ? { regionId: at.regionId, regionName: at.regionName } : {}),
-        marchTo: destination,
-        marchToName: clean(to?.regionName),
-        status: army.status === "routed" ? "routed" : "marching",
-      };
-    }
-    // A standing or dug-in army keeps its ground.
-    if (army.order === "hold" || army.order === "dig") {
-      return { ...army, marchTo: null, status: army.status === "marching" ? "ready" : army.status };
-    }
-    let target = null;
-    let best = Infinity;
-    // A player's order comes first: advance to the chosen spot, or attack the
-    // chosen enemy army. Without one, the army seeks the nearest enemy.
-    if (army.order === "advance" && army.orderTarget) {
-      const goal = army.orderTarget;
-      if (distanceKm(myPoint, goal) <= stepKm) {
-        const arrived = onLand({ lng: goal.lng, lat: goal.lat });
-        return {
-          ...army,
-          lng: arrived.lng,
-          lat: arrived.lat,
-          marchTo: null,
-          status: army.status === "routed" ? "routed" : "ready",
-          order: "hold",
-          orderTarget: null,
-          orderReply: "We have reached the ground and hold here.",
-        };
-      }
-      target = { lng: goal.lng, lat: goal.lat };
-    } else if (army.order === "attack" && army.orderTargetArmyId) {
-      const wanted = armies.find((other) => other.id === army.orderTargetArmyId && side.enemies.has(fold(other.owner)));
-      if (wanted) target = { lng: wanted.lng, lat: wanted.lat };
-    }
-    if (!target) {
-      for (const other of armies) {
-        if (other.id === army.id) continue;
-        if (!side.enemies.has(fold(other.owner))) continue;
-        const distance = distanceKm(myPoint, { lng: other.lng, lat: other.lat });
-        if (distance < best) {
-          best = distance;
-          target = { lng: other.lng, lat: other.lat };
-        }
-      }
-    }
-    if (!target) {
-      // No enemy army in the field: march on the nearest enemy home.
-      for (const enemyKey of side.enemies) {
-        const home = homeOf(world, side.enemyNames.get(enemyKey) ?? enemyKey, places);
-        if (!home) continue;
-        const distance = distanceKm(myPoint, home);
-        if (distance < best) {
-          best = distance;
-          target = { lng: home.lng, lat: home.lat };
-        }
-      }
-    }
-    if (!target) return army;
-    const moved = onLand(moveToward(myPoint, target, stepKm));
-    const place = nearestPlace(places, moved);
-    return {
-      ...army,
-      lng: moved.lng,
-      lat: moved.lat,
-      marchTo: { lng: target.lng, lat: target.lat },
-      status: army.status === "routed" ? "routed" : "marching",
-      // The army stands in the nearest named region; its card says where it is.
-      ...(place ? { regionId: place.regionId, regionName: place.regionName } : {}),
-    };
-  });
-
-  // ---- fight ----------------------------------------------------------------------------
-  const battles = fixedBattles;
-  const takenIds = new Set(battles.map((battle) => battle.id));
-  const fought = new Set();
-  const fallen = new Set();
-  const byId = new Map(armies.map((army) => [army.id, army]));
-
-  // Fights one battle between `army` (attacker) and `enemy` (defender).
-  const fightPair = (army, enemy) => {
-    fought.add(army.id);
-    fought.add(enemy.id);
-    const midpoint = onLand({ lng: (army.lng + enemy.lng) / 2, lat: (army.lat + enemy.lat) / 2 });
-    const place = nearestPlace(places, midpoint);
-    const regionName = place?.regionName || army.regionName || enemy.regionName || "";
-    const regionId = place?.regionId || army.regionId || enemy.regionId || "";
-    // The battle is named after the place where it was fought; whose ground it
-    // is decides whether the defender truly fights on its own ground.
-    const groundOwner = clean(ownership[regionId]) || clean(place?.country) || "";
-    const battle = resolveBattle({
-      attacker: army,
-      defender: enemy,
-      regionName,
-      regionId,
-      lng: midpoint.lng,
-      lat: midpoint.lat,
-      date: toDate,
-      // A later battle in the same region gets a random unused name, not the
-      // region's name a second time.
-      takenNames: battles.map((entry) => entry?.name).filter(Boolean),
-      // A dug-in defender holds a stronger position.
-      bonus: { defender: enemy.order === "dig" ? 1.35 : 1.15 },
-      ground: {
-        owner: groundOwner,
-        attackerOwnGround: Boolean(groundOwner) && fold(groundOwner) === fold(army.owner),
-        defenderOwnGround: Boolean(groundOwner) && fold(groundOwner) === fold(enemy.owner),
-      },
-      rng: random,
-    });
-    if (!battle) return;
-    let id = battle.id;
-    let suffix = 2;
-    while (takenIds.has(id)) id = `${battle.id}-${suffix++}`;
-    takenIds.add(id);
-    battle.id = id;
-    battles.push(battle);
-
-    // The winner's army occupies the ground where it won, until peace at the
-    // earliest. The region must be held by the loser (or already by the loser's
-    // occupation); taking it back restores it to its lawful owner.
-    const winnerArmy = battle.winner === "attacker" ? army : enemy;
-    const loserArmy = battle.winner === "attacker" ? enemy : army;
-    const occRegionId = clean(battle.location?.regionId) || clean(place?.regionId) || clean(loserArmy.regionId);
-    const occRegionName = clean(battle.location?.regionName) || clean(place?.regionName) || clean(loserArmy.regionName);
-    if (occRegionId && clean(winnerArmy.owner) && clean(loserArmy.owner) && fold(winnerArmy.owner) !== fold(loserArmy.owner)) {
-      const currentOwner = clean(ownership[occRegionId]);
-      const existing = occupations.find((occupation) => occupation.regionId === occRegionId);
-      const heldByLoser = fold(currentOwner) === fold(loserArmy.owner)
-        || Boolean(existing && fold(existing.occupier) === fold(loserArmy.owner));
-      if (heldByLoser) {
-        if (existing && fold(existing.previousOwner) === fold(winnerArmy.owner)) {
-          ownership[occRegionId] = winnerArmy.owner;
-          delete sovereignty[occRegionId];
-          removeClaimant(occRegionId, existing.previousOwner);
-          occupations = occupations.filter((occupation) => occupation.regionId !== occRegionId);
-          landChanged = true;
-        } else {
-          holdProvince({
-            regionId: occRegionId,
-            regionName: occRegionName,
-            occupier: winnerArmy.owner,
-            previousOwner: existing?.previousOwner || currentOwner || loserArmy.owner,
-            army: winnerArmy,
-            lng: midpoint.lng,
-            lat: midpoint.lat,
-          });
-        }
-      }
-    }
-
-    const attackerAfter = applyBattleToArmy(army, battle, "attacker");
-    const defenderAfter = applyBattleToArmy(enemy, battle, "defender");
-    const winnerAfter = battle.winner === "attacker" ? attackerAfter : defenderAfter;
-    // The winner holds the field where the armies met.
-    for (const [beforeArmy, afterArmy] of [[army, attackerAfter], [enemy, defenderAfter]]) {
-      if (!afterArmy) {
-        fallen.add(beforeArmy.id);
-        byId.delete(beforeArmy.id);
-        continue;
-      }
-      const isWinner = afterArmy === winnerAfter;
-      const ownSide = atWar(beforeArmy) ?? atWar(army) ?? atWar(enemy);
-      byId.set(beforeArmy.id, {
-        ...afterArmy,
-        marchTo: null,
-        ...(isWinner
-          ? {
-            lng: midpoint.lng,
-            lat: midpoint.lat,
-            regionId: place?.regionId || beforeArmy.regionId,
-            regionName: place?.regionName || beforeArmy.regionName,
-          }
-          : {
-            // A beaten army loses its orders and falls back to reform.
-            order: "",
-            orderTarget: null,
-            orderTargetArmyId: "",
-            orderTargetName: "",
-            orderReply: "We were beaten. The army falls back to reform.",
-          }),
-        ...(ownSide ? { objective: objectiveFor(ownSide, null, ownSide.enemyNames) } : {}),
-      });
-    }
+  const dropOccupation = (regionId, winner) => {
+    const existing = occupations.find((entry) => entry.regionId === regionId);
+    if (!existing) return;
+    ownership[regionId] = winner;
+    delete sovereignty[regionId];
+    removeClaimant(regionId, existing.previousOwner);
+    occupations = occupations.filter((entry) => entry.regionId !== regionId);
+    landChanged = true;
   };
-
-  // A player's attack order goes first: the ordered army attacks the enemy it
-  // was sent against, when that enemy is in reach of it. Another enemy army
-  // that happens to stand nearer does not take its place.
-  for (const army of armies) {
-    if (fought.has(army.id) || fallen.has(army.id)) continue;
-    if (army.order !== "attack" || !army.orderTargetArmyId) continue;
-    const side = atWar(army);
-    if (!side) continue;
-    const enemy = armies.find((other) => (
-      other.id !== army.id
-      && other.id === army.orderTargetArmyId
-      && !fought.has(other.id)
-      && !fallen.has(other.id)
-      && side.enemies.has(fold(other.owner))
-    ));
-    if (!enemy) continue;
-    if (distanceKm({ lng: army.lng, lat: army.lat }, { lng: enemy.lng, lat: enemy.lat }) > ARMY_MEETING_KM) continue;
-    fightPair(army, enemy);
-  }
-
-  // Then any other enemy armies that met on the same ground. A routed army is
-  // falling back and is not drawn into another fight.
-  for (const army of armies) {
-    if (fought.has(army.id) || fallen.has(army.id)) continue;
-    if (army.status === "routed") continue;
-    const side = atWar(army);
-    if (!side) continue;
-    const myPoint = { lng: army.lng, lat: army.lat };
-    let enemy = null;
-    let best = Infinity;
-    for (const other of armies) {
-      if (other.id === army.id || fought.has(other.id) || fallen.has(other.id)) continue;
-      if (other.status === "routed") continue;
-      if (!side.enemies.has(fold(other.owner))) continue;
-      const distance = distanceKm(myPoint, { lng: other.lng, lat: other.lat });
-      if (distance <= ARMY_MEETING_KM && distance < best) {
-        best = distance;
-        enemy = other;
-      }
-    }
-    if (!enemy) continue;
-    fightPair(army, enemy);
-  }
+  const occupationOf = (regionId) => occupations.find((entry) => entry.regionId === regionId) ?? null;
+  const field = runArmyField({
+    world,
+    places,
+    cities,
+    toDate,
+    days,
+    random,
+    onLand,
+    sides,
+    limits,
+    ownership,
+    sovereignty,
+    holdProvince,
+    dropOccupation,
+    occupationOf,
+    objectiveAfter: (army) => {
+      const own = atWar(army);
+      return own ? objectiveFor(own, null, own.enemyNames) : army.objective;
+    },
+    battles: fixedBattles,
+    armies,
+    tools: {
+      distanceKm,
+      moveToward,
+      retreatPoint,
+      confinedRetreatPoint,
+      nearestPlace,
+      homeOf,
+      retreatCountriesOf,
+      meetingKm: ARMY_MEETING_KM,
+      stepKm: ARMY_MARCH_KM_PER_DAY,
+    },
+  });
+  const battles = field.battles;
+  const sieges = field.sieges;
+  const fallen = field.fallen;
+  const byId = field.byId;
 
   // ---- occupy without a fight -----------------------------------------------------------
   // An army that ends its march in an enemy province takes it when no enemy
@@ -914,6 +827,8 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], rn
     ...world,
     armies: surviving,
     armyBattles: battles.slice(-MAX_ARMY_BATTLES),
+    ...(sieges.length || list(world.armySieges).length ? { armySieges: sieges } : {}),
+    ...(field.wearinessChanged ? { warWeariness: field.weariness } : {}),
     ...(landChanged ? { regionOwnershipOverrides: ownership, regionSovereigntyOverrides: sovereignty, regionClaimants: claimants } : {}),
     ...(occupations.length || (world.armyOccupations || []).length ? { armyOccupations: occupations } : {}),
   };
@@ -996,11 +911,18 @@ export const armyTurnEvents = (before, after, { date = "", playerCountry = "" } 
     const story = summary ? ` ${summary}` : ` ${winner.country} lost ${winner.menLost} men and ${loser.country} lost ${loser.menLost}.`;
     const loserAfter = normalizeArmies(after.armies).find((army) => fold(army.owner) === fold(loser.country) && fold(army.name) === fold(loser.armyName));
     const routed = loserAfter?.status === "routed" ? ` The ${loser.armyName} is routed: it falls back to regroup and does not fight or take ground until it recovers.` : "";
+    // A destroyed army is gone from the world; its owner is still at war.
+    const destroyed = loserAfter ? "" : ` The ${loser.armyName} of ${loser.country} is destroyed.`;
+    const joined = [...(attacker.reinforcements ?? []), ...(defender.reinforcements ?? [])]
+      .map((entry) => `${entry.armyName} of ${entry.country}`)
+      .filter(Boolean);
+    const joinedLine = joined.length ? ` Reinforcements joined the battle: ${joined.join(", ")}.` : "";
     events.push({
       id: `army-${battle.id}`,
+      battleId: battle.id,
       date: clean(battle.date) || day,
       title: `${battle.name}: ${winner.country} wins`,
-      description: `${opening}${outcome}${story}${routed}${lineFor(placeName, clean(where.regionId))}`,
+      description: `${opening}${joinedLine}${outcome}${story}${routed}${destroyed}${lineFor(placeName, clean(where.regionId))}`,
       kind: "military",
       importance: "major",
       source: "army",
@@ -1109,6 +1031,133 @@ export const armyTurnEvents = (before, after, { date = "", playerCountry = "" } 
       impacts: {},
     });
   }
+
+  // Armies destroyed in battle: gone from the world while their country still fights on.
+  for (const army of normalizeArmies(before.armies)) {
+    if (afterArmyIds.has(army.id) || !sidesAfter.has(fold(army.owner))) continue;
+    events.push({
+      id: `army-destroyed-${army.id}-${day.replace(/[^0-9a-z]+/gi, "")}`,
+      date: day,
+      title: `${army.name} is destroyed`,
+      description: `The ${army.name} of ${army.owner} is destroyed in battle.`,
+      kind: "military",
+      importance: "minor",
+      source: "army",
+      notable: false,
+      playerRelated: involved(army.owner),
+      combatants: [army.owner],
+      places: regionPlace(army.regionId, army.regionName, army.lng, army.lat),
+      impacts: {},
+    });
+  }
+
+  // A routed army that has rested at its rally point: ready again.
+  for (const army of normalizeArmies(after.armies)) {
+    if (army.status !== "routed") continue;
+    const was = beforeById.get(army.id);
+    if (!was || was.status !== "routed") continue;
+    if (!sidesAfter.has(fold(army.owner))) continue;
+    if (!((army.restDays || 0) > (was.restDays || 0))) continue;
+    const where = clean(army.regionName) || "its rally point";
+    events.push({
+      id: `army-resting-${army.id}-${day.replace(/[^0-9a-z]+/gi, "")}`,
+      date: day,
+      title: `${army.name} rests at ${where}`,
+      description: `The ${army.name} of ${army.owner} rests at its rally point at ${where} and recovers: ${army.restDays} of ${ARMY_REST_DAYS} days.`,
+      kind: "military",
+      importance: "minor",
+      source: "army",
+      notable: false,
+      playerRelated: involved(army.owner),
+      combatants: [army.owner],
+      places: regionPlace(army.regionId, army.regionName, army.lng, army.lat),
+      impacts: {},
+    });
+  }
+  for (const army of normalizeArmies(after.armies)) {
+    if (army.status === "routed") continue;
+    const was = beforeById.get(army.id);
+    if (!was || was.status !== "routed") continue;
+    if (!sidesAfter.has(fold(army.owner))) continue;
+    events.push({
+      id: `army-recovered-${army.id}-${day.replace(/[^0-9a-z]+/gi, "")}`,
+      date: day,
+      title: `${army.name} is ready again`,
+      description: `The ${army.name} of ${army.owner} has rested and recovered at its rally point. It can fight and take ground again.`,
+      kind: "military",
+      importance: "minor",
+      source: "army",
+      notable: false,
+      playerRelated: involved(army.owner),
+      combatants: [army.owner],
+      places: regionPlace(army.regionId, army.regionName, army.lng, army.lat),
+      impacts: {},
+    });
+  }
+
+  // Sieges: one event when a siege begins, one when it breaks, one when a city falls.
+  const siegeKey = (entry) => `${fold(entry.city)}|${fold(entry.besieger)}`;
+  const beforeSieges = normalizeArmySieges(before.armySieges);
+  const afterSieges = normalizeArmySieges(after.armySieges);
+  const beforeBySiege = new Map(beforeSieges.map((entry) => [siegeKey(entry), entry]));
+  const afterBySiege = new Map(afterSieges.map((entry) => [siegeKey(entry), entry]));
+  const siegePlace = (siege) => regionPlace(siege.regionId, siege.regionName || siege.city, siege.lng, siege.lat);
+  for (const siege of afterSieges) {
+    const was = beforeBySiege.get(siegeKey(siege));
+    if (was?.captured) continue;
+    // A siege laid and won inside the same period still tells both: it began,
+    // and the city fell. Both events share the period's date.
+    if (!was) {
+      events.push({
+        id: `army-siege-${fold(siege.city).replace(/[^a-z0-9]+/g, "-")}-${fold(siege.besieger).replace(/[^a-z0-9]+/g, "-")}-${day.replace(/[^0-9a-z]+/gi, "")}`,
+        date: day,
+        title: `${siege.besieger} besieges ${siege.city}`,
+        description: `${siege.armyName || `The army of ${siege.besieger}`} has laid siege to ${siege.city}${siege.capital ? ", its capital," : ""} held by ${siege.owner}.${siege.captured ? " The city fell before the period ended." : ` The siege stands at ${Math.round(siege.progress)}%. A relieving army can break it; a captured capital pushes its country hard toward peace.`}`,
+        kind: "military",
+        importance: "minor",
+        source: "army",
+        notable: false,
+        playerRelated: involved(siege.besieger, siege.owner),
+        combatants: [siege.besieger, siege.owner],
+        places: siegePlace(siege),
+        impacts: {},
+      });
+    }
+    if (siege.captured) {
+      const kind = siege.capital ? ", its capital," : "";
+      events.push({
+        id: `army-siege-fallen-${fold(siege.city).replace(/[^a-z0-9]+/g, "-")}-${fold(siege.besieger).replace(/[^a-z0-9]+/g, "-")}-${day.replace(/[^0-9a-z]+/gi, "")}`,
+        date: clean(siege.capturedDate) || day,
+        title: `${siege.city} has fallen to ${siege.besieger}`,
+        description: `${siege.armyName || `The army of ${siege.besieger}`} took ${siege.city}${kind} from ${siege.owner} after a siege.${siege.capital ? ` The fall of its capital pushes ${siege.owner} hard toward peace.` : ""} The province is now occupied by ${siege.besieger}.`,
+        kind: "military",
+        importance: siege.capital ? "major" : "minor",
+        source: "army",
+        notable: siege.capital === true,
+        playerRelated: involved(siege.besieger, siege.owner),
+        combatants: [siege.besieger, siege.owner],
+        places: siegePlace(siege),
+        impacts: {},
+      });
+    }
+  }
+  for (const siege of beforeSieges) {
+    if (siege.captured || afterBySiege.has(siegeKey(siege))) continue;
+    events.push({
+      id: `army-siege-lifted-${fold(siege.city).replace(/[^a-z0-9]+/g, "-")}-${fold(siege.besieger).replace(/[^a-z0-9]+/g, "-")}-${day.replace(/[^0-9a-z]+/gi, "")}`,
+      date: day,
+      title: `The siege of ${siege.city} is broken`,
+      description: `The siege of ${siege.city} by ${siege.besieger} is broken: a relieving army came to its aid, or the besiegers left.`,
+      kind: "military",
+      importance: "minor",
+      source: "army",
+      notable: false,
+      playerRelated: involved(siege.besieger, siege.owner),
+      combatants: [siege.besieger, siege.owner],
+      places: siegePlace(siege),
+      impacts: {},
+    });
+  }
   return events;
 };
 
@@ -1133,7 +1182,7 @@ export const armiesPostureText = (world, playerCountry = "", date = "") => {
     if (b === player) return 1;
     return byOwner.get(b).armies.length - byOwner.get(a).armies.length;
   });
-  return owners.map((key) => {
+  const listed = owners.map((key) => {
     const { owner, armies: mine } = byOwner.get(key);
     const header = key === player ? `${owner} (your own armies)` : owner;
     const lines = mine.slice(0, 12).map((army) => {
@@ -1149,6 +1198,12 @@ export const armiesPostureText = (world, playerCountry = "", date = "") => {
     }).join("\n");
     return `${header}:\n${lines}`;
   }).join("\n");
+  const sieges = normalizeArmySieges(world?.armySieges);
+  const siegeLines = [
+    ...sieges.filter((entry) => !entry.captured).map((entry) => `Siege of ${entry.city} by ${entry.besieger}: ${Math.round(entry.progress)}% (the ${entry.armyName || "besieging army"}).`),
+    ...sieges.filter((entry) => entry.captured && entry.capital).map((entry) => `${entry.city}, the capital of ${entry.owner}, has fallen to ${entry.besieger}; ${entry.owner} is pushed hard toward peace.`),
+  ];
+  return siegeLines.length ? `${listed}\n${siegeLines.join("\n")}` : listed;
 };
 
 // The [Armies] block of a time skip's prompt, for the "army" war style: the
@@ -1162,7 +1217,10 @@ export const armiesPromptBlock = (world, game = {}) => {
     "This world's wars are fought by named armies. After this answer the game itself moves these armies each turn, fights their battles and marks the ground they occupy: do not move them with unitOps, and do not invent other named armies. Name these armies in your events when they march or fight.",
     "Each army is exactly where its line below says it is right now. Never write that a named army is stationed, based, training or fighting anywhere else, and never give a named army another place through unitOps (do not move a map unit as a stand-in for it).",
     "An army marked routed has just lost a battle. It is falling back to regroup inside its own country or an ally's, and it does not fight or take ground while routed. When an event tells of a routed army, say that it was routed and is falling back; do not write it as attacking or holding ground.",
+    `A routed army falls back to its rally point in its own country or an ally's, rests there ${ARMY_REST_DAYS} days and recovers. An enemy army on the march that catches a routed army fights it again. Nearby armies of either side join a battle (at most three a side). An army within reach of an enemy capital or major city besieges it: the events tell of each siege, and a captured capital pushes its country hard toward peace.`,
   ];
+  const limits = armyLimitsFor(world, date);
+  lines.push(`The armies of this age: the date is ${date || "the present"}, in the period ${limits.label}. In this period a great power can put at most about ${limits.fieldMost.toLocaleString("en-US")} men in the field at one time, and a country's own people, manpower and land decide what it actually raises: most countries raise far fewer, and a small state may raise only a few thousand even when great powers raise a million. A country whose military figures show real reform (a higher manpower share than usual, a stronger land army, better technology and more military spending) may raise this ceiling by up to half again. Never write a country raising more men in the field than this period allows.`);
   const armies = normalizeArmies(world?.armies);
   if (!armies.length) {
     lines.push("No army stands yet; the game raises them when a war begins.");
@@ -1188,6 +1246,13 @@ export const armiesPromptBlock = (world, game = {}) => {
       return `${army.name} (${armyMen(army)} men${mustering}, ${level}${status}) at ${where}${coords}${attack}`;
     });
     lines.push(`- ${owner}: ${parts.join("; ")}${mine.length > 8 ? `; and ${mine.length - 8} more` : ""}`);
+  }
+  const sieges = normalizeArmySieges(world?.armySieges);
+  for (const siege of sieges.filter((entry) => !entry.captured)) {
+    lines.push(`- Siege of ${siege.city} by ${siege.besieger}: ${Math.round(siege.progress)}% (the ${siege.armyName || "besieging army"}).`);
+  }
+  for (const siege of sieges.filter((entry) => entry.captured && entry.capital)) {
+    lines.push(`- ${siege.city}, the capital of ${siege.owner}, has fallen to ${siege.besieger}: ${siege.owner} is pushed hard toward peace.`);
   }
   return lines.join("\n");
 };

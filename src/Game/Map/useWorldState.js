@@ -8,6 +8,7 @@ import { normalizeRegionTypes } from "../../runtime/regionTypes.js";
 import { battlefieldHeldClaimants } from "../../runtime/fronts/heldRegions.js";
 import { mapViewOf, projectionIsDefault, sheetBounds } from "../../../server/mapProjection.js";
 import { noteMapMeasure } from "../../runtime/mapMeasure.js";
+import { normalizeArmyBattles } from "../../runtime/armies.js";
 
 // Map-facing world store — R5.0 event-driven edition.
 //
@@ -216,8 +217,12 @@ const deriveMapState = (state) => ({
   // Named field armies and their battles (the "army" war style): ArmyLayer and
   // the army card read them from here.
   armies: Array.isArray(state?.armies) ? state.armies : EMPTY_ARRAY,
-  armyBattles: Array.isArray(state?.armyBattles) ? state.armyBattles : EMPTY_ARRAY,
+  // Read through the normalizer so a saved battle whose verdict was wrong
+  // (a false Stalemate after a one-sided fight) shows its corrected verdict
+  // and story at once, before any turn is skipped.
+  armyBattles: Array.isArray(state?.armyBattles) ? normalizeArmyBattles(state.armyBattles) : EMPTY_ARRAY,
   armyOccupations: Array.isArray(state?.armyOccupations) ? state.armyOccupations : EMPTY_ARRAY,
+  armySieges: Array.isArray(state?.armySieges) ? state.armySieges : EMPTY_ARRAY,
   relations: Array.isArray(state?.relations) ? state.relations : EMPTY_ARRAY,
   agreements: Array.isArray(state?.agreements) ? state.agreements : EMPTY_ARRAY,
   // The scenario's region types (runtime/regionTypes.js), whose look the map
@@ -261,6 +266,7 @@ const sameMapState = (prev, next) =>
   prev.armies === next.armies &&
   prev.armyBattles === next.armyBattles &&
   prev.armyOccupations === next.armyOccupations &&
+  prev.armySieges === next.armySieges &&
   prev.relations === next.relations &&
   prev.agreements === next.agreements &&
   prev.regionTypes === next.regionTypes &&
@@ -308,6 +314,9 @@ const stabilizeMapStateReferences = (prev, next) => {
     armyOccupations: areEqualStructured(prev.armyOccupations, next.armyOccupations)
       ? prev.armyOccupations
       : next.armyOccupations,
+    armySieges: areEqualStructured(prev.armySieges, next.armySieges)
+      ? prev.armySieges
+      : next.armySieges,
     relations: areEqualStructured(prev.relations, next.relations)
       ? prev.relations
       : next.relations,

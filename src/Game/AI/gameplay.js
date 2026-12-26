@@ -10592,11 +10592,15 @@ const applySimulationResult = async ({
       const landGrid = await import("../../runtime/armyLand.js").then((module) => module.loadLandGrid()).catch(() => null);
       const armyFromDate = baseGame.gameDate || baseGame.startDate || "";
       const armyToDate = nextGame.gameDate || nextGame.startDate || "";
+      // The map's cities, so armies can besiege capitals and major cities
+      // (Game/AI/armyField.js). Without them no siege is made.
+      const cities = await readFrontCities(nextWorld, nextGame).catch(() => []);
       nextWorld = runArmyTurn(nextWorld, {
         fromDate: armyFromDate,
         toDate: armyToDate,
         playerCountry: nextGame.country || baseGame.country || "",
         places,
+        cities,
         landGrid,
         // The same turn fights the same battles when it is applied again.
         rng: armyTurnRng(`${campaignId}|${nextGame.round || 0}|${armyFromDate}`),

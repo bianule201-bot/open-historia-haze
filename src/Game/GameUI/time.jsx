@@ -38,6 +38,7 @@ import { offeredEvent } from "../../runtime/interactiveOffer.js";
 import { describeReceiptForPlayer } from "../../runtime/applicationReceipt.js";
 import Markdown, { MarkdownStyleInjector } from "./markdown.jsx";
 import { isAuthoredEvent } from "../../runtime/translationRules.js";
+import { armyBattleEventDescription } from "../../runtime/armies.js";
 import { normalizeEventQuote } from "../../runtime/eventQuote.js";
 import { playerFacingJumpError } from "./jumpErrorCopy.js";
 import { filedFateLabel, normalizeFiledEvents } from "../../runtime/filedEvents.js";
@@ -62,6 +63,7 @@ import { battlefieldsAsSeen } from "../../runtime/fronts/record.js";
 import { foreseenFronts, onForeseenFronts } from "../AI/foreseenFronts.js";
 import { strikeBounds, strikesOfEvent } from "../../runtime/strikes.js";
 import { replayStrikes, showStrikesOfEvent } from "../Map/strikeStore.js";
+import { watchBattleFx } from "../Map/battleFxStore.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { primeRuntimeValue } from "../../runtime/runtimeStore.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
@@ -499,6 +501,35 @@ const StrikePill = ({ onWatch }) => (
     </button>
 );
 
+// A battle event on the timeline opens the battle's own full-screen view
+// (Map/ArmyBattleFx.jsx through Map/battleFxStore.js), never the map or its
+// camera, so the Events panel stays open.
+const ArmyBattlePill = ({ onWatch }) => (
+    <button
+    type="button"
+    className="oh-tap-row"
+    title="See this battle"
+    onClick={onWatch}
+    style={{
+        alignItems: "center",
+        background: "rgba(251,146,60,0.09)",
+        border: "1px solid rgba(251,146,60,0.28)",
+        borderRadius: "999px",
+        color: "rgba(254,215,170,0.92)",
+        cursor: "pointer",
+        display: "inline-flex",
+        font: "inherit",
+        fontSize: "0.68rem",
+        fontWeight: 600,
+        gap: "0.3rem",
+        padding: "0.24rem 0.55rem",
+    }}
+    >
+    <span aria-hidden="true" style={{ opacity: 0.75 }}>⚔</span>
+    See battle
+    </button>
+);
+
 const filterPlannedActions = (actions) =>
 normalizeActions(actions).filter((action) => action.status === "planned");
 
@@ -792,6 +823,21 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
         [event, lookups],
     );
     const struck = typeof lookups?.eventStrikes === "function" ? lookups.eventStrikes(event).length > 0 : false;
+    const armyBattle = typeof lookups?.eventArmyBattle === "function" ? lookups.eventArmyBattle(event) : null;
+    // An army battle event is read from its battle record, so a saved event
+    // whose verdict was corrected (a false Stalemate turned into a win) tells
+    // the same corrected verdict and story as the battle report.
+    const armyBattleText = useMemo(() => {
+        if (!armyBattle || event?.source !== "army" || !event?.description) return null;
+        const keep = (pattern) => event.description.match(pattern)?.[0] ?? "";
+        const tail = [
+            keep(/ The [^.]{1,140} is routed: it falls back[^.]*\./),
+            keep(/ The [^.]{1,140} is destroyed\./),
+            keep(/ [^.]{1,160} now occupies [^.]{1,140}\./),
+        ].filter(Boolean).join(" ");
+        const corrected = armyBattleEventDescription(armyBattle, tail);
+        return corrected || null;
+    }, [armyBattle, event]);
     const mapChanges = describeEventMapChanges(event, lookups);
     const mapChangeCount = mapChanges.length;
     const [ownMapChanges, setOwnMapChanges] = useState(false);
@@ -845,9 +891,10 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem", padding: "0.95rem 1rem 1rem" }}>
-        {(tags.length > 0 || links?.length > 0 || struck) && (
+        {(tags.length > 0 || links?.length > 0 || struck || armyBattle) && (
             <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
             {struck && <StrikePill onWatch={() => lookups?.watchStrikes?.(event)} />}
+            {armyBattle && <ArmyBattlePill onWatch={() => lookups?.watchArmyBattle?.(armyBattle)} />}
             {tags.map((tag) => (
                 <TagPill key={`${event.id}-${tag}`}>{tag}</TagPill>
             ))}
@@ -872,9 +919,9 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
         {event.title}
         </div>
 
-        {event.description && (
+        {(armyBattleText || event.description) && (
             <Markdown bare className="timeline-markdown" written={written !== undefined} style={{ color: "rgba(228,228,231,0.82)", fontSize: "0.77rem", lineHeight: "1.58" }}>
-            {event.description}
+            {armyBattleText || event.description}
             </Markdown>
         )}
         <EventQuotation quote={event.quote} />
@@ -3622,22 +3669,40 @@ const DateWidget = ({
     // The missiles and bombing runs the world still holds (runtime/strikes.js):
     // a card whose event tells of one can have the map play it again.
     const worldStrikes = worldState?.strikes;
-    const cardLookups = useMemo(() => ({
-        ...lookups,
-        unitName: unitNameById,
-        eventLinks: (event) => deriveEventLinks(event, currentFocusContext(), {
+    const worldArmyBattles = worldState?.armyBattles;
+    const cardLookups = useMemo(() => {
+        const armyBattleForEvent = (event) => {
+            if (!event) return null;
+            const list = Array.isArray(worldArmyBattles) ? worldArmyBattles : [];
+            const eventId = String(event.id ?? "");
+            const battleId = String(event.battleId ?? (eventId.startsWith("army-") ? eventId.slice(5) : ""));
+            if (!battleId) return null;
+            return list.find((battle) => battle?.id === battleId) ?? null;
+        };
+        return {
+            ...lookups,
             unitName: unitNameById,
-        }),
-        focusLink: (bounds) => focusMapOnBounds(mapRef, bounds),
-        eventDocuments: (event) => documentsForEvent(documentReports, event?.id, documentPlayer),
-        eventStrikes: (event) => strikesOfEvent(worldStrikes, event?.id),
-        watchStrikes: (event) => {
-            const bounds = strikeBounds(strikesOfEvent(worldStrikes, event?.id));
-            if (bounds) focusMapOnBounds(mapRef, bounds);
-            // (Once the camera is on its way there: a launch is over in a moment.)
-            window.setTimeout(() => replayStrikes({ eventId: event?.id }), bounds ? 900 : 0);
-        },
-    }), [lookups, currentFocusContext, mapRef, documentReports, documentPlayer, worldStrikes]);
+            eventLinks: (event) => deriveEventLinks(event, currentFocusContext(), {
+                unitName: unitNameById,
+            }),
+            focusLink: (bounds) => focusMapOnBounds(mapRef, bounds),
+            eventDocuments: (event) => documentsForEvent(documentReports, event?.id, documentPlayer),
+            eventStrikes: (event) => strikesOfEvent(worldStrikes, event?.id),
+            watchStrikes: (event) => {
+                const bounds = strikeBounds(strikesOfEvent(worldStrikes, event?.id));
+                if (bounds) focusMapOnBounds(mapRef, bounds);
+                // (Once the camera is on its way there: a launch is over in a moment.)
+                window.setTimeout(() => replayStrikes({ eventId: event?.id }), bounds ? 900 : 0);
+            },
+            eventArmyBattle: armyBattleForEvent,
+            watchArmyBattle: (battle) => {
+                if (!battle?.id) return;
+                // The battle plays in its own full-screen view: the map, its
+                // camera and this panel are left untouched.
+                watchBattleFx(battle.id);
+            },
+        };
+    }, [lookups, currentFocusContext, mapRef, documentReports, documentPlayer, worldStrikes, worldArmyBattles]);
 
     // What an event tells of flying is flown as the event is read: its
     // missiles, its bombing runs (Map/StrikeLayers.jsx). One the map has only

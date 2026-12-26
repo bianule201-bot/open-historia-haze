@@ -1,7 +1,7 @@
 /*! Open Historia — tests for army block spacing © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ARMY_BLOCK_GAP_KM, ARMY_ICON_PX, ARMY_ICON_SIZE_AT_ZOOM, ARMY_ICON_SIZE, ARMY_NAME_MIN_ZOOM, ARMY_SPREAD_MOST_KM, armyBlockPxAtZoom, spreadArmyPositions } from "./armyMap.js";
+import { ARMY_BLOCK_GAP_KM, ARMY_BLOCK_MIN_ZOOM, ARMY_ICON_PX, ARMY_ICON_SIZE_AT_ZOOM, ARMY_ICON_SIZE, ARMY_NAME_MIN_ZOOM, ARMY_SPREAD_MOST_KM, armyBlockPxAtZoom, spreadArmyPositions } from "./armyMap.js";
 
 // Ground distance in km between two places.
 const kmBetween = (a, b) => {
@@ -87,18 +87,16 @@ test("armies with room between them are not moved", () => {
   });
 });
 
-test("a block keeps one size at play zoom, and gets smaller (never bigger) when zoomed far out", () => {
-  assert.equal(armyBlockPxAtZoom(5), ARMY_ICON_PX);
-  assert.equal(armyBlockPxAtZoom(12), ARMY_ICON_PX, "same fixed size when zoomed in");
-  assert.ok(armyBlockPxAtZoom(3) < ARMY_ICON_PX, "smaller at low zoom");
-  assert.ok(armyBlockPxAtZoom(1) <= armyBlockPxAtZoom(3), "still smaller farther out");
-  for (const zoom of [0, 1, 2, 3, 4, 5, 8, 20]) {
-    assert.ok(armyBlockPxAtZoom(zoom) > 0 && armyBlockPxAtZoom(zoom) <= ARMY_ICON_PX + 1e-9, `zoom ${zoom}`);
+test("a block keeps one fixed size at every zoom where it shows, and is hidden below its min zoom", () => {
+  for (const zoom of [ARMY_BLOCK_MIN_ZOOM, 5, 8, 12, 20]) {
+    assert.equal(armyBlockPxAtZoom(zoom), ARMY_ICON_PX, `fixed size at zoom ${zoom}`);
   }
-  // The map layer's expression is a zoom interpolation that ends at the fixed size.
-  assert.equal(ARMY_ICON_SIZE_AT_ZOOM[0], "interpolate");
-  assert.equal(ARMY_ICON_SIZE_AT_ZOOM[ARMY_ICON_SIZE_AT_ZOOM.length - 1], ARMY_ICON_SIZE);
-  assert.ok(ARMY_NAME_MIN_ZOOM >= 4, "names hide early when zoomed out");
+  for (const zoom of [0, 1, 2, 3, ARMY_BLOCK_MIN_ZOOM - 0.01]) {
+    assert.equal(armyBlockPxAtZoom(zoom), 0, `hidden at zoom ${zoom}`);
+  }
+  // The map layer's icon size is a plain fixed number, not a zoom expression.
+  assert.equal(ARMY_ICON_SIZE_AT_ZOOM, ARMY_ICON_SIZE);
+  assert.ok(ARMY_NAME_MIN_ZOOM >= ARMY_BLOCK_MIN_ZOOM, "names do not show before the blocks do");
 });
 
 test("empty and bad input give no places", () => {

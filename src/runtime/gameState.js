@@ -10,7 +10,7 @@ import { normalizeCallsToArms } from "./alliances.js";
 import { normalizePeaceOffers, normalizePeaceTreaties, normalizeReparations } from "./peaceTerms.js";
 import { normalizeWarWeariness } from "./warWeariness.js";
 import { normalizeWarResources } from "./warResources.js";
-import { normalizeArmies, normalizeArmyBattles, normalizeArmyOccupations } from "./armies.js";
+import { normalizeArmies, normalizeArmyBattles, normalizeArmyOccupations, normalizeArmySieges } from "./armies.js";
 import { normalizeWarSummaries } from "./warSummary.js";
 import { normalizeAttrition } from "./attrition.js";
 import { eraSettingOf, normalizeWarSettings } from "./warSettings.js";
@@ -194,6 +194,10 @@ export const WORLD_DEFAULTS = {
   // Provinces held by the winner of an army battle (runtime/armies.js),
   // occupied only until a peace ends that war.
   armyOccupations: [],
+  // Sieges of capitals and major cities by named armies (runtime/armies.js
+  // normalizeArmySieges, Game/AI/armyField.js): progress 0 to 100, and a row
+  // kept with captured: true once the city falls.
+  armySieges: [],
   // The record of each war as it ends (runtime/warSummary.js): mobilised men,
   // losses and places taken, for the war summary the screen shows.
   warSummaries: [],
@@ -4624,6 +4628,7 @@ export const normalizeWorldState = (world) => {
     armies: normalizeArmies(nextWorld.armies),
     armyBattles: normalizeArmyBattles(nextWorld.armyBattles),
     armyOccupations: normalizeArmyOccupations(nextWorld.armyOccupations),
+    armySieges: normalizeArmySieges(nextWorld.armySieges),
     warSummaries: normalizeWarSummaries(nextWorld.warSummaries),
     reports: normalizeReports(nextWorld.reports),
     chatKnowledgeCursors: (() => {

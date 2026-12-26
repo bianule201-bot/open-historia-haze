@@ -309,11 +309,62 @@ export const attachMapGestures = (map, {
     goal = null;
   };
 
+  // The browser's own page pinch (two fingers on the page) is held off the
+  // map, so it cannot take the two fingers for page zoom. MapLibre's own
+  // touch handlers still get every event: they zoom and turn the map.
+  const isControl = (target) => Boolean(target?.closest?.("button, a, input, textarea, select, [role='button'], [contenteditable='true']"));
+  // Safari sends gesturestart/gesturechange for its page pinch (iOS).
+  const blockPagePinch = (event) => {
+    if (isControl(event?.target)) return;
+    try {
+      event.preventDefault?.();
+    } catch {
+      // Not cancelable; the map's own pinch still goes on.
+    }
+  };
+  // Two or more fingers on the map are a map gesture, not a page pinch.
+  const holdTwoFingerTouch = (event) => {
+    if ((event?.touches?.length ?? 0) < 2 || isControl(event?.target)) return;
+    try {
+      event.preventDefault();
+    } catch {
+      // A passive event cannot be held; touch-action: none still applies.
+    }
+  };
+
+  // Heard on the whole page, in the capture phase, so a layer drawn over the
+  // map cannot hold a pinch back from it.
+  const touchRoot = container.ownerDocument || container;
+  // The map surface owns every touch gesture on it: the browser never scrolls,
+  // selects or page-zooms from a finger that lands on the map.
+  const canvas = map.getCanvas?.();
+  const prevContainerTouchAction = container.style?.touchAction;
+  const prevCanvasTouchAction = canvas?.style?.touchAction;
+  try {
+    if (container.style) container.style.touchAction = "none";
+    if (canvas?.style) canvas.style.touchAction = "none";
+  } catch {
+    // A read-only style: MapLibre's own touch-action rule still applies.
+  }
   container.addEventListener("wheel", onWheel, { capture: true, passive: false });
+  touchRoot.addEventListener("touchstart", holdTwoFingerTouch, { capture: true, passive: false });
+  touchRoot.addEventListener("touchmove", holdTwoFingerTouch, { capture: true, passive: false });
+  touchRoot.addEventListener("gesturestart", blockPagePinch, { capture: true, passive: false });
+  touchRoot.addEventListener("gesturechange", blockPagePinch, { capture: true, passive: false });
   map.on?.("moveend", moved);
   return () => {
     container.removeEventListener("wheel", onWheel, { capture: true });
+    touchRoot.removeEventListener("touchstart", holdTwoFingerTouch, { capture: true });
+    touchRoot.removeEventListener("touchmove", holdTwoFingerTouch, { capture: true });
+    touchRoot.removeEventListener("gesturestart", blockPagePinch, { capture: true });
+    touchRoot.removeEventListener("gesturechange", blockPagePinch, { capture: true });
     map.off?.("moveend", moved);
+    try {
+      if (container.style) container.style.touchAction = prevContainerTouchAction ?? "";
+      if (canvas?.style) canvas.style.touchAction = prevCanvasTouchAction ?? "";
+    } catch {
+      // A read-only style: nothing to put back.
+    }
     letGo();
   };
 };

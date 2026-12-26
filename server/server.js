@@ -2288,7 +2288,13 @@ if (fs.existsSync(fmgDistDir)) {
   app.use("/fmg", (_req, res) => { res.status(404).type("text/plain").send("Not found"); });
 }
 
-app.use(express.static(distDir));
+// The page shell is never cached: a phone that kept an old index.html kept an
+// old bundle with it, while the hashed assets beside it had long changed.
+app.use(express.static(distDir, {
+  setHeaders: (res, filePath) => {
+    if (filePath.endsWith("index.html")) res.setHeader("Cache-Control", "no-store");
+  },
+}));
 
 // The map files a packaged build downloads after install (scripts/map-assets.json,
 // electron/main.cjs OH_ASSETS_DIR) are in none of dist/: the world's cities
@@ -2305,6 +2311,7 @@ if (MAP_ASSETS_DIR && path.resolve(MAP_ASSETS_DIR) !== path.resolve(distDir, "as
 app.use("/assets", (_req, res) => { res.status(404).type("text/plain").send("Not found"); });
 
 app.get("*splat", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
   res.sendFile(path.join(distDir, "index.html"));
 });
 

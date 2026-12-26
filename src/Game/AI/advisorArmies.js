@@ -24,6 +24,7 @@ import {
   normalizeArmies,
   normalizeArmyBattles,
   normalizeArmyOccupations,
+  normalizeArmySieges,
 } from "../../runtime/armies.js";
 import { warfareOf } from "../../runtime/warSettings.js";
 
@@ -32,7 +33,7 @@ const ADVISOR_ARMIES_MAX = 7000;
 const ADVISOR_ARMIES_OTHER_MOST = 18;
 const ADVISOR_BATTLES_MOST = 6;
 
-const ADVISOR_ARMIES_RULE = "This world's wars are fought by named armies. Each army (its name, its men and their experience: Green, Seasoned, Veteran or Elite) stands on the map and is moved and fought by the game every turn: it marches toward the enemy, or follows its order (advance, hold, dig in, retreat, attack), and two enemy armies that come within reach fight a battle. The winner occupies the loser's province until peace, when the occupier keeps it. An army that loses a battle is routed: it falls back to regroup inside its own country or an ally's, does not fight or take ground while routed, and its arrow points to where it falls back to. You know all of this and speak of these armies by name whenever the conversation turns to the war, the fighting, the ground taken or what to do next: say where each army stands, how strong and how experienced it is, what it is ordered to do, what the last battles cost and what is occupied. Never say you do not know the armies, and never contradict these figures. A player who owns an army changes its orders from the army's card on the map.";
+const ADVISOR_ARMIES_RULE = "This world's wars are fought by named armies. Each army (its name, its men and their experience: Green, Seasoned, Veteran or Elite) stands on the map and is moved and fought by the game every turn: it marches toward the enemy, follows its order (advance, hold, dig in, retreat, attack) or follows the waypoints of its advance, and the turn is followed day by day, so a marching army can cut off or catch an enemy. Two enemy armies that come within reach fight a battle; nearby friendly armies of either side join in (at most three a side) and take the same share of loss, and an army that is wiped out or loses decisively as the beaten side is destroyed. The winner occupies the loser's province until peace, when the occupier keeps it. An army that loses a battle is routed: it falls back to its rally point in its own country or an ally's, does not fight or take ground while routed, can be caught and beaten again by an enemy army on the march, rests there for 14 days and recovers its men before it is ready again. An army that stands within reach of an enemy capital or a major city besieges it; the siege grows day by day, guns of the age speed it, a relieving army breaks it, and a city at 100% falls, its province passing to the besieger. A captured capital pushes its country hard toward peace. You know all of this and speak of these armies by name whenever the conversation turns to the war, the fighting, the ground taken or what to do next: say where each army stands, how strong and how experienced it is, what it is ordered to do, what the last battles cost, what is occupied and how each siege goes. Never say you do not know the armies, and never contradict these figures. A player who owns an army changes its orders from the army's card on the map.";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const fold = (value) => clean(value).toLowerCase();
@@ -96,6 +97,19 @@ export const describeArmiesForAdvisor = ({ world = {}, player = "", date = "", m
       if (listed < theirs.length) rows.push(`- and ${theirs.length - listed} more enemy armies.`);
       add("Other armies in the field:");
       for (const row of rows) if (!add(row)) break;
+    }
+  }
+
+  const sieges = normalizeArmySieges(world?.armySieges);
+  const liveSieges = sieges.filter((siege) => !siege.captured);
+  const fallenCapitals = sieges.filter((siege) => siege.captured && siege.capital);
+  if (liveSieges.length || fallenCapitals.length) {
+    add("Sieges:");
+    for (const siege of liveSieges.slice(0, 12)) {
+      if (!add(`- ${siege.city}${siege.capital ? " (capital)" : ""}, held by ${siege.owner}: besieged by ${siege.besieger} (the ${siege.armyName || "besieging army"}), at ${Math.round(siege.progress)}%. A relieving army breaks a siege.`)) break;
+    }
+    for (const siege of fallenCapitals.slice(0, 8)) {
+      if (!add(`- ${siege.city}, the capital of ${siege.owner}, has fallen to ${siege.besieger}${clean(siege.capturedDate) ? ` (${clean(siege.capturedDate)})` : ""}: ${siege.owner} is pushed hard toward peace.`)) break;
     }
   }
 

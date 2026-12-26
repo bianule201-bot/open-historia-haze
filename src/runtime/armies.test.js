@@ -379,6 +379,34 @@ test("verdicts read from numbers: strong win, stalemate, costly win and plain vi
   assert.match(homeWins, /own ground/);
 });
 
+test("a beaten side that lost far more men than the winner gave way: a win, not a stalemate", () => {
+  const clear = verdictForNumbers({
+    winnerPower: 10500,
+    loserPower: 10000,
+    winnerSide: { menBefore: 103256, menLost: 13512 },
+    loserSide: { menBefore: 86150, menLost: 31100 },
+  });
+  assert.equal(clear.label, "Victory");
+  assert.equal(clear.loserLabel, "Defeat");
+  // An old saved battle with the false Stalemate verdict and story is corrected.
+  const [kept] = normalizeArmyBattles([{
+    id: "army-battle-delhi",
+    name: "Battle of Delhi",
+    date: "2016-01-31",
+    winner: "attacker",
+    location: { regionId: "x", regionName: "Delhi" },
+    sides: {
+      attacker: { country: "India", armyName: "2nd India Army", menBefore: 103256, menLost: 13512, menAfter: 89744, power: 10500, outcome: "victory", divisions: [{ id: "i", type: "infantry", menBefore: 72279, menLost: 8966, menAfter: 63313 }] },
+      defender: { country: "Pakistan", armyName: "3rd Pakistan Army", menBefore: 86150, menLost: 31100, menAfter: 55050, power: 10000, outcome: "defeat", divisions: [{ id: "j", type: "infantry", menBefore: 60286, menLost: 20636, menAfter: 39650 }] },
+    },
+    verdict: { label: "Stalemate", loserLabel: "Stalemate", line: "Both sides stood and bled, and neither gave way.", by: "numbers" },
+    summary: "Both sides stood and bled, and neither gave way.",
+  }]);
+  assert.equal(kept.verdict.label, "Victory");
+  assert.equal(kept.verdict.loserLabel, "Defeat");
+  assert.doesNotMatch(kept.summary, /stalemate/i);
+});
+
 test("an AI verdict is kept true to the battle's losses and ground", () => {
   const battle = resolveBattle({ attacker: prussian({ divisions: [{ type: "infantry", men: 60000 }, { type: "artillery", men: 5000 }], quality: 80 }), defender: french({ divisions: [{ type: "infantry", men: 7000 }], quality: 40 }), date: "1866-07-03", regionName: "Königgrätz", ground: { owner: "France", defenderOwnGround: true }, rng: fixedRng(0.5) });
   assert.equal(battle.winner, "attacker", "the much bigger army won");

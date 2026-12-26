@@ -5,7 +5,8 @@
 //   the tokens   one clean rounded counter per army (armyTokens.js), in its
 //                country's colour: an arm mark on the face and a dashed rim
 //                when routed. No cards, ring or pennant. Names show only from
-//                ARMY_NAME_MIN_ZOOM in, on a dark rounded plate; no men count
+//                ARMY_NAME_MIN_ZOOM in, on a rounded plate in the owning
+//                country's colour; no men count
 //                or result is written on the map. Tokens stay on land
 //                (runtime/armyLand.js) and close armies are spread so they do
 //                not cover each other (runtime/armyMap.js).
@@ -20,7 +21,10 @@ import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react
 import { Source, Layer, useMap } from "react-map-gl/maplibre";
 import { getNationColors } from "../../runtime/assets.js";
 import { armyMen } from "../../runtime/armies.js";
-import { ARMY_ICON_SIZE_AT_ZOOM, ARMY_NAME_MIN_ZOOM, ARMY_REACH_KM, spreadArmyPositions } from "../../runtime/armyMap.js";
+import { useRuntimeState } from "../../runtime/useRuntimeState.js";
+import { eraOf } from "../../runtime/unitMotion.js";
+import { eraSettingOf } from "../../runtime/warSettings.js";
+import { ARMY_BLOCK_MIN_ZOOM, ARMY_ICON_SIZE_AT_ZOOM, ARMY_NAME_MIN_ZOOM, ARMY_REACH_KM, spreadArmyPositions } from "../../runtime/armyMap.js";
 import { isLand, loadLandGrid, nearestLandPoint } from "../../runtime/armyLand.js";
 import { useWorldState } from "./useWorldState.js";
 import { createOwnerRgbResolver, ownerDisplayCss } from "./ownerColors.js";
@@ -32,7 +36,6 @@ import {
   armyArrowIconId,
   armyNameIconId,
   armyTokenIconId,
-  armyArmOf,
   drawArmyNamePlate,
   drawArmySelected,
   drawArmyTarget,
@@ -53,6 +56,9 @@ const LAYERS = [
   "armies-selected",
   "armies-name",
 ];
+
+const selectDate = (game) => String(game?.gameDate || game?.startDate || "");
+const selectEraSetting = (world) => eraSettingOf(world);
 
 const bearingOf = (from, to) => {
   const dLng = Number(to?.lng) - Number(from?.lng);
@@ -81,7 +87,12 @@ const reachRing = (place, km, steps = 48) => {
 };
 
 const ArmiesLayer = () => {
-  const { armies, wars = [], polityOverrides } = useWorldState();
+  const { armies, wars = [], polityOverrides, armySieges = [] } = useWorldState();
+  const date = useRuntimeState("game", selectDate);
+  const eraSetting = useRuntimeState("world", selectEraSetting);
+  // The soldier marker follows the game's age: ancient, black powder,
+  // industrial or modern (armyTokens.js).
+  const era = eraOf(date, eraSetting);
   const { current: mapRef } = useMap();
   const map = mapRef?.getMap?.() ?? mapRef ?? null;
   const [colorMap, setColorMap] = useState({});
@@ -155,8 +166,7 @@ const ArmiesLayer = () => {
       if (men <= 0) continue;
       const rgb = ownerDisplayCss(resolveOwnerRgb, army.owner, ARMY_FALLBACK_COLOR);
       const routed = army.status === "routed";
-      const arm = armyArmOf(army.divisions);
-      const token = { rgb, routed, arm };
+      const token = { rgb, routed, era };
       const name = army.name || "Army";
       features.push({
         type: "Feature",
@@ -170,7 +180,7 @@ const ArmiesLayer = () => {
           rgb,
           token,
           icon: armyTokenIconId(token),
-          nameIcon: armyNameIconId(name),
+          nameIcon: armyNameIconId(name, rgb),
           lng,
           lat,
         },
@@ -178,7 +188,7 @@ const ArmiesLayer = () => {
     }
     return { type: "FeatureCollection", features };
     // iconVersion: repaint with the token images once they are on the map.
-  }, [armies, positions, resolveOwnerRgb, iconVersion]);
+  }, [armies, positions, resolveOwnerRgb, iconVersion, era]);
 
   // Advance arrows: a dashed line from the army to where it is marching, with
   // an arrowhead at the far end.
@@ -206,6 +216,24 @@ const ArmiesLayer = () => {
         && Math.abs(to.lng - homeLng) < 1e-6 && Math.abs(to.lat - homeLat) < 1e-6) continue;
       if (Math.abs(to.lng - from.lng) < 1e-6 && Math.abs(to.lat - from.lat) < 1e-6) continue;
       const rgb = ownerDisplayCss(resolveOwnerRgb, army.owner, ARMY_FALLBACK_COLOR);
+      // An advance with waypoints: the rest of its road, waypoint to waypoint,
+      // is drawn dashed on the way to the last one.
+      if (army?.order === "advance" && Array.isArray(army.route) && army.route.length > 1) {
+        for (let step = 0; step < army.route.length - 1; step += 1) {
+          const a = army.route[step];
+          const b = army.route[step + 1];
+          const aLng = Number(a?.lng);
+          const aLat = Number(a?.lat);
+          const bLng = Number(b?.lng);
+          const bLat = Number(b?.lat);
+          if (![aLng, aLat, bLng, bLat].every(Number.isFinite)) continue;
+          features.push({
+            type: "Feature",
+            geometry: { type: "LineString", coordinates: [[aLng, aLat], [bLng, bLat]] },
+            properties: { kind: "line", rgb },
+          });
+        }
+      }
       // The arrow stops a little short of the target, so its head is seen and
       // not hidden under the token of the army it moves toward.
       const cos = Math.cos((from.lat * Math.PI) / 180) || 1;
@@ -244,17 +272,21 @@ const ArmiesLayer = () => {
     };
   }, [selectedArmy, selectedPlace]);
   const reachData = useMemo(() => {
+    const features = [];
     const ring = selectedArmy && selectedPlace ? reachRing(selectedPlace, ARMY_REACH_KM) : null;
-    if (!ring) return null;
-    return {
-      type: "FeatureCollection",
-      features: [{
-        type: "Feature",
-        geometry: { type: "Polygon", coordinates: [ring] },
-        properties: {},
-      }],
-    };
-  }, [selectedArmy, selectedPlace]);
+    if (ring) {
+      features.push({ type: "Feature", geometry: { type: "Polygon", coordinates: [ring] }, properties: {} });
+    }
+    // A dotted ring round each city under siege (world.armySieges).
+    for (const siege of Array.isArray(armySieges) ? armySieges : []) {
+      if (!siege || siege.captured) continue;
+      const siegeRing = reachRing({ lng: Number(siege.lng), lat: Number(siege.lat) }, 55);
+      if (!siegeRing) continue;
+      features.push({ type: "Feature", geometry: { type: "Polygon", coordinates: [siegeRing] }, properties: {} });
+    }
+    if (!features.length) return null;
+    return { type: "FeatureCollection", features };
+  }, [selectedArmy, selectedPlace, armySieges]);
   const targetData = useMemo(() => {
     const from = { lng: Number(selectedPlace?.lng), lat: Number(selectedPlace?.lat) };
     if (!selectedArmy || !Number.isFinite(from.lng) || !Number.isFinite(from.lat)) return null;
@@ -303,7 +335,7 @@ const ArmiesLayer = () => {
     for (const feature of data.features) {
       const props = feature.properties || {};
       if (props.icon && props.token) addIcon(props.icon, () => drawArmyToken(props.token));
-      if (props.nameIcon) addIcon(props.nameIcon, () => drawArmyNamePlate(props.name));
+      if (props.nameIcon) addIcon(props.nameIcon, () => drawArmyNamePlate(props.name, props.rgb));
     }
     if (arrowData) {
       for (const feature of arrowData.features) {
@@ -347,9 +379,10 @@ const ArmiesLayer = () => {
           <Layer
             id={ARMY_BLOCK_LAYER_ID}
             type="symbol"
+            // Hidden on a far view; from here in every block is one fixed size.
+            minzoom={ARMY_BLOCK_MIN_ZOOM}
             layout={{
               "icon-image": ["get", "icon"],
-              // One size at play zoom; smaller (never bigger) when zoomed far out.
               "icon-size": ARMY_ICON_SIZE_AT_ZOOM,
               "icon-allow-overlap": true,
               "icon-ignore-placement": true,
@@ -364,7 +397,7 @@ const ArmiesLayer = () => {
             layout={{
               "icon-image": ["get", "nameIcon"],
               "icon-anchor": "top",
-              "icon-offset": [0, 16],
+              "icon-offset": [0, 26],
               "icon-allow-overlap": true,
               "icon-ignore-placement": true,
             }}
@@ -377,6 +410,7 @@ const ArmiesLayer = () => {
           <Layer
             id="armies-arrow-casing"
             type="line"
+            minzoom={ARMY_BLOCK_MIN_ZOOM}
             filter={["==", ["get", "kind"], "line"]}
             layout={{ "line-cap": "round", "line-join": "round" }}
             paint={{
@@ -388,6 +422,7 @@ const ArmiesLayer = () => {
           <Layer
             id="armies-arrow-line"
             type="line"
+            minzoom={ARMY_BLOCK_MIN_ZOOM}
             filter={["==", ["get", "kind"], "line"]}
             layout={{ "line-cap": "round", "line-join": "round" }}
             paint={{
@@ -400,6 +435,7 @@ const ArmiesLayer = () => {
           <Layer
             id="armies-arrow-head"
             type="symbol"
+            minzoom={ARMY_BLOCK_MIN_ZOOM}
             filter={["==", ["get", "kind"], "head"]}
             layout={{
               "icon-image": ["get", "icon"],
@@ -444,6 +480,7 @@ const ArmiesLayer = () => {
           <Layer
             id="armies-selected"
             type="symbol"
+            minzoom={ARMY_BLOCK_MIN_ZOOM}
             layout={{
               "icon-image": ["get", "icon"],
               "icon-size": 1,
@@ -459,6 +496,7 @@ const ArmiesLayer = () => {
           <Layer
             id="armies-target-mark"
             type="symbol"
+            minzoom={ARMY_BLOCK_MIN_ZOOM}
             layout={{
               "icon-image": ["get", "icon"],
               "icon-size": 0.65,

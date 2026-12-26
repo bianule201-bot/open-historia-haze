@@ -4,16 +4,21 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  ARMY_FIELD_MEN_MOST,
-  ARMY_FIELD_PEOPLE_SHARE,
+  ARMY_ERAS,
+  ARMY_FIELD_OF_MANPOWER,
   ARMY_MEETING_KM,
+  ARMY_REFORM_BOOST_MOST,
   armiesPromptBlock,
   armyTurnEvents,
+  armyLimitsFor,
+  armyReformFactor,
   armyTurnRng,
   distanceKm,
   divisionsFor,
   fieldForceFor,
   homeOf,
+  landSizeFactor,
+  landSizeOf,
   confinedRetreatPoint,
   moveToward,
   retreatCountriesOf,
@@ -46,6 +51,56 @@ const warWorld = (extra = {}) => ({
   units: [],
   markers: [],
   ...extra,
+});
+
+test("a country's home is land it holds now, not stock land an enemy has taken", () => {
+  const catalog = [
+    { id: "REG_ALSACE", name: "Alsace", country: "France", countryCode: "FRA", lng: 7.5, lat: 48.5 },
+    { id: "REG_SAAR", name: "Saarland", country: "Germany", countryCode: "DEU", lng: 7.0, lat: 49.3 },
+  ];
+  // Alsace is stock France but Prussia holds it now; Saarland is stock Germany
+  // but France holds it now. Both countries form on the land they hold.
+  const world = warWorld({
+    regionOwnershipOverrides: { REG_ALSACE: "Prussia", REG_SAAR: "France" },
+  });
+  assert.equal(homeOf(world, "France", catalog).regionName, "Saarland");
+  assert.equal(homeOf(world, "Prussia", catalog).regionName, "Alsace");
+  // France still owns Alsace in law while Prussia occupies it, so Prussia's
+  // army does not form there.
+  const occupied = warWorld({
+    regionOwnershipOverrides: { REG_ALSACE: "Prussia" },
+    regionSovereigntyOverrides: { REG_ALSACE: "France" },
+  });
+  assert.equal(homeOf(occupied, "Prussia", catalog), null);
+});
+
+const occupiedCatalog = [
+  { id: "REG_ALSACE", name: "Alsace", country: "France", countryCode: "FRA", lng: 7.5, lat: 48.5 },
+  { id: "REG_NORMANDY", name: "Normandy", country: "France", countryCode: "FRA", lng: -0.1, lat: 49.2 },
+  { id: "REG_BRANDENBURG", name: "Brandenburg", country: "Germany", countryCode: "DEU", lng: 13.4, lat: 52.5 },
+];
+
+test("a war raises each side's armies on its own land, never on land the enemy holds", () => {
+  const world = warWorld({
+    places: occupiedCatalog,
+    regionOwnershipOverrides: { REG_ALSACE: "Prussia", REG_NORMANDY: "France", REG_BRANDENBURG: "Prussia" },
+    regionSovereigntyOverrides: { REG_ALSACE: "France" },
+  });
+  const after = runArmyTurn(world, { fromDate: "1866-07-01", toDate: "1866-07-02", places: occupiedCatalog, rng: fixedRng(0.5) });
+  const french = after.armies.filter((army) => army.owner === "France");
+  const prussian = after.armies.filter((army) => army.owner === "Prussia");
+  assert.ok(french.length >= 1 && prussian.length >= 1, "both sides raised armies");
+  const near = (point) => {
+    let best = null;
+    let bestKm = Infinity;
+    for (const entry of occupiedCatalog) {
+      const km = distanceKm(point, { lng: entry.lng, lat: entry.lat });
+      if (km < bestKm) { bestKm = km; best = entry; }
+    }
+    return best;
+  };
+  for (const army of french) assert.equal(near(army).name, "Normandy", `${army.name} formed on ${near(army).name}`);
+  for (const army of prussian) assert.equal(near(army).name, "Brandenburg", `${army.name} formed on ${near(army).name}`);
 });
 
 test("distance and movement: a step along the way, never past the target", () => {
@@ -102,7 +157,7 @@ test("field force comes from the country's people, share who can fight and quali
   const world = warWorld();
   const prussia = fieldForceFor(world, "Prussia");
   const france = fieldForceFor(world, "France");
-  assert.ok(prussia.men >= 4000 && prussia.men <= 270000);
+  assert.ok(prussia.men >= 4000 && prussia.men <= 20e6 * 0.12 * ARMY_FIELD_OF_MANPOWER);
   assert.ok(france.men > prussia.men, "the country of more people fields more men");
   assert.equal(prussia.quality, 70);
   assert.equal(france.quality, 60);
@@ -265,7 +320,12 @@ test("a routed army falls back out of the fight instead of fighting again at onc
     { id: "REG_FRANCE", name: "Île-de-France", country: "France", lng: 8.4, lat: 50 },
     { id: "REG_BOHEMIA", name: "Bohemia", country: "Austria", lng: 15, lat: 50 },
   ];
+  const small = {
+    Prussia: { population: { total: 5e6 }, military: { quality: 70, technology: 60, spending: 55, land: 70 } },
+    France: { population: { total: 5e6 }, military: { quality: 60, technology: 60, spending: 60, land: 80 } },
+  };
   const world = warWorld({
+    countryStats: small,
     regionOwnershipOverrides: { REG_PRUSSIA: "Prussia", REG_FRANCE: "France" },
     armies: [
       { id: "p-1", name: "1st Prussia Army", owner: "Prussia", lng: 7, lat: 50, divisions: [{ id: "p-inf", type: "infantry", men: 12000 }], quality: 70, status: "routed" },
@@ -284,7 +344,12 @@ test("a routed army falls back only on its own land and its allies', never deepe
     { id: "REG_FRANCE", name: "Île-de-France", country: "France", lng: 2.35, lat: 48.85 },
     { id: "REG_AUSTRIA", name: "Bohemia", country: "Austria", lng: 15, lat: 50 },
   ];
+  const small = {
+    Prussia: { population: { total: 5e6 }, military: { quality: 70, technology: 60, spending: 55, land: 70 } },
+    France: { population: { total: 5e6 }, military: { quality: 60, technology: 60, spending: 60, land: 80 } },
+  };
   const routedWorld = (extra = {}) => warWorld({
+    countryStats: small,
     armies: [
       // Routed in France, with the French army to its east: straight away from the enemy runs deeper into France.
       { id: "p-1", name: "1st Prussia Army", owner: "Prussia", lng: 4, lat: 49, divisions: [{ id: "p-inf", type: "infantry", men: 12000 }], quality: 70, status: "routed" },
@@ -355,7 +420,11 @@ test("an advance order ends in hold when the army reaches the spot", () => {
 test("digging in strengthens the defence in a battle", () => {
   const prussia = { id: "p-1", name: "1st Prussia Army", owner: "Prussia", commander: "General von Stein", lng: 7, lat: 50, divisions: [{ id: "p-inf", type: "infantry", men: 12000 }], quality: 70 };
   const france = (extra = {}) => ({ id: "f-1", name: "1st France Army", owner: "France", commander: "General Moreau", lng: 7.1, lat: 50, divisions: [{ id: "f-inf", type: "infantry", men: 10000 }], quality: 60, ...extra });
-  const fight = (defender) => runArmyTurn(warWorld({ armies: [prussia, defender] }), { fromDate: "1866-07-01", toDate: "1866-07-02", places, rng: fixedRng(0.5) }).armyBattles[0];
+  const small = {
+    Prussia: { population: { total: 5e6 }, military: { quality: 70, technology: 60, spending: 55, land: 70 } },
+    France: { population: { total: 5e6 }, military: { quality: 60, technology: 60, spending: 60, land: 80 } },
+  };
+  const fight = (defender) => runArmyTurn(warWorld({ countryStats: small, armies: [prussia, defender] }), { fromDate: "1866-07-01", toDate: "1866-07-02", places, rng: fixedRng(0.5) }).armyBattles[0];
   const plain = fight(france());
   const dug = fight(france({ order: "dig" }));
   assert.equal(plain.winner, "attacker", "without digging in, the stronger attacker wins");
@@ -489,11 +558,15 @@ test("the skip's prompt lists the named armies only in the army war style", () =
   assert.match(block, /- Prussia: 1st Prussia Army \(12000 men, Green\) at Brandenburg \(lng 13\.00, lat 52\.50\)/);
   assert.match(block, /do not move them with unitOps/);
   assert.match(block, /Never write that a named army is stationed/);
+  // The AI is told the date's period and how large a field army it allows.
+  assert.match(block, /1866-07-01, in the period 1836 to 1945/);
+  assert.match(block, /at most about 3,000,000 men in the field/);
+  assert.match(armiesPromptBlock(warWorld({ wars: [], armies: [] }), { gameDate: "1200-05-01" }), /before 1500.*at most about 80,000 men/s);
   assert.equal(armiesPromptBlock(warWorld({ warSettings: { warfare: "front" } }), { gameDate: "1866-07-01" }), "");
   assert.match(armiesPromptBlock(warWorld({ wars: [], armies: [] }), { gameDate: "1866-07-01" }), /No army stands yet/);
 });
 
-test("field armies stay within realistic limits of people, manpower and the 300,000 cap", () => {
+test("field armies stay within realistic limits and grow with people and manpower", () => {
   const huge = warWorld({
     countryStats: {
       Huge: { population: { total: 2e9 }, military: { quality: 60, technology: 60, spending: 60, land: 60 } },
@@ -501,16 +574,180 @@ test("field armies stay within realistic limits of people, manpower and the 300,
     },
   });
   const big = fieldForceFor(huge, "Huge");
-  assert.ok(big.men <= ARMY_FIELD_MEN_MOST, `a great power fields at most ${ARMY_FIELD_MEN_MOST} men, got ${big.men}`);
-  assert.equal(big.men, ARMY_FIELD_MEN_MOST);
-  // A small country is held to 2 men in every 1000 of its people.
+  assert.ok(big.men < big.fieldMost, `a great power fields under the ${big.fieldMost} soft cap, got ${big.men}`);
+  assert.ok(big.men > big.fieldMost * 0.9, `a huge country comes close to the soft cap, got ${big.men}`);
+  // A small country fields far fewer men than a huge one, from 15% of the men it can call up.
   const small = fieldForceFor(huge, "Small");
-  assert.ok(small.men <= 4e6 * ARMY_FIELD_PEOPLE_SHARE + 1, `small country fields ${small.men}`);
+  assert.ok(small.men < big.men / 5, `small country fields ${small.men}, huge fields ${big.men}`);
   assert.ok(small.men >= 1000);
-  // A country nobody rated or counted keeps the fallback force.
+  const rawSmall = 4e6 * 0.12 * ARMY_FIELD_OF_MANPOWER;
+  const softSmall = (rawSmall * small.fieldMost) / (rawSmall + small.fieldMost);
+  assert.equal(small.men, Math.round(softSmall));
+  // A country nobody rated or counted, with no known land, keeps the fallback force.
   assert.equal(fieldForceFor(warWorld(), "Nowhere").men, 12000);
-  // The original two-country test world is held to its people too.
-  assert.ok(fieldForceFor(warWorld(), "Prussia").men <= 20e6 * ARMY_FIELD_PEOPLE_SHARE + 1);
+  // A country nobody counted, with land on the map, fields men from that land instead.
+  const placesOf = (count) => Array.from({ length: count }, (_, index) => ({
+    id: `NOWHERE_${index}`, name: `Region ${index}`, country: "Nowhere", lng: 10 + index * 0.1, lat: 50,
+  }));
+  const landFallback = fieldForceFor(warWorld({ regionOwnershipOverrides: {} }), "Nowhere", placesOf(10));
+  assert.ok(landFallback.men >= 1000);
+  assert.ok(landFallback.men < 20000, `ten regions field ${landFallback.men} men`);
+});
+
+test("what a country mobilises grows with its people, its manpower share and its land on the map", () => {
+  const statsWithShare = (share) => ({
+    Prussia: { population: { total: 20e6 }, military: { quality: 70, technology: 60, spending: 55, land: 70, manpowerShare: share } },
+  });
+  const lowShare = fieldForceFor(warWorld({ countryStats: statsWithShare(4), regionOwnershipOverrides: {} }), "Prussia", []);
+  const highShare = fieldForceFor(warWorld({ countryStats: statsWithShare(20), regionOwnershipOverrides: {} }), "Prussia", []);
+  assert.ok(highShare.men > lowShare.men * 2, `20% manpower fields ${highShare.men}, 4% fields ${lowShare.men}`);
+  // Same people and share, different land on the map: bigger holds more regions.
+  const many = Array.from({ length: 40 }, (_, index) => ({
+    id: `REGION_${index}`, name: `Region ${index}`, country: "Prussia", lng: 10 + index * 0.1, lat: 50,
+  }));
+  const world = warWorld({ countryStats: statsWithShare(12), regionOwnershipOverrides: {} });
+  assert.equal(landSizeOf(world, "Prussia", many), 40);
+  const small = fieldForceFor(world, "Prussia", many.slice(0, 4));
+  const big = fieldForceFor(world, "Prussia", many);
+  assert.ok(big.men > small.men * 2, `40 regions field ${big.men}, 4 field ${small.men}`);
+  assert.ok(landSizeFactor(4) < landSizeFactor(12) && landSizeFactor(12) < landSizeFactor(40));
+  assert.ok(landSizeFactor(200) <= 3, "the land bonus is capped");
+});
+
+test("an army's divisions follow the country's own military figures", () => {
+  const men = (list, type) => list.find((division) => division.type === type)?.men ?? 0;
+  const horde = divisionsFor(10000, { cavalryShare: 0.3, siegeShare: 0.1 });
+  assert.equal(men(horde, "cavalry"), 3000);
+  assert.equal(men(horde, "artillery"), 1000);
+  assert.equal(men(horde, "infantry"), 6000);
+  // No figures given: the default mix of mostly foot, with horse and guns.
+  const plain = divisionsFor(10000);
+  assert.equal(men(plain, "cavalry"), 1200);
+  assert.equal(men(plain, "artillery"), 2300);
+  assert.equal(men(plain, "infantry"), 6500);
+  // Extremes keep a fifth of the army on foot.
+  const allHorse = divisionsFor(10000, { cavalryShare: 1, siegeShare: 1 });
+  assert.equal(men(allHorse, "infantry"), 2000);
+  assert.equal(allHorse.reduce((sum, division) => sum + division.men, 0), 10000);
+});
+
+test("two great powers at war raise armies of different size and make-up", () => {
+  const catalog = [];
+  for (let index = 0; index < 60; index += 1) catalog.push({ id: `A${index}`, name: `Aland ${index}`, country: "Aland", lng: 10 + index * 0.01, lat: 50 });
+  for (let index = 0; index < 20; index += 1) catalog.push({ id: `B${index}`, name: `Borduria ${index}`, country: "Borduria", lng: 20 + index * 0.01, lat: 50 });
+  const world = warWorld({
+    wars: [{ id: "war-1", status: "active", sideA: ["Aland"], sideB: ["Borduria"] }],
+    regionOwnershipOverrides: {},
+    countryStats: {
+      Aland: { population: { total: 60e6 }, military: { quality: 65, technology: 60, spending: 60, land: 65, manpowerShare: 8, cavalryShare: 0.25, siegeShare: 0.15 } },
+      Borduria: { population: { total: 25e6 }, military: { quality: 55, technology: 50, spending: 50, land: 55, manpowerShare: 8, cavalryShare: 0.05, siegeShare: 0.3 } },
+    },
+  });
+  const after = runArmyTurn(world, { fromDate: "1866-07-01", toDate: "1866-07-02", places: catalog, rng: fixedRng(0.5) });
+  const aland = after.armies.filter((army) => army.owner === "Aland");
+  const borduria = after.armies.filter((army) => army.owner === "Borduria");
+  assert.ok(aland.length && borduria.length, "both powers raised armies");
+  const totalA = aland.reduce((sum, army) => sum + army.authorizedMen, 0);
+  const totalB = borduria.reduce((sum, army) => sum + army.authorizedMen, 0);
+  assert.ok(totalA > totalB, `Aland fields ${totalA}, Borduria ${totalB}`);
+  const part = (army, type) => army.divisions.find((division) => division.type === type)?.men ?? 0;
+  assert.ok(part(aland[0], "cavalry") > part(borduria[0], "cavalry"), "the country of horsemen raises more cavalry");
+  assert.ok(part(borduria[0], "artillery") > part(aland[0], "artillery"), "the country with more guns raises more artillery");
+});
+
+test("what a country can field is capped by its age: small armies before 1500, millions from 1836", () => {
+  const many = (country, count) => Array.from({ length: count }, (_, index) => ({
+    id: `${country}_${index}`, name: `${country} ${index}`, country, lng: 10 + index * 0.01, lat: 50,
+  }));
+  const realm = warWorld({
+    regionOwnershipOverrides: {},
+    countryStats: {
+      Mercia: { population: { total: 100e6 }, military: { quality: 50, technology: 30, spending: 40, land: 50, manpowerShare: 12 } },
+      Luxembourg: { population: { total: 300000 }, military: { quality: 50, technology: 50, spending: 50, land: 50, manpowerShare: 12 } },
+    },
+  });
+  const mercianLand = many("Mercia", 30);
+  // Even a great medieval realm with 50 million people cannot raise a million men.
+  const medieval = fieldForceFor(realm, "Mercia", mercianLand, "0800-01-01");
+  assert.equal(medieval.era, "before-1500");
+  assert.ok(medieval.men >= 20000 && medieval.men <= 80000, `a medieval great power fields ${medieval.men}`);
+  // Sixteen hundred: more, but still a modest field army.
+  const sixteenHundred = fieldForceFor(realm, "Mercia", mercianLand, "1600-01-01");
+  assert.ok(sixteenHundred.men > medieval.men && sixteenHundred.men <= 150000, `1600 fields ${sixteenHundred.men}`);
+  // Eighteen hundred and the age of the great powers: far more.
+  const eighteenHundred = fieldForceFor(realm, "Mercia", mercianLand, "1800-01-01");
+  assert.ok(eighteenHundred.men > 500000, `1800 fields ${eighteenHundred.men}`);
+  // From 1836 a great power may put over a million in the field.
+  const nineteenth = fieldForceFor(realm, "Mercia", mercianLand, "1866-01-01");
+  assert.ok(nineteenth.men > 1000000 && nineteenth.men < 3000000, `1866 fields ${nineteenth.men}`);
+  // But a small state in the same age still cannot raise even 10,000 men.
+  const smallState = fieldForceFor(realm, "Luxembourg", many("Luxembourg", 3), "1866-01-01");
+  assert.ok(smallState.men < 10000, `Luxembourg fields ${smallState.men}`);
+  // The age ceilings rise with the periods, each band different.
+  const ceilings = ARMY_ERAS.map((band) => band.fieldMost);
+  assert.equal(new Set(ceilings).size, ceilings.length, "every age has its own ceiling");
+  assert.ok(["0800-01-01", "1600-01-01", "1800-01-01", "1866-01-01"].every((date, index) => armyLimitsFor(realm, date).fieldMost === ceilings[index]));
+  // A date with no readable year goes by the scenario's era: era 0 is before 1500.
+  const customCalendar = warWorld({ warSettings: { warfare: "army", era: 0 } });
+  assert.equal(armyLimitsFor(customCalendar, "Year 12").id, "before-1500");
+  assert.equal(armyLimitsFor(warWorld({ warSettings: { warfare: "army" } }), "Year 12").id, "from-1946");
+});
+
+test("a country's military reforms lift its age's ceiling, up to half again", () => {
+  const many = Array.from({ length: 30 }, (_, index) => ({ id: `M${index}`, name: `Mercia ${index}`, country: "Mercia", lng: 10 + index * 0.01, lat: 50 }));
+  const worldFor = (military) => warWorld({
+    regionOwnershipOverrides: {},
+    countryStats: { Mercia: { population: { total: 100e6 }, military } },
+  });
+  const plain = worldFor({ quality: 40, technology: 40, spending: 40, land: 40, manpowerShare: 12 });
+  const reformed = worldFor({ quality: 85, technology: 85, spending: 85, land: 85, manpowerShare: 30 });
+  const plainForce = fieldForceFor(plain, "Mercia", many, "1200-01-01");
+  const reformedForce = fieldForceFor(reformed, "Mercia", many, "1200-01-01");
+  assert.equal(plainForce.reform, 1, "no reform above the middle: the age's own ceiling");
+  assert.equal(plainForce.fieldMost, 80000);
+  assert.ok(reformedForce.reform > 1.4 && reformedForce.reform <= ARMY_REFORM_BOOST_MOST, `reformed boost ${reformedForce.reform}`);
+  assert.ok(reformedForce.fieldMost > 80000 && reformedForce.fieldMost <= 80000 * ARMY_REFORM_BOOST_MOST);
+  assert.ok(reformedForce.men > plainForce.men, `reformed Mercia fields ${reformedForce.men}, plain ${plainForce.men}`);
+  // A radical reformer reaches at most half again, never more.
+  const radical = worldFor({ quality: 100, technology: 100, spending: 100, land: 100, manpowerShare: 100 });
+  assert.equal(armyReformFactor(radical, "Mercia"), ARMY_REFORM_BOOST_MOST);
+  const radicalForce = fieldForceFor(radical, "Mercia", many, "1200-01-01");
+  assert.equal(radicalForce.fieldMost, 80000 * ARMY_REFORM_BOOST_MOST);
+  // In 1866 the same reforms lift the ceiling to four and a half million.
+  const nineteenth = fieldForceFor(radical, "Mercia", many, "1866-01-01");
+  assert.equal(nineteenth.fieldMost, 3000000 * ARMY_REFORM_BOOST_MOST);
+  // A small state's own people and land still keep it small, reformed or not.
+  const tiny = warWorld({
+    regionOwnershipOverrides: {},
+    countryStats: { Mercia: { population: { total: 300000 }, military: { quality: 100, technology: 100, spending: 100, land: 100, manpowerShare: 12 } } },
+  });
+  const tinyForce = fieldForceFor(tiny, "Mercia", many.slice(0, 3), "1866-01-01");
+  assert.ok(tinyForce.men < 10000, `a reformed small state fields ${tinyForce.men}`);
+});
+
+test("a war in an early age raises smaller armies than the same powers in 1866", () => {
+  const power = (year) => {
+    const catalog = [];
+    for (let index = 0; index < 30; index += 1) catalog.push({ id: `A${index}`, name: `Aland ${index}`, country: "Aland", lng: 10 + index * 0.01, lat: 50 });
+    for (let index = 0; index < 12; index += 1) catalog.push({ id: `B${index}`, name: `Borduria ${index}`, country: "Borduria", lng: 20 + index * 0.01, lat: 50 });
+    const world = warWorld({
+      wars: [{ id: "war-1", status: "active", sideA: ["Aland"], sideB: ["Borduria"] }],
+      regionOwnershipOverrides: {},
+      countryStats: {
+        Aland: { population: { total: 50e6 }, military: { quality: 60, technology: 40, spending: 50, land: 60, manpowerShare: 15, cavalryShare: 0.2, siegeShare: 0.1 } },
+        Borduria: { population: { total: 25e6 }, military: { quality: 55, technology: 40, spending: 50, land: 55, manpowerShare: 15, cavalryShare: 0.1, siegeShare: 0.2 } },
+      },
+    });
+    const after = runArmyTurn(world, { fromDate: `${year}-01-01`, toDate: `${year}-01-02`, places: catalog, rng: fixedRng(0.5) });
+    const total = (owner) => after.armies.filter((army) => army.owner === owner).reduce((sum, army) => sum + army.authorizedMen, 0);
+    return { aland: total("Aland"), borduria: total("Borduria"), armies: after.armies.filter((army) => army.owner === "Aland") };
+  };
+  const medieval = power("1200");
+  const nineteenth = power("1866");
+  assert.ok(medieval.aland > medieval.borduria, "the bigger power still raises more in the early age");
+  assert.ok(medieval.aland <= 80000 * ARMY_REFORM_BOOST_MOST, `Aland in 1200 fields ${medieval.aland}`);
+  assert.ok(nineteenth.aland > medieval.aland * 10, `Aland in 1866 fields ${nineteenth.aland}, in 1200 ${medieval.aland}`);
+  for (const army of medieval.armies) assert.ok(army.authorizedMen <= 30000, `a medieval army of ${army.authorizedMen} men`);
 });
 
 test("a newly raised army musters: it starts under strength and fills up over the days that follow", () => {
@@ -665,8 +902,9 @@ test("an enemy army strong enough near the province keeps it from being occupied
     regionOwnershipOverrides: { REG_PRUSSIA: "Prussia", REG_FRANCE: "France" },
     armies: [
       { id: "p-1", name: "1st Prussia Army", owner: "Prussia", lng: 4.0, lat: 49.2, divisions: [{ id: "p-inf", type: "infantry", men: 20000 }], quality: 70, order: "advance", orderTarget: { lng: 2.35, lat: 48.85 }, marchTo: { lng: 2.35, lat: 48.85 } },
-      // A strong French army about 200 km from Paris: out of battle reach, but near enough to defend.
-      { id: "f-1", name: "1st France Army", owner: "France", lng: 5.0, lat: 49.0, divisions: [{ id: "f-inf", type: "infantry", men: 25000 }], quality: 60, order: "hold" },
+      // A strong French army almost 300 km from Paris and off the Prussian line of
+      // march: out of battle reach, but near enough to defend the province.
+      { id: "f-1", name: "1st France Army", owner: "France", lng: 5.0, lat: 47.0, divisions: [{ id: "f-inf", type: "infantry", men: 25000 }], quality: 60, order: "hold" },
     ],
   });
   const after = runArmyTurn(world, { fromDate: "2020-01-01", toDate: "2020-01-20", places: catalog, rng: fixedRng(0.5) });

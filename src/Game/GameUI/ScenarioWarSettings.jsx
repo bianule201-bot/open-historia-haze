@@ -16,6 +16,7 @@
 // Military figures in the map editor's Countries panel (Editor/MilitaryFields.jsx).
 
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { useTouchPrimary } from "../../runtime/mobileUi.js";
 import { MEN_PER_FORMATION_BY_ERA } from "../../runtime/fronts/constants.js";
@@ -151,6 +152,142 @@ const NumberField = ({ text, placeholder, label, onText }) => {
   );
 };
 
+// A choice from a short list, drawn by the page itself: a button that opens a
+// list over the editor. Not a native <select>, whose list is drawn by the
+// browser and does not open in every embedded preview (a player: the era and
+// warfare lists "not dropping down when I click").
+const LIST_MOST_PX = 280;
+const SelectField = ({ label, value, options, onChange }) => {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const [box, setBox] = useState(null);
+  const buttonRef = useRef(null);
+  const listRef = useRef(null);
+  const picked = options.findIndex((option) => option.value === value);
+  const selected = picked >= 0 ? options[picked] : options[0];
+
+  const place = () => {
+    const rect = buttonRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const below = window.innerHeight - rect.bottom;
+    const above = rect.top;
+    const most = Math.max(120, Math.min(LIST_MOST_PX, (Math.max(below, above) - 16)));
+    const up = below < Math.min(LIST_MOST_PX, options.length * 38 + 12) + 12 && above > below;
+    setBox({
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - rect.width - 8)),
+      width: rect.width,
+      ...(up ? { bottom: window.innerHeight - rect.top + 6 } : { top: rect.bottom + 6 }),
+      maxHeight: most,
+    });
+  };
+  const show = () => {
+    place();
+    setActive(picked >= 0 ? picked : 0);
+    setOpen(true);
+  };
+  const close = () => setOpen(false);
+  const pick = (index) => {
+    const option = options[index];
+    setOpen(false);
+    if (option && option.value !== value) onChange(option.value);
+    buttonRef.current?.focus();
+  };
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (event) => {
+      if (buttonRef.current?.contains(event.target) || listRef.current?.contains(event.target)) return;
+      setOpen(false);
+    };
+    const onScroll = (event) => {
+      if (listRef.current?.contains(event.target)) return;
+      place();
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", onScroll, true);
+    };
+  }, [open, value, options.length]);
+
+  const onKeyDown = (event) => {
+    const key = event.key;
+    if (!open) {
+      if (key === "Enter" || key === " " || key === "ArrowDown" || key === "ArrowUp") {
+        event.preventDefault();
+        show();
+      }
+      return;
+    }
+    if (key === "ArrowDown" || key === "ArrowUp") {
+      event.preventDefault();
+      const step = key === "ArrowDown" ? 1 : -1;
+      setActive((at) => Math.min(options.length - 1, Math.max(0, at + step)));
+    } else if (key === "Home" || key === "End") {
+      event.preventDefault();
+      setActive(key === "Home" ? 0 : options.length - 1);
+    } else if (key === "Enter" || key === " ") {
+      event.preventDefault();
+      pick(active);
+    } else if (key === "Escape" || key === "Tab") {
+      event.preventDefault();
+      close();
+    }
+  };
+
+  return (
+    <div>
+      <label style={labelStyle}>{label}</label>
+      <button
+        ref={buttonRef}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        aria-label={label}
+        className="oh-tap"
+        onClick={() => (open ? close() : show())}
+        onKeyDown={onKeyDown}
+        style={{ ...inputStyle, alignItems: "center", appearance: "none", cursor: "pointer", display: "flex", gap: "0.5rem", justifyContent: "space-between", textAlign: "left" }}
+        type="button"
+      >
+        <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{selected.label}</span>
+        <span aria-hidden="true" style={{ color: "rgba(255,255,255,0.6)", fontSize: "0.68rem", transform: open ? "rotate(180deg)" : undefined, transition: "transform 140ms ease" }}>▾</span>
+      </button>
+      {open && box && createPortal(
+        <div
+          ref={listRef}
+          role="listbox"
+          aria-label={label}
+          style={{ background: "#1f1f23", border: "1px solid rgba(255,255,255,0.16)", borderRadius: "10px", boxShadow: "0 12px 30px rgba(0,0,0,0.5)", boxSizing: "border-box", left: box.left, maxHeight: box.maxHeight, overflowY: "auto", padding: "0.25rem", position: "fixed", top: box.top, bottom: box.bottom, width: box.width, zIndex: 10070 }}
+        >
+          {options.map((option, index) => {
+            const on = option.value === value;
+            const hot = index === active;
+            return (
+              <button
+                key={option.value}
+                aria-selected={on}
+                className="oh-tap-row"
+                onClick={() => pick(index)}
+                onMouseEnter={() => setActive(index)}
+                role="option"
+                style={{ alignItems: "center", background: hot ? "rgba(255,255,255,0.10)" : "transparent", border: "none", borderRadius: "7px", color: on ? "#e0f6fe" : "rgba(248,250,252,0.9)", cursor: "pointer", display: "flex", fontFamily: "inherit", fontSize: "0.78rem", fontWeight: on ? 700 : 500, gap: "0.4rem", padding: "0.55rem 0.6rem", textAlign: "left", width: "100%" }}
+                type="button"
+              >
+                <span aria-hidden="true" style={{ color: "#2bc1f3", flexShrink: 0, width: "0.8rem" }}>{on ? "✓" : ""}</span>
+                <span>{option.label}</span>
+              </button>
+            );
+          })}
+        </div>,
+        document.body,
+      )}
+    </div>
+  );
+};
+
 //   value      the form's warSettings (compact: scenarioWarSettings.js), null for none
 //   gameDate   the form's game date, which an era left automatic is read off
 //   onChange   (next): the form's warSettings
@@ -176,33 +313,28 @@ const ScenarioWarSettings = ({ value, gameDate = "", onChange }) => {
 
       <div style={{ display: "grid", gap: "0.8rem", gridTemplateColumns: "repeat(auto-fit, minmax(12rem, 1fr))", marginTop: "0.8rem" }}>
         <div>
-          <label style={labelStyle}>Era</label>
-          <select
-            aria-label="Era"
-            onChange={(event) => onChange(withWarSettings(value, { era: event.target.value === "" ? null : Number(event.target.value) }))}
-            style={{ ...inputStyle, appearance: "auto" }}
+          <SelectField
+            label="Era"
+            onChange={(next) => onChange(withWarSettings(value, { era: next === "" ? null : Number(next) }))}
+            options={[{ value: "", label: "Automatic (read off the date)" }, ...ERA_LABELS.map((label, index) => ({ value: String(index), label }))]}
             value={settings.era === null ? "" : String(settings.era)}
-          >
-            <option value="">Automatic (read off the date)</option>
-            {ERA_LABELS.map((label, index) => <option key={label} value={String(index)}>{label}</option>)}
-          </select>
+          />
           <div style={{ ...hintStyle, marginTop: "0.3rem" }}>
             Read off the game date: <span>{ERA_LABELS[dateEra]}</span>
           </div>
         </div>
         <div>
-          <label style={labelStyle}>Warfare</label>
-          <select
-            aria-label="Warfare"
-            onChange={(event) => onChange(withWarSettings(value, { warfare: event.target.value === "" ? null : event.target.value }))}
-            style={{ ...inputStyle, appearance: "auto" }}
+          <SelectField
+            label="Warfare"
+            onChange={(next) => onChange(withWarSettings(value, { warfare: next === "" ? null : next }))}
+            options={[
+              { value: "", label: "Automatic (read off the date)" },
+              { value: "front", label: "Fronts" },
+              { value: "swarm", label: "Swarms" },
+              { value: "army", label: "Armies" },
+            ]}
             value={settings.warfare ?? ""}
-          >
-            <option value="">Automatic (read off the date)</option>
-            <option value="front">Fronts</option>
-            <option value="swarm">Swarms</option>
-            <option value="army">Armies</option>
-          </select>
+          />
           <div style={{ ...hintStyle, marginTop: "0.3rem" }}>
             Read off the game date: <span>{dateWarfare === "swarm" ? <>Swarms</> : <>Fronts</>}</span>
           </div>

@@ -172,7 +172,7 @@ const buildVerdictSystemPrompt = ({ language = "" } = {}) => [
   "- Decisive victory: the enemy was broken and the winner paid little: only when the winner's battle power was at least 1.55 times the loser's and the winner lost 16% of its men or less.",
   "- Victory: a clear win, the enemy gave way.",
   "- Pyrrhic victory: the winner held the field but paid very heavily for its own army: only when the winner lost at least 25% of its own men, or lost at least as many men in number as the loser AND at least 15% of its own men.",
-  "- Stalemate: both sides were worn down and neither gained: only when the winner's battle power was at most 1.12 times the loser's and the loser lost over 20% of its men.",
+  "- Stalemate: both sides were worn down and neither gained: only when the winner's battle power was at most 1.12 times the loser's, the loser lost over 20% of its men, and the loser did not lose much more men than the winner (its loss share was no more than 12 points higher). A beaten side that lost far more of its men than the winner gave way, so that fight is a Victory, not a Stalemate.",
   "A big army that loses more men in number than a tiny beaten army, but only a small share of its own men (16% or less), has won a Decisive victory or a Victory, not a Pyrrhic victory.",
   "Never call a costly win a Decisive victory or a Victory; never call a plain or overwhelming win a Pyrrhic victory.",
   "Then write the verdict's line: one short line for the players, in plain words, about 20 words or fewer. Never call a battle a defeat for the winner.",

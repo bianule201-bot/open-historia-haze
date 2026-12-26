@@ -14,12 +14,13 @@ import { useWorldState } from "../Map/useWorldState.js";
 import { getNationColors } from "../../runtime/assets.js";
 import { createOwnerRgbResolver, ownerDisplayCss } from "../Map/ownerColors.js";
 import { setSelectedArmyId } from "../Map/armySelection.js";
+import { watchBattleFx } from "../Map/battleFxStore.js";
 import { mutateWorldState } from "../../runtime/gameState.js";
 import { spreadArmyPositions } from "../../runtime/armyMap.js";
 import { isLand, loadLandGrid, nearestLandPoint } from "../../runtime/armyLand.js";
 import { getPlayerCode, setInteractionMode } from "../Map/unitsController.js";
 import { generateArmyCommanderReply } from "../AI/armyAI.js";
-import { ARMY_DIVISION_TYPES, ARMY_MERGE_KM, ORDER_LABELS, armyDivisionSummary, armyLevel, armyMen, armyMergeOptions, armyWithChatMessage, changeArmyCommander, commanderBonusOf, commanderCandidates, disbandArmy, mergeArmies, normalizeArmy, setArmyOrder } from "../../runtime/armies.js";
+import { ARMY_DIVISION_TYPES, ARMY_MERGE_KM, ARMY_REST_DAYS, ORDER_LABELS, armyDivisionSummary, armyLevel, armyMen, armyMergeOptions, armyWithChatMessage, changeArmyCommander, commanderBonusOf, commanderCandidates, disbandArmy, mergeArmies, normalizeArmy, setArmyOrder } from "../../runtime/armies.js";
 import { useCountryDisplayName } from "../../runtime/polityNames.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { APP_HEIGHT, MAP_CARD_OPENED, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, useShortTouchScreen } from "../../runtime/mobileUi.js";
@@ -184,7 +185,7 @@ export const ArmyPopup = () => {
   const asSheet = isMobile || shortTouch;
   const { current: map } = useMap();
   const [selection, setSelection] = useState(null);
-  const { armies = [], armyBattles = [], wars = [], worldState } = useWorldState();
+  const { armies = [], armyBattles = [], wars = [], worldState, armySieges = [] } = useWorldState();
   const [pendingBattleId, setPendingBattleId] = useState(null);
   const [editingCommander, setEditingCommander] = useState(false);
   const [commanderPickOpen, setCommanderPickOpen] = useState(false);
@@ -282,6 +283,8 @@ export const ArmyPopup = () => {
   const status = statusMeta(army.status);
   const total = armyMen(army);
   const summary = armyDivisionSummary(army);
+  // The siege this army is pressing (Game/AI/armyField.js): live only.
+  const siege = (Array.isArray(armySieges) ? armySieges : []).find((entry) => entry && !entry.captured && entry.armyId === army.id) || null;
   const latestBattle = ((army.lastBattleId && armyBattles.find((battle) => battle?.id === army.lastBattleId))
     || [...armyBattles].reverse().find((battle) => (
       battle?.sides?.attacker?.armyId === army.id || battle?.sides?.defender?.armyId === army.id
@@ -447,6 +450,18 @@ export const ArmyPopup = () => {
           {army.authorizedMen > total ? (
             <DetailRow label="Mustering" value={`${menText(total)} of ${menText(army.authorizedMen)} (${Math.round((total / Math.max(1, army.authorizedMen)) * 100)}%)`} />
           ) : null}
+          {army.status === "routed" ? (
+            <DetailRow label="Resting" value={`${army.restDays || 0} of ${ARMY_REST_DAYS} days`} />
+          ) : null}
+          {army.status === "routed" && army.marchToName ? (
+            <DetailRow label="Rally point" value={army.marchToName} />
+          ) : null}
+          {army.order === "advance" && Array.isArray(army.route) && army.route.length > 1 ? (
+            <DetailRow label="Waypoints" value={`${army.route.length}`} />
+          ) : null}
+          {siege ? (
+            <DetailRow label="Siege" value={`${siege.city} · ${Math.round(siege.progress)}%`} />
+          ) : null}
           <DetailRow label="Experience" value={<span>{level.name} · {army.xp} XP{level.next ? ` (${level.next - army.xp} to next level)` : ""}<LevelChevrons levelKey={level.key} /></span>} />
           <DetailRow label="Commander experience" value={`${army.commanderXp || 0} XP (+${Math.round((commanderBonusOf(army) - 1) * 100)}% strength)`} />
 
@@ -485,6 +500,9 @@ export const ArmyPopup = () => {
                 <button className="oh-tap" onClick={() => issueOrder("hold")} style={army.order === "hold" ? orderButtonActive : orderButtonStyle} type="button">■ Hold position</button>
                 <button className="oh-tap" onClick={() => issueOrder("dig")} style={army.order === "dig" ? orderButtonActive : orderButtonStyle} type="button">⛏ Dig in</button>
                 <button className="oh-tap" onClick={() => issueOrder("retreat")} style={army.order === "retreat" ? orderButtonActive : orderButtonStyle} type="button">← Retreat</button>
+              </div>
+              <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.5)", marginTop: "4px" }}>
+                Advance: click the map to send it there. Click again to add a waypoint.
               </div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "4px", marginTop: "6px" }}>
                 {!confirmDisband ? (
@@ -680,6 +698,7 @@ export const ArmyPopup = () => {
 // sides. Opened by openArmyBattle(id); closed by its button, the backdrop, Esc,
 // or Back on a phone.
 export const ArmyBattleScreen = () => {
+  const { current: mapRef } = useMap();
   const { armyBattles = [], polityOverrides } = useWorldState();
   const [battleId, setBattleId] = useState(null);
   const [colorMap, setColorMap] = useState({});
@@ -729,6 +748,14 @@ export const ArmyBattleScreen = () => {
   }, [battleId, battle]);
 
   if (!battle) return null;
+
+  // Close the report and open the battle's own full-screen view. The map and
+  // its camera stay as they are.
+  const seeBattle = () => {
+    const id = battle.id;
+    close();
+    watchBattleFx(id);
+  };
 
   const attacker = battle.sides.attacker;
   const defender = battle.sides.defender;
@@ -897,6 +924,18 @@ export const ArmyBattleScreen = () => {
                     ) : null}
                   </tbody>
                 </table>
+
+                {Array.isArray(side.reinforcements) && side.reinforcements.length ? (
+                  <div style={{ marginTop: "0.55rem", borderTop: "1px solid rgba(255,255,255,0.07)", paddingTop: "0.45rem" }}>
+                    <div style={{ color: "rgba(255,255,255,0.5)", fontSize: "0.66rem", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase" }}>Joined armies</div>
+                    {side.reinforcements.map((row) => (
+                      <div key={row.armyId || row.armyName} style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem", fontSize: "0.7rem", marginTop: "0.22rem" }}>
+                        <span style={{ color: "rgba(255,255,255,0.85)" }}>{row.armyName}{row.country ? ` · ${row.country}` : ""}</span>
+                        <span style={{ color: "rgba(255,255,255,0.7)", fontVariantNumeric: "tabular-nums" }}>{Number(row.menBefore || 0).toLocaleString()} → {Number(row.menAfter || 0).toLocaleString()}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
               </div>
             );
           })}
@@ -913,23 +952,48 @@ export const ArmyBattleScreen = () => {
           <div style={{ fontSize: "0.75rem", color: "rgba(255,255,255,0.6)" }}>
             Total: {battle.totalMenBefore.toLocaleString()} men engaged, {battle.totalMenLost.toLocaleString()} lost
           </div>
-          <button
-            className="oh-tap"
-            onClick={close}
-            style={{
-              background: "rgba(255,255,255,0.08)",
-              border: "1px solid rgba(255,255,255,0.18)",
-              borderRadius: "8px",
-              color: "white",
-              cursor: "pointer",
-              fontSize: "0.78rem",
-              fontWeight: 700,
-              padding: "0.5rem 0.9rem",
-            }}
-            type="button"
-          >
-            Close
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+            <button
+              className="oh-tap-row"
+              onClick={seeBattle}
+              style={{
+                alignItems: "center",
+                background: "rgba(251,146,60,0.12)",
+                border: "1px solid rgba(251,146,60,0.38)",
+                borderRadius: "999px",
+                color: "rgba(254,215,170,0.95)",
+                cursor: "pointer",
+                display: "inline-flex",
+                font: "inherit",
+                fontSize: "0.78rem",
+                fontWeight: 700,
+                gap: "0.3rem",
+                padding: "0.5rem 0.9rem",
+              }}
+              title="See this battle"
+              type="button"
+            >
+              <span aria-hidden="true" style={{ opacity: 0.8 }}>⚔</span>
+              See battle
+            </button>
+            <button
+              className="oh-tap"
+              onClick={close}
+              style={{
+                background: "rgba(255,255,255,0.08)",
+                border: "1px solid rgba(255,255,255,0.18)",
+                borderRadius: "8px",
+                color: "white",
+                cursor: "pointer",
+                fontSize: "0.78rem",
+                fontWeight: 700,
+                padding: "0.5rem 0.9rem",
+              }}
+              type="button"
+            >
+              Close
+            </button>
+          </div>
         </div>
       </div>
     </div>,

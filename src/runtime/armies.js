@@ -63,6 +63,37 @@ export const ARMY_MERGE_KM = 500;
 export const MUSTER_START_SHARE = 0.35;
 export const MUSTER_DAILY_SHARE = 0.12;
 
+// ---- routing, rest and recovery -----------------------------------------------------------
+// A beaten army is routed. It falls back to its rally point (AI/armyTurn.js),
+// rests there for ARMY_REST_DAYS days, then is ready again. Each day of rest
+// it gets back ARMY_RECOVER_DAILY_SHARE of its full strength in men.
+export const ARMY_REST_DAYS = 14;
+export const ARMY_RECOVER_DAILY_SHARE = 0.03;
+// A routed army fights weaker (resolveBattle).
+export const ARMY_ROUTED_PENALTY = 0.25;
+// An army is destroyed in battle when it loses every man, or, as the beaten
+// side, when its defeat is decisive and it loses ARMY_ANNIHILATE_LOSS_SHARE of
+// its men, when fewer than ARMY_WIPE_MEN_LEAST men (or ARMY_WIPE_SHARE) are
+// left, or when a routed army is caught again and loses ARMY_CAUGHT_LOSS_SHARE
+// of its men.
+export const ARMY_ANNIHILATE_LOSS_SHARE = 0.6;
+export const ARMY_WIPE_MEN_LEAST = 500;
+export const ARMY_WIPE_SHARE = 0.1;
+export const ARMY_CAUGHT_LOSS_SHARE = 0.3;
+// Nearby friendly armies join a battle: at most ARMY_REINFORCEMENTS_MOST a side,
+// within ARMY_REINFORCE_KM of where the armies meet.
+export const ARMY_REINFORCE_KM = 450;
+export const ARMY_REINFORCEMENTS_MOST = 3;
+// A siege of a capital or major city: an army within ARMY_SIEGE_KM of it
+// besieges it. Its progress runs at ARMY_SIEGE_PROGRESS_PER_DAY a day without
+// guns; artillery changes it (siegeProgressPerDay).
+export const ARMY_SIEGE_KM = 70;
+export const ARMY_SIEGE_PROGRESS_PER_DAY = 100 / 40;
+export const ARMY_MAJOR_CITY_POP = 300000;
+// A captured capital is a hard blow: its country's weariness of the war rises
+// by this many points (runtime/warWeariness.js).
+export const ARMY_CAPITAL_WEARINESS = 25;
+
 // The names a battle's end can be given, from the winner's side. The loser's
 // side sees the matching defeat (or the same stalemate).
 export const VERDICT_LABELS = Object.freeze(["Decisive victory", "Victory", "Pyrrhic victory", "Stalemate", "Defeat", "Decisive defeat"]);
@@ -212,6 +243,20 @@ export const normalizeArmy = (value) => {
     // routed army, the name of the place it falls back to.
     marchTo: marchLng !== null && marchLat !== null ? { lng: marchLng, lat: marchLat } : null,
     marchToName: text(value.marchToName, 120),
+    // Days spent resting at its rally point since it was routed; at
+    // ARMY_REST_DAYS the army is ready again.
+    restDays: (() => {
+      const number = finite(value.restDays);
+      return number === null ? 0 : Math.min(3650, Math.max(0, Math.round(number)));
+    })(),
+    // The waypoints of an advance order, the next one first (the last is the
+    // destination, orderTarget). Empty for every other order.
+    route: order === "advance" && Array.isArray(value.route)
+      ? value.route
+        .map((entry) => ({ lng: lngOf(entry?.lng), lat: latOf(entry?.lat) }))
+        .filter((entry) => entry.lng !== null && entry.lat !== null)
+        .slice(0, 12)
+      : [],
     // The battle it last fought (world.armyBattles[].id), so the map shows that
     // battle's verdict beside its block (victory for the winner, defeat for the
     // loser).
@@ -288,6 +333,9 @@ export const createArmy = (armies, input = {}) => {
     orderReply: input.orderReply,
     orderDate: input.orderDate,
     marchTo: input.marchTo,
+    marchToName: input.marchToName,
+    restDays: input.restDays,
+    route: input.route,
     lastBattleId: input.lastBattleId,
     xp: input.xp,
     commanderXp: input.commanderXp,
@@ -546,22 +594,100 @@ export const setArmyOrder = (army, orderType, context = {}) => {
   // The arrow on the map points at once to where the army is headed: the chosen
   // spot for an advance, the enemy army's place for an attack. A hold, dig or
   // retreat clears it; the next turn sets the retreat's heading.
+  // An advance already on its way, given another spot, takes it as the next
+  // waypoint of its road: the first click sets the destination, a second
+  // click on the way adds a waypoint.
   const attackLng = lngOf(context.targetLng);
   const attackLat = latOf(context.targetLat);
+  const spot = { lng: lngOf(context.lng), lat: latOf(context.lat) };
+  const earlier = type === "advance" && kept.order === "advance"
+    ? (kept.route.length ? kept.route : kept.orderTarget ? [kept.orderTarget] : [])
+    : [];
+  const route = type === "advance" ? [...earlier, spot].slice(-12) : [];
+  const destination = type === "advance" ? route[route.length - 1] : null;
   const marchTo = type === "advance"
-    ? { lng: lngOf(context.lng), lat: latOf(context.lat) }
+    ? route[0]
     : type === "attack" && attackLng !== null && attackLat !== null
       ? { lng: attackLng, lat: attackLat }
       : null;
+  // A player's order rouses a routed army: it stops resting and obeys, still
+  // weak from its defeat, unless the order is to fall back.
+  const roused = kept.status === "routed" && type !== "retreat" ? { status: "ready", restDays: 0 } : {};
   return normalizeArmy({
     ...kept,
+    ...roused,
     order: type,
-    orderTarget: type === "advance" ? { lng: lngOf(context.lng), lat: latOf(context.lat) } : null,
+    route,
+    orderTarget: destination,
     orderTargetArmyId: type === "attack" ? context.targetArmyId : "",
     orderTargetName: type === "attack" ? context.targetName : "",
     orderReply: commanderReply(type, kept, context),
     orderDate: context.date,
     marchTo,
+  });
+};
+
+// One day of rest: the army gets back ARMY_RECOVER_DAILY_SHARE of its full
+// strength in men, toward its authorized strength (or, with none kept, toward
+// the men it had before its losses are not known; it never gains past
+// authorizedMen). Returns the army with its men back, or unchanged at full
+// strength.
+export const recoverArmy = (army, days = 1) => {
+  const kept = normalizeArmy(army);
+  if (!kept) return kept;
+  const now = armyMen(kept);
+  const target = Math.max(now, kept.authorizedMen || 0);
+  if (target <= now) return kept;
+  const span = Number(days) > 0 ? Number(days) : 1;
+  const add = Math.max(1, Math.min(target - now, Math.round(target * ARMY_RECOVER_DAILY_SHARE * span)));
+  let left = add;
+  const divisions = kept.divisions.map((division, index) => {
+    if (left <= 0) return division;
+    const share = index === kept.divisions.length - 1
+      ? left
+      : Math.min(left, Math.round((add * division.men) / Math.max(1, now)));
+    left -= share;
+    return { ...division, men: division.men + share };
+  });
+  if (left > 0 && divisions.length) divisions[0] = { ...divisions[0], men: divisions[0].men + left };
+  return normalizeArmy({ ...kept, divisions, authorizedMen: target });
+};
+
+// Whether a battle destroys the beaten side's army: no man left, a decisive
+// defeat that cost it ARMY_ANNIHILATE_LOSS_SHARE of its men, fewer than
+// ARMY_WIPE_MEN_LEAST men (or ARMY_WIPE_SHARE) left, or a routed army caught
+// again that loses ARMY_CAUGHT_LOSS_SHARE of its men.
+export const battleDestroysArmy = ({ before, after, side, key = "", winnerKey = "", verdictLabel = "" } = {}) => {
+  if (!after) return true;
+  if (key && key === winnerKey) return false;
+  const menBefore = Number(side?.menBefore) || 0;
+  const menLost = Number(side?.menLost) || 0;
+  const share = menBefore > 0 ? menLost / menBefore : 1;
+  const left = armyMen(after);
+  if (left < ARMY_WIPE_MEN_LEAST || (menBefore > 0 && left < menBefore * ARMY_WIPE_SHARE)) return true;
+  if (verdictLabel === "Decisive victory" && share >= ARMY_ANNIHILATE_LOSS_SHARE) return true;
+  if (before?.status === "routed" && share >= ARMY_CAUGHT_LOSS_SHARE) return true;
+  return false;
+};
+
+// A reinforcing army takes its share of a battle's losses on its own men (its
+// own divisions lose them, as applyBattleToArmy does for the armies of the
+// record). Returns the army after the losses, null when no man is left.
+export const applySharedLossToArmy = (army, share, { routed = false } = {}) => {
+  const kept = normalizeArmy(army);
+  if (!kept) return kept;
+  const portion = Math.min(1, Math.max(0, Number(share) || 0));
+  const menBefore = armyMen(kept);
+  const lost = Math.min(menBefore, Math.max(0, Math.round(menBefore * portion)));
+  const divisions = lost > 0 ? divisionsAfterLosses(kept.divisions, divisionLosses(kept.divisions, lost)) : kept.divisions;
+  if (!divisions.length) return null;
+  const after = divisions.reduce((sum, division) => sum + division.men, 0);
+  return normalizeArmy({
+    ...kept,
+    divisions,
+    ...(kept.authorizedMen > menBefore ? {} : { authorizedMen: after }),
+    status: routed ? "routed" : (kept.status === "routed" ? kept.status : "ready"),
+    ...(routed ? { restDays: 0 } : {}),
   });
 };
 
@@ -781,24 +907,33 @@ const divisionsAfterLosses = (divisions, battleDivisions) =>
 //   date                 the game date, as the game keeps it
 //   bonus                { attacker, defender }: multipliers (terrain, a dug-in
 //                        defender, a surprise attack); default defender 1.15
+//   reinforcements       { attacker, defender }: arrays of nearby friendly army
+//                        records that join the battle; each takes the same share
+//                        of loss as the side it joined
 //   rng                  () => 0..1, default Math.random
 //
 // Returns the battle record to show on the battle screen and keep in
 // world.armyBattles[]. Does not change either army: applyBattleToArmy does.
-export const resolveBattle = ({ attacker, defender, regionName = "", placeName = "", regionId = "", lng = null, lat = null, date = "", bonus = {}, ground = {}, takenNames = [], rng = Math.random } = {}) => {
+export const resolveBattle = ({ attacker, defender, regionName = "", placeName = "", regionId = "", lng = null, lat = null, date = "", bonus = {}, ground = {}, takenNames = [], reinforcements = {}, rng = Math.random } = {}) => {
   const random = typeof rng === "function" ? rng : Math.random;
   const a = normalizeArmy(attacker);
   const d = normalizeArmy(defender);
   if (!a || !d || !a.divisions.length || !d.divisions.length) return null;
+  const helpersOf = (value) => (Array.isArray(value) ? value.map((entry) => normalizeArmy(entry)).filter((entry) => entry && entry.divisions.length) : []);
+  const attackerHelpers = helpersOf(reinforcements?.attacker).slice(0, ARMY_REINFORCEMENTS_MOST);
+  const defenderHelpers = helpersOf(reinforcements?.defender).slice(0, ARMY_REINFORCEMENTS_MOST);
 
   const attackerBonus = Number.isFinite(Number(bonus.attacker)) && Number(bonus.attacker) > 0 ? Number(bonus.attacker) : 1;
   const defenderBonus = Number.isFinite(Number(bonus.defender)) && Number(bonus.defender) > 0 ? Number(bonus.defender) : 1.15;
   // Each side's fighting value: its strength (size, quality, army experience,
   // commander experience), its ground, and a little luck: at most 4% each way,
-  // so the rules above, not the dice, decide the fight.
+  // so the rules above, not the dice, decide the fight. A routed army fights
+  // weaker (ARMY_ROUTED_PENALTY).
   const roll = () => 0.96 + 0.08 * random();
-  const attackerPower = armyStrength(a) * attackerBonus * roll();
-  const defenderPower = armyStrength(d) * defenderBonus * roll();
+  const strengthWith = (army, helpers) => (armyStrength(army) + helpers.reduce((sum, entry) => sum + armyStrength(entry), 0))
+    * (army.status === "routed" ? 1 - ARMY_ROUTED_PENALTY : 1);
+  const attackerPower = strengthWith(a, attackerHelpers) * attackerBonus * roll();
+  const defenderPower = strengthWith(d, defenderHelpers) * defenderBonus * roll();
   const attackerWins = attackerPower > defenderPower;
   // An exact tie goes to the defender, as a tie on the field would.
   const winnerKey = attackerWins ? "attacker" : "defender";
@@ -809,11 +944,21 @@ export const resolveBattle = ({ attacker, defender, regionName = "", placeName =
     ? { attacker: rates.winner, defender: rates.loser }
     : { attacker: rates.loser, defender: rates.winner };
 
-  const sideOf = (army, key) => {
-    const menBefore = armyMen(army);
-    const menLost = Math.round(menBefore * shares[key]);
-    const divisions = divisionLosses(army.divisions, menLost);
-    const lost = divisions.reduce((sum, entry) => sum + entry.menLost, 0);
+  const sideOf = (army, key, helpers) => {
+    const ownBefore = armyMen(army);
+    const ownLost = Math.round(ownBefore * shares[key]);
+    const divisions = divisionLosses(army.divisions, ownLost);
+    const ownLoss = divisions.reduce((sum, entry) => sum + entry.menLost, 0);
+    // Reinforcements lose by the same share of their own men, on their own divisions.
+    const joined = helpers.map((other) => {
+      const before = armyMen(other);
+      const lost = Math.min(before, Math.round(before * shares[key]));
+      const rows = divisionLosses(other.divisions, lost);
+      const gone = rows.reduce((sum, entry) => sum + entry.menLost, 0);
+      return { armyId: other.id, armyName: other.name, country: other.owner, menBefore: before, menLost: gone, menAfter: before - gone, divisions: rows };
+    });
+    // The side's own figures count the army of the record; the reinforcements
+    // keep theirs apart (each joined army takes its share on its own men).
     return {
       key,
       country: army.owner,
@@ -821,16 +966,17 @@ export const resolveBattle = ({ attacker, defender, regionName = "", placeName =
       armyName: army.name,
       commander: army.commander,
       objective: army.objective,
-      menBefore,
-      menLost: lost,
-      menAfter: menBefore - lost,
+      menBefore: ownBefore,
+      menLost: ownLoss,
+      menAfter: ownBefore - ownLoss,
       divisions,
+      ...(joined.length ? { reinforcements: joined } : {}),
       outcome: key === winnerKey ? "victory" : "defeat",
     };
   };
 
-  const attackerSide = sideOf(a, "attacker");
-  const defenderSide = sideOf(d, "defender");
+  const attackerSide = sideOf(a, "attacker", attackerHelpers);
+  const defenderSide = sideOf(d, "defender", defenderHelpers);
   const winSide = attackerWins ? attackerSide : defenderSide;
   const loseSide = attackerWins ? defenderSide : attackerSide;
   const verdict = verdictForNumbers({ winnerPower, loserPower, winnerSide: winSide, loserSide: loseSide });
@@ -846,7 +992,11 @@ export const resolveBattle = ({ attacker, defender, regionName = "", placeName =
     ...(groundOwner ? { owner: groundOwner } : {}),
   };
   const name = battleNameFor({ regionName: where.regionName, placeName, takenNames, rng: random });
-  const totalMenLost = attackerSide.menLost + defenderSide.menLost;
+  const joinedOf = (side) => (Array.isArray(side?.reinforcements) ? side.reinforcements : []);
+  const joinedBefore = [...joinedOf(attackerSide), ...joinedOf(defenderSide)].reduce((sum, entry) => sum + entry.menBefore, 0);
+  const totalMenBefore = attackerSide.menBefore + defenderSide.menBefore + joinedBefore;
+  const totalMenLost = attackerSide.menLost + defenderSide.menLost
+    + [...joinedOf(attackerSide), ...joinedOf(defenderSide)].reduce((sum, entry) => sum + entry.menLost, 0);
   const why = battleReasons({ attacker: a, defender: d, winner: winnerKey, defenderBonus, defenderOwnGround });
   const summary = battleSummaryFor({
     name,
@@ -874,7 +1024,7 @@ export const resolveBattle = ({ attacker, defender, regionName = "", placeName =
       attacker: { ...attackerSide, power: Math.round(attackerPower) },
       defender: { ...defenderSide, power: Math.round(defenderPower) },
     },
-    totalMenBefore: attackerSide.menBefore + defenderSide.menBefore,
+    totalMenBefore,
     totalMenLost,
     verdict,
     summary,
@@ -909,8 +1059,57 @@ export const applyBattleToArmy = (army, battle, key) => {
     xp: Math.min(ARMY_XP_MOST, kept.xp + battleExperience(label)),
     // A commander learns from every battle, more from a win.
     commanderXp: Math.min(COMMANDER_XP_MOST, kept.commanderXp + (side.outcome === "victory" ? COMMANDER_XP_WIN : COMMANDER_XP_LOSS)),
+    // A winner is ready again; a beaten army is routed and must rest at its
+    // rally point (restDays counts from zero again after a new defeat).
     status: side.outcome === "victory" ? "ready" : "routed",
+    restDays: 0,
   });
+};
+
+// ---- sieges (world.armySieges) ------------------------------------------------------------
+// An army that stands within ARMY_SIEGE_KM of an enemy capital or major city
+// besieges it (Game/AI/armyTurn.js). A siege record keeps how far the siege has
+// gone, 0 to 100. At 100 the city falls. A captured capital record stays in the
+// list with `captured: true` so its story and its pull toward peace remain.
+export const normalizeArmySiege = (value) => {
+  if (!value || typeof value !== "object") return null;
+  const city = text(value.city, 120);
+  const besieger = text(value.besieger, 80);
+  const lng = lngOf(value.lng);
+  const lat = latOf(value.lat);
+  if (!city || !besieger || lng === null || lat === null) return null;
+  const progress = Math.min(100, Math.max(0, Math.round((Number(value.progress) || 0) * 10) / 10));
+  const captured = value.captured === true || progress >= 100;
+  return {
+    id: text(value.id, 160) || `army-siege-${city.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${besieger.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+    city,
+    lng,
+    lat,
+    regionId: text(value.regionId, 80),
+    regionName: text(value.regionName, 120),
+    owner: text(value.owner, 80),
+    besieger,
+    armyId: text(value.armyId, 120),
+    armyName: text(value.armyName, 120),
+    capital: value.capital === true,
+    progress: captured ? 100 : progress,
+    since: text(value.since, 40),
+    lastDate: text(value.lastDate, 40),
+    ...(captured ? { captured: true, capturedDate: text(value.capturedDate, 40) || text(value.lastDate, 40) } : {}),
+  };
+};
+
+export const normalizeArmySieges = (value) => {
+  const rows = Array.isArray(value) ? value : [];
+  const kept = new Map();
+  for (const row of rows) {
+    const siege = normalizeArmySiege(row);
+    if (siege) kept.set(siege.id, siege);
+  }
+  // Live sieges first, then captured cities; at most 60 rows kept.
+  return [...kept.values()]
+    .sort((a, b) => Number(a.captured === true) - Number(b.captured === true))
+    .slice(0, 60);
 };
 
 const joinWords = (list) => {
@@ -1077,6 +1276,35 @@ export function battleSummaryFor({ name = "", date = "", sides = {}, winner = ""
   return [openingText, grind, turning, reason, cost].filter(Boolean).join(" ").trim().replace(/\s+/g, " ");
 }
 
+// The description of a battle's timeline event, from its own record: who beat
+// whom, the verdict for both sides, the story and the joined armies. `tail`
+// carries the lines after the story (routed, destroyed, occupation), so a
+// saved event whose battle verdict was corrected is rebuilt to match it.
+export const armyBattleEventDescription = (battle, tail = "") => {
+  const sides = battle?.sides || {};
+  const attacker = sides.attacker;
+  const defender = sides.defender;
+  if (!attacker || !defender) return "";
+  const attackerWon = battle?.winner !== "defender";
+  const winner = attackerWon ? attacker : defender;
+  const loser = attackerWon ? defender : attacker;
+  const placeName = text(battle?.location?.regionName, 120);
+  const verdict = text(battle?.verdict?.label, 40);
+  const loserVerdict = text(battle?.verdict?.loserLabel, 40);
+  const summary = text(battle?.summary, 1400);
+  const opening = `The ${winner.armyName} of ${winner.country} beat the ${loser.armyName} of ${loser.country}${placeName ? ` at ${placeName}` : ""}.`;
+  const outcome = verdict
+    ? ` ${winner.country} won a ${verdict.toLowerCase()}${loserVerdict ? `, and ${loser.country} suffered a ${loserVerdict.toLowerCase()}` : ""}.`
+    : "";
+  const story = summary ? ` ${summary}` : ` ${winner.country} lost ${winner.menLost} men and ${loser.country} lost ${loser.menLost}.`;
+  const joined = [...(attacker.reinforcements ?? []), ...(defender.reinforcements ?? [])]
+    .map((entry) => `${entry.armyName} of ${entry.country}`)
+    .filter(Boolean);
+  const joinedLine = joined.length ? ` Reinforcements joined the battle: ${joined.join(", ")}.` : "";
+  const extra = text(tail, 600);
+  return `${opening}${joinedLine}${outcome}${story}${extra ? ` ${extra}` : ""}`;
+};
+
 // The beaten side's label that matches the winner's verdict.
 const loserLabelFor = (label) => (label === "Decisive victory" ? "Decisive defeat" : label === "Stalemate" ? "Stalemate" : "Defeat");
 
@@ -1096,7 +1324,10 @@ export const verdictForNumbers = ({ winnerPower, loserPower, winnerSide, loserSi
   const loserLost = Number(loserSide?.menLost) || 0;
   const costly = (loserLost > 0 && winnerLost >= loserLost && winnerShare >= 0.15) || winnerShare >= 0.25;
   let label = "Victory";
-  if (ratio <= 1.12 && loserShare > 0.2) label = "Stalemate";
+  // A Stalemate needs a near-even fight on both counts: near-even battle
+  // power AND losses that are close. A beaten side that lost far more of its
+  // men than the winner gave way, so the fight is a win, not a draw.
+  if (ratio <= 1.12 && loserShare > 0.2 && loserShare <= winnerShare + 0.12) label = "Stalemate";
   else if (costly) label = "Pyrrhic victory";
   else if (ratio >= 1.55 && winnerShare <= 0.16) label = "Decisive victory";
   const loserLabel = loserLabelFor(label);
@@ -1144,6 +1375,7 @@ const summaryContradicts = (label, summary) => {
   if (!story) return false;
   if (label !== "Decisive victory" && /\bdecisive(ly)?\b/i.test(story)) return true;
   if (label !== "Pyrrhic victory" && /\bpyrrhic\b/i.test(story)) return true;
+  if (label !== "Stalemate" && /\bstalemate\b/i.test(story)) return true;
   return false;
 };
 
@@ -1272,9 +1504,33 @@ const pointOf = (value) => {
   return lng !== null && lat !== null ? { lng, lat } : null;
 };
 
+// One friendly army that joined a battle as a reinforcement: its own men and
+// losses, kept apart from the side's main army.
+const normalizeBattleReinforcement = (value) => {
+  if (!value || typeof value !== "object") return null;
+  const armyId = idText(value.armyId);
+  const armyName = text(value.armyName);
+  if (!armyId && !armyName) return null;
+  const divisions = Array.isArray(value.divisions) ? value.divisions.map(normalizeBattleDivision).filter(Boolean) : [];
+  const menBefore = menOf(value.menBefore);
+  const menLost = Math.min(menBefore, Math.max(0, Math.round(Number(value.menLost) || 0)));
+  return {
+    armyId,
+    armyName,
+    country: text(value.country),
+    menBefore,
+    menLost,
+    menAfter: Math.max(0, menBefore - menLost),
+    ...(divisions.length ? { divisions } : {}),
+  };
+};
+
 const normalizeBattleSide = (value, key) => {
   if (!value || typeof value !== "object") return null;
   const divisions = Array.isArray(value.divisions) ? value.divisions.map(normalizeBattleDivision).filter(Boolean) : [];
+  const reinforcements = Array.isArray(value.reinforcements)
+    ? value.reinforcements.map(normalizeBattleReinforcement).filter(Boolean).slice(0, ARMY_REINFORCEMENTS_MOST)
+    : [];
   const power = Math.max(0, Math.round(Number(value.power) || 0));
   return {
     key,
@@ -1290,6 +1546,8 @@ const normalizeBattleSide = (value, key) => {
     // would read as an even fight (sideBattlePower falls back to its men).
     ...(power > 0 ? { power } : {}),
     divisions,
+    // Nearby friendly armies that joined the fight, for the report and timeline.
+    ...(reinforcements.length ? { reinforcements } : {}),
     outcome: value.outcome === "victory" ? "victory" : "defeat",
   };
 };
@@ -1325,8 +1583,10 @@ export const normalizeArmyBattles = (value) => {
         ...(text(entry.location?.owner, 80) ? { owner: text(entry.location?.owner, 80) } : {}),
       },
       sides: { attacker, defender },
-      totalMenBefore: attacker.menBefore + defender.menBefore,
-      totalMenLost: attacker.menLost + defender.menLost,
+      totalMenBefore: attacker.menBefore + defender.menBefore
+        + [...(attacker.reinforcements ?? []), ...(defender.reinforcements ?? [])].reduce((sum, row) => sum + row.menBefore, 0),
+      totalMenLost: attacker.menLost + defender.menLost
+        + [...(attacker.reinforcements ?? []), ...(defender.reinforcements ?? [])].reduce((sum, row) => sum + row.menLost, 0),
       summary: text(entry.summary, 1200),
     };
     // A saved battle's verdict is kept true to its numbers (an old AI verdict

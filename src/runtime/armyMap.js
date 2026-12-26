@@ -8,19 +8,15 @@
 // React; the layer draws what this returns, and the arrow starts from the
 // shifted block.
 
-const ARMY_ICON_BASE_PX = 48; // the counter image is 96px at pixelRatio 2
-export const ARMY_ICON_SIZE = 0.7; // the icon's size at play zoom: about 34 CSS px (the counter face is about 22 px)
+const ARMY_ICON_BASE_PX = 64; // the token image is 128px at pixelRatio 2
+export const ARMY_ICON_SIZE = 0.65; // the icon's fixed size at every zoom: about 42 CSS px (the soldier rank is about 30 px)
 export const ARMY_ICON_PX = ARMY_ICON_BASE_PX * ARMY_ICON_SIZE;
-// Zoomed far out, tokens get smaller, never bigger, so they do not crowd the
-// map. From ARMY_ICON_HOLD_ZOOM outward a token keeps one fixed size.
-const ARMY_ICON_HOLD_ZOOM = 5;
+// Blocks show only from this zoom in. Zoomed farther out they are hidden, so
+// they never crowd a far view of the map.
+export const ARMY_BLOCK_MIN_ZOOM = 5;
 export const ARMY_NAME_MIN_ZOOM = 5; // army names show only from this zoom in
-const ICON_STOPS = Object.freeze([[1, 0.32], [3, 0.46], [ARMY_ICON_HOLD_ZOOM, ARMY_ICON_SIZE]]);
-export const ARMY_ICON_SIZE_AT_ZOOM = [
-  "interpolate", ["linear"], ["zoom"],
-  ...ICON_STOPS.flat(),
-  24, ARMY_ICON_SIZE,
-];
+// The map layer's icon size: one fixed size at every zoom, not tied to zoom.
+export const ARMY_ICON_SIZE_AT_ZOOM = ARMY_ICON_SIZE;
 // How far, at most, a token may be moved from its army's true place, in km.
 export const ARMY_SPREAD_MOST_KM = 300;
 // The free space kept between two tokens' places, in km (about one token and a
@@ -30,20 +26,11 @@ export const ARMY_BLOCK_GAP_KM = 100;
 // circle around the selected army, with a cross on enemy armies inside it.
 export const ARMY_REACH_KM = 150;
 
-// The block's drawn size in pixels at a given zoom, from ICON_STOPS:
-// never larger than ARMY_ICON_PX, and smaller when zoomed far out.
+// The block's drawn size in pixels at a given zoom: one fixed size whenever
+// the block shows, and 0 (hidden) below ARMY_BLOCK_MIN_ZOOM.
 export const armyBlockPxAtZoom = (zoom) => {
   const z = Number(zoom);
-  if (!Number.isFinite(z) || z >= ARMY_ICON_HOLD_ZOOM) return ARMY_ICON_PX;
-  if (z <= ICON_STOPS[0][0]) return ARMY_ICON_BASE_PX * ICON_STOPS[0][1];
-  for (let index = 1; index < ICON_STOPS.length; index += 1) {
-    const [z1, s1] = ICON_STOPS[index];
-    const [z0, s0] = ICON_STOPS[index - 1];
-    if (z <= z1) {
-      const share = (z - z0) / (z1 - z0);
-      return ARMY_ICON_BASE_PX * (s0 + (s1 - s0) * share);
-    }
-  }
+  if (!Number.isFinite(z) || z < ARMY_BLOCK_MIN_ZOOM) return 0;
   return ARMY_ICON_PX;
 };
 
