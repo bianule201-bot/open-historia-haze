@@ -11,6 +11,8 @@ import { normalizePeaceOffers, normalizePeaceTreaties, normalizeReparations } fr
 import { normalizeWarWeariness } from "./warWeariness.js";
 import { normalizeWarResources } from "./warResources.js";
 import { normalizeArmies, normalizeArmyBattles, normalizeArmyOccupations, normalizeArmySieges } from "./armies.js";
+import { armyManpowerAfterRecovery, normalizeArmyManpower } from "./armyManpower.js";
+import { normalizeArmyTimeline } from "./armyTimeline.js";
 import { normalizeWarSummaries } from "./warSummary.js";
 import { normalizeAttrition } from "./attrition.js";
 import { eraSettingOf, normalizeWarSettings } from "./warSettings.js";
@@ -198,6 +200,9 @@ export const WORLD_DEFAULTS = {
   // normalizeArmySieges, Game/AI/armyField.js): progress 0 to 100, and a row
   // kept with captured: true once the city falls.
   armySieges: [],
+  // The men each country has lost in battle and not yet replaced
+  // (runtime/armyManpower.js): the named armies' manpower ledger.
+  armyManpower: [],
   // The record of each war as it ends (runtime/warSummary.js): mobilised men,
   // losses and places taken, for the war summary the screen shows.
   warSummaries: [],
@@ -4629,6 +4634,10 @@ export const normalizeWorldState = (world) => {
     armyBattles: normalizeArmyBattles(nextWorld.armyBattles),
     armyOccupations: normalizeArmyOccupations(nextWorld.armyOccupations),
     armySieges: normalizeArmySieges(nextWorld.armySieges),
+    armyManpower: normalizeArmyManpower(nextWorld.armyManpower),
+    // Where the named armies stood on chosen days of the newest skip, so the
+    // map can move with its events (runtime/armyTimeline.js).
+    armyTimeline: normalizeArmyTimeline(nextWorld.armyTimeline),
     warSummaries: normalizeWarSummaries(nextWorld.warSummaries),
     reports: normalizeReports(nextWorld.reports),
     chatKnowledgeCursors: (() => {
@@ -5930,6 +5939,12 @@ const applyPolityAndTerritoryImpacts = ({
     // runtime/militaryStats.js), into the game's own sheet, which stands over
     // the figures the scenario's author gave it.
     if (change.military) {
+      // Men recovered this period through a real measure (a recruiting drive,
+      // conscription, calling up reservists): never more than the country's
+      // unrecovered losses and its reform-based recovery cap for one period.
+      if (Number.isFinite(change.military.manpowerRecovered) && change.military.manpowerRecovered > 0) {
+        world.armyManpower = armyManpowerAfterRecovery(world, code, change.military.manpowerRecovered);
+      }
       const military = shiftedMilitary(world, code, change.military);
       if (military) applyCountryStatPatchToWorld(world, code, { military });
     }

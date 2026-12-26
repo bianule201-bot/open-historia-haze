@@ -27,8 +27,8 @@ const DIVISION_WEIGHT = Object.freeze({
 });
 
 const ARMY_STATUSES = Object.freeze(["ready", "marching", "battle", "routed", "destroyed"]);
-export const ARMY_ORDER_TYPES = Object.freeze(["advance", "hold", "retreat", "dig", "attack"]);
-export const ORDER_LABELS = Object.freeze({ advance: "Advance", hold: "Hold position", retreat: "Retreat", dig: "Dig in", attack: "Attack" });
+export const ARMY_ORDER_TYPES = Object.freeze(["advance", "hold", "retreat", "dig", "attack", "seize"]);
+export const ORDER_LABELS = Object.freeze({ advance: "Advance", hold: "Hold position", retreat: "Retreat", dig: "Dig in", attack: "Attack", seize: "Seize towns and provinces" });
 
 // How battle-hardened an army is, from its experience points. Each level above
 // Green adds a little to its fighting strength (armyStrength).
@@ -66,8 +66,11 @@ export const MUSTER_DAILY_SHARE = 0.12;
 // ---- routing, rest and recovery -----------------------------------------------------------
 // A beaten army is routed. It falls back to its rally point (AI/armyTurn.js),
 // rests there for ARMY_REST_DAYS days, then is ready again. Each day of rest
-// it gets back ARMY_RECOVER_DAILY_SHARE of its full strength in men.
-export const ARMY_REST_DAYS = 14;
+// it gets back ARMY_RECOVER_DAILY_SHARE of its full strength in men. A winning
+// army and the helpers on its side need ARMY_VICTOR_REST_DAYS days to get
+// ready again before they can start or join another battle.
+export const ARMY_REST_DAYS = 30;
+export const ARMY_VICTOR_REST_DAYS = 14;
 export const ARMY_RECOVER_DAILY_SHARE = 0.03;
 // A routed army fights weaker (resolveBattle).
 export const ARMY_ROUTED_PENALTY = 0.25;
@@ -82,8 +85,8 @@ export const ARMY_WIPE_SHARE = 0.1;
 export const ARMY_CAUGHT_LOSS_SHARE = 0.3;
 // Nearby friendly armies join a battle: at most ARMY_REINFORCEMENTS_MOST a side,
 // within ARMY_REINFORCE_KM of where the armies meet.
-export const ARMY_REINFORCE_KM = 450;
-export const ARMY_REINFORCEMENTS_MOST = 3;
+export const ARMY_REINFORCE_KM = 120;
+export const ARMY_REINFORCEMENTS_MOST = 2;
 // A siege of a capital or major city: an army within ARMY_SIEGE_KM of it
 // besieges it. Its progress runs at ARMY_SIEGE_PROGRESS_PER_DAY a day without
 // guns; artillery changes it (siegeProgressPerDay).
@@ -249,6 +252,9 @@ export const normalizeArmy = (value) => {
       const number = finite(value.restDays);
       return number === null ? 0 : Math.min(3650, Math.max(0, Math.round(number)));
     })(),
+    // The date of the last battle it fought or joined: a winner waits
+    // ARMY_VICTOR_REST_DAYS days before it can fight again.
+    lastBattleDate: text(value.lastBattleDate, 40),
     // The waypoints of an advance order, the next one first (the last is the
     // destination, orderTarget). Empty for every other order.
     route: order === "advance" && Array.isArray(value.route)
@@ -335,6 +341,7 @@ export const createArmy = (armies, input = {}) => {
     marchTo: input.marchTo,
     marchToName: input.marchToName,
     restDays: input.restDays,
+    lastBattleDate: input.lastBattleDate,
     route: input.route,
     lastBattleId: input.lastBattleId,
     xp: input.xp,
@@ -524,8 +531,10 @@ export const mergeArmies = (world, targetId, sourceId) => {
 };
 
 // Disbands one army: it is removed from the world, and any province it occupied
-// stays occupied by its country (the occupation keeps no army name). Returns the
-// world unchanged when the army is not there.
+// stays occupied by its country (the occupation keeps no army name). Its men
+// return to the country's reserve, which is worked out from the men it has fit
+// to fight, its losses and the men its field armies hold (runtime/armyManpower.js).
+// Returns the world unchanged when the army is not there.
 export const disbandArmy = (world, armyId) => {
   if (!world || typeof world !== "object") return world;
   const id = idText(armyId);
@@ -573,6 +582,7 @@ export const commanderReply = (orderType, army, context = {}) => {
   else if (type === "dig") line = "We dig in. Let them come and pay for every yard.";
   else if (type === "retreat") line = "We fall back to keep the army whole.";
   else if (type === "attack") line = `We march on ${target || "the enemy"}. They will not hold.`;
+  else if (type === "seize") line = "We will seize the enemy's towns and provinces as we find them. We take no ground that a stronger force can hold against us.";
   else return "";
   if (text(army?.status).toLowerCase() === "routed") line = `The men are shaken, but it will be done. ${line}`;
   return line;
@@ -673,7 +683,7 @@ export const battleDestroysArmy = ({ before, after, side, key = "", winnerKey = 
 // A reinforcing army takes its share of a battle's losses on its own men (its
 // own divisions lose them, as applyBattleToArmy does for the armies of the
 // record). Returns the army after the losses, null when no man is left.
-export const applySharedLossToArmy = (army, share, { routed = false } = {}) => {
+export const applySharedLossToArmy = (army, share, { routed = false, date = "" } = {}) => {
   const kept = normalizeArmy(army);
   if (!kept) return kept;
   const portion = Math.min(1, Math.max(0, Number(share) || 0));
@@ -688,6 +698,7 @@ export const applySharedLossToArmy = (army, share, { routed = false } = {}) => {
     ...(kept.authorizedMen > menBefore ? {} : { authorizedMen: after }),
     status: routed ? "routed" : (kept.status === "routed" ? kept.status : "ready"),
     ...(routed ? { restDays: 0 } : {}),
+    ...(text(date, 40) ? { lastBattleDate: text(date, 40) } : {}),
   });
 };
 
@@ -724,9 +735,11 @@ export const armyMuster = (army) => {
 };
 
 // One turn of mustering: the army gains men toward its full strength, at
-// MUSTER_DAILY_SHARE of that strength a day, and loses none. `days` is the
-// number of days the turn covers. Returns the army unchanged when complete.
-export const musterArmy = (army, days = 1) => {
+// MUSTER_DAILY_SHARE of that strength a day (or the daily share handed in,
+// which AI/armyTurn.js sets by age and by the scenario's Mustering setting),
+// and loses none. `days` is the number of days the turn covers. Returns the
+// army unchanged when complete.
+export const musterArmy = (army, days = 1, dailyShare = MUSTER_DAILY_SHARE) => {
   const kept = normalizeArmy(army);
   if (!kept) return kept;
   const now = armyMen(kept);
@@ -735,7 +748,8 @@ export const musterArmy = (army, days = 1) => {
     return kept.authorizedMen === now ? kept : normalizeArmy({ ...kept, authorizedMen: now });
   }
   const span = Number(days) > 0 ? Number(days) : 1;
-  const add = Math.max(1, Math.min(target - now, Math.round(target * MUSTER_DAILY_SHARE * span)));
+  const rate = Number(dailyShare) > 0 ? Number(dailyShare) : MUSTER_DAILY_SHARE;
+  const add = Math.max(1, Math.min(target - now, Math.round(target * rate * span)));
   let left = add;
   const divisions = kept.divisions.map((division, index) => {
     if (left <= 0) return division;
@@ -827,18 +841,18 @@ export const dedupeBattleNames = (battles, rng = Math.random) => {
 
 // ---- the fighting ------------------------------------------------------------------------
 
-// The share of a side's men a battle costs: the winner loses less, the loser
-// more, and a lopsided fight costs the weaker side more still. Kept between
-// 5% and 55% so a battle never leaves both sides whole nor wipes one out.
+// The share of a side's men a battle costs: the winner loses 8% to 15%, the
+// loser 35% to 55%, and a lopsided fight costs the winner a little less and the
+// loser a little more.
 export const lossShare = (winner, loser, rng = Math.random) => {
   const random = typeof rng === "function" ? rng : Math.random;
   const ratio = loser > 0 ? winner / loser : 10;
   const edge = Math.min(1, Math.max(0, (ratio - 1) / 3));
-  const winnerShare = 0.10 + 0.05 * random() - 0.04 * edge;
-  const loserShare = 0.42 - 0.07 * random() + 0.10 * edge;
+  const winnerShare = 0.15 - 0.07 * random() - 0.05 * edge;
+  const loserShare = 0.35 + 0.15 * random() + 0.05 * edge;
   return {
-    winner: Math.min(0.55, Math.max(0.05, winnerShare)),
-    loser: Math.min(0.55, Math.max(0.15, loserShare)),
+    winner: Math.min(0.15, Math.max(0.08, winnerShare)),
+    loser: Math.min(0.55, Math.max(0.35, loserShare)),
   };
 };
 
@@ -906,7 +920,7 @@ const divisionsAfterLosses = (divisions, battleDivisions) =>
 //   regionId, lng, lat   where on the map (defaults to the attacker's)
 //   date                 the game date, as the game keeps it
 //   bonus                { attacker, defender }: multipliers (terrain, a dug-in
-//                        defender, a surprise attack); default defender 1.15
+//                        defender, a surprise attack); default defender 1.10
 //   reinforcements       { attacker, defender }: arrays of nearby friendly army
 //                        records that join the battle; each takes the same share
 //                        of loss as the side it joined
@@ -924,7 +938,7 @@ export const resolveBattle = ({ attacker, defender, regionName = "", placeName =
   const defenderHelpers = helpersOf(reinforcements?.defender).slice(0, ARMY_REINFORCEMENTS_MOST);
 
   const attackerBonus = Number.isFinite(Number(bonus.attacker)) && Number(bonus.attacker) > 0 ? Number(bonus.attacker) : 1;
-  const defenderBonus = Number.isFinite(Number(bonus.defender)) && Number(bonus.defender) > 0 ? Number(bonus.defender) : 1.15;
+  const defenderBonus = Number.isFinite(Number(bonus.defender)) && Number(bonus.defender) > 0 ? Number(bonus.defender) : 1.10;
   // Each side's fighting value: its strength (size, quality, army experience,
   // commander experience), its ground, and a little luck: at most 4% each way,
   // so the rules above, not the dice, decide the fight. A routed army fights
@@ -1056,6 +1070,7 @@ export const applyBattleToArmy = (army, battle, key) => {
     divisions,
     ...(wasMustering ? {} : { authorizedMen: after }),
     lastBattleId: battle.id || kept.lastBattleId,
+    ...(text(battle?.date, 40) ? { lastBattleDate: text(battle.date, 40) } : {}),
     xp: Math.min(ARMY_XP_MOST, kept.xp + battleExperience(label)),
     // A commander learns from every battle, more from a win.
     commanderXp: Math.min(COMMANDER_XP_MOST, kept.commanderXp + (side.outcome === "victory" ? COMMANDER_XP_WIN : COMMANDER_XP_LOSS)),
@@ -1080,6 +1095,25 @@ export const normalizeArmySiege = (value) => {
   if (!city || !besieger || lng === null || lat === null) return null;
   const progress = Math.min(100, Math.max(0, Math.round((Number(value.progress) || 0) * 10) / 10));
   const captured = value.captured === true || progress >= 100;
+  const armyId = text(value.armyId, 120);
+  const armyName = text(value.armyName, 120);
+  // Every friendly army pressing this siege, the main besieger first. An old
+  // save keeps only the main besieger, so it is made the one-entry list.
+  const armies = [];
+  const seen = new Set();
+  const addArmy = (entryId, entryName) => {
+    const id = text(entryId, 120);
+    const name = text(entryName, 120);
+    if (!id && !name) return;
+    const key = id || `name:${name.toLowerCase()}`;
+    if (seen.has(key) || armies.length >= 8) return;
+    seen.add(key);
+    armies.push({ armyId: id, armyName: name });
+  };
+  addArmy(armyId, armyName);
+  for (const entry of Array.isArray(value.armies) ? value.armies : []) {
+    if (entry && typeof entry === "object") addArmy(entry.armyId, entry.armyName);
+  }
   return {
     id: text(value.id, 160) || `army-siege-${city.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${besieger.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
     city,
@@ -1089,8 +1123,9 @@ export const normalizeArmySiege = (value) => {
     regionName: text(value.regionName, 120),
     owner: text(value.owner, 80),
     besieger,
-    armyId: text(value.armyId, 120),
-    armyName: text(value.armyName, 120),
+    armyId,
+    armyName,
+    armies,
     capital: value.capital === true,
     progress: captured ? 100 : progress,
     since: text(value.since, 40),

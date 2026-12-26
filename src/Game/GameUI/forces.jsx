@@ -18,6 +18,9 @@ import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { TURN_RUNNING_NOTE } from "../AI/simulationStatus.js";
 import { useTurnRunning } from "./useTurnRunning.js";
+import { manpowerStateFor } from "../AI/armyTurn.js";
+import { loadRegionCatalog } from "../../runtime/assets.js";
+import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 
 const TYPE_LABEL = {
   infantry: "Infantry",
@@ -299,6 +302,31 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
   const myUnits = units.filter((u) => u.ownerCode && u.ownerCode === playerCode);
   const otherUnits = units.filter((u) => !playerCode || u.ownerCode !== playerCode);
 
+  // The player's manpower, for the muster form: men fit to fight, in armies, in
+  // reserve and lost, and how many more the country may still put in the field.
+  const worldForManpower = useRuntimeState("world");
+  const gameDate = useRuntimeState("game", (game) => String(game?.gameDate || game?.startDate || ""));
+  const [regionPlaces, setRegionPlaces] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    loadRegionCatalog()
+      .then((catalog) => { if (!cancelled && Array.isArray(catalog)) setRegionPlaces(catalog); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+  let manpower = null;
+  if (worldForManpower && playerCode) {
+    try {
+      manpower = manpowerStateFor(worldForManpower, playerCode, regionPlaces || [], gameDate);
+    } catch {
+      manpower = null;
+    }
+  }
+  const raiseAvailable = manpower ? Math.max(0, Math.round(Number(manpower.canRaise) || 0)) : null;
+  const armyRequested = [armyInfantry, armyCavalry, armyArtillery]
+    .reduce((sum, value) => sum + Math.max(0, Math.floor(Number(value) || 0)), 0);
+  const armyOverBudget = raiseAvailable !== null && armyRequested > raiseAvailable;
+
   const flyTo = useCallback(
     (unit) => {
       const map = mapRef?.current?.getMap?.() ?? mapRef?.current;
@@ -325,6 +353,7 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
 
   const startArmyDeploy = () => {
     if (turnRunning || !playerCode) return;
+    if (armyOverBudget || armyRequested <= 0) return;
     const divisions = [
       { type: "infantry", men: Number(armyInfantry) },
       { type: "cavalry", men: Number(armyCavalry) },
@@ -521,6 +550,28 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
               its divisions, commander and objective. */}
           <div style={{ background: "rgba(255,255,255,0.05)", borderRadius: "8px", padding: "8px", marginBottom: "10px" }}>
             <div style={{ fontSize: "11px", color: "rgba(255,255,255,0.6)", marginBottom: "6px" }}>Muster an army</div>
+            {/* The player's manpower: what the country has to fight with, what
+                stands in its armies, what waits in reserve and what is lost. */}
+            {manpower ? (
+              <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.6)", marginBottom: "6px", lineHeight: 1.5 }}>
+                {[["Men fit to fight", manpower.fit], ["In armies", manpower.inArmies], ["In reserve", manpower.reserve], ["Lost", manpower.lost]].map(([label, value]) => (
+                  <div key={label} style={{ display: "flex", justifyContent: "space-between", gap: "6px" }}>
+                    <span>{label}</span>
+                    <span style={{ color: label === "Lost" ? "#fca5a5" : "rgba(255,255,255,0.9)", fontVariantNumeric: "tabular-nums" }}>
+                      {Math.max(0, Math.round(Number(value) || 0)).toLocaleString()}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.65)", marginBottom: "6px" }}>
+              Available to raise: {raiseAvailable === null ? "—" : `${raiseAvailable.toLocaleString()} men`}
+            </div>
+            {armyOverBudget ? (
+              <div role="alert" style={{ color: "#fca5a5", fontSize: "10px", marginBottom: "6px" }}>
+                Too many men: you can raise at most {raiseAvailable.toLocaleString()} men.
+              </div>
+            ) : null}
             <input
               type="text"
               className="oh-tap-row"
@@ -554,7 +605,7 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
                     className="oh-tap-row"
                     min={0}
                     value={value}
-                    onChange={(e) => setter(e.target.value)}
+                    onChange={(e) => setter(String(Math.max(0, Math.floor(Number(e.target.value) || 0))))}
                     style={{ width: "100%", boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "3px", fontSize: "11px", marginTop: "2px" }}
                   />
                 </label>
@@ -563,11 +614,14 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
             <button
               className="oh-tap-row"
               onClick={startArmyDeploy}
-              disabled={turnRunning}
-              style={{ width: "100%", background: "rgba(192,57,43,0.4)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", color: turnRunning ? "rgba(255,255,255,0.4)" : "white", cursor: turnRunning ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: 600, padding: "6px 0" }}
+              disabled={turnRunning || armyOverBudget || armyRequested <= 0}
+              style={{ width: "100%", background: "rgba(192,57,43,0.4)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", color: turnRunning || armyOverBudget || armyRequested <= 0 ? "rgba(255,255,255,0.4)" : "white", cursor: turnRunning || armyOverBudget || armyRequested <= 0 ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: 600, padding: "6px 0" }}
             >
               Muster on map →
             </button>
+            <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.45)", marginTop: "5px" }}>
+              A new army starts at 35% of its strength and fills up each day.
+            </div>
           </div>
 
           <div style={scrollAsOne ? undefined : { overflowY: "auto", flex: 1 }}>

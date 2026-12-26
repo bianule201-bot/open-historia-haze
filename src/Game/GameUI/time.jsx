@@ -64,6 +64,8 @@ import { foreseenFronts, onForeseenFronts } from "../AI/foreseenFronts.js";
 import { strikeBounds, strikesOfEvent } from "../../runtime/strikes.js";
 import { replayStrikes, showStrikesOfEvent } from "../Map/strikeStore.js";
 import { watchBattleFx } from "../Map/battleFxStore.js";
+import { applyArmyTimeline } from "../../runtime/armyTimeline.js";
+import { ArmyBattleEventCard } from "./ArmyBattleEventCard.jsx";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { primeRuntimeValue } from "../../runtime/runtimeStore.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
@@ -851,6 +853,12 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
     // A streamed card the engine's own checks will keep off the timeline, marked
     // while the model is still writing (AI/gameplay.js markStreamedEvents).
     const filed = event.filed && typeof event.filed === "object" ? event.filed : null;
+
+    // A named-army battle has its own card: the two sides, their losses and the
+    // verdict, with the story below and buttons for the battle view and report.
+    if (armyBattle && event?.source === "army") {
+        return <ArmyBattleEventCard battle={armyBattle} event={event} lookups={lookups} footer={footer} />;
+    }
 
     return (
         <div
@@ -3918,8 +3926,20 @@ const DateWidget = ({
             },
             world: base,
         });
-        setWorldStateOverride(stagedWorld);
-        setUnitsOverride(stagedWorld.units ?? [], stagedWorld.pendingUnitOrders ?? []);
+        // The named armies at the event being read: the turn's own timeline
+        // holds where they, their sieges and their occupied provinces stood on
+        // that day, so pressing Next event moves them with the event.
+        const turnTimeline = worldState?.armyTimeline;
+        const timelineFrom = String(turnTimeline?.fromDate || "");
+        const timelineTo = String(turnTimeline?.toDate || "");
+        const matchesTurn = turnTimeline
+            && timelineFrom === String(record.fromDate || "")
+            && (!timelineTo || timelineTo === String(record.toDate || record.date || ""));
+        const shownWorld = matchesTurn
+            ? applyArmyTimeline(stagedWorld, turnTimeline, revealed[revealed.length - 1]?.date)
+            : stagedWorld;
+        setWorldStateOverride(shownWorld);
+        setUnitsOverride(shownWorld.units ?? shownWorld.pendingUnitOrders ?? []);
         // The battlefields as they stood at the event being read: the map
         // plays the days since the event before it, so the troops are seen
         // going where the event says they went (frontsController.js).
@@ -3928,7 +3948,7 @@ const DateWidget = ({
             revealed[revealed.length - 1]?.date,
             revealed.length > 1 ? revealed[revealed.length - 2]?.date : record.fromDate,
         ));
-    }, [foreseen, latestTurnRecord, liveStageBase, liveTurnRecord, olderTurnRecord, openPanel, skipInFlight, stagedBase, totalVisibleEvents, visibleEventCount]);
+    }, [foreseen, latestTurnRecord, liveStageBase, liveTurnRecord, olderTurnRecord, openPanel, skipInFlight, stagedBase, totalVisibleEvents, visibleEventCount, worldState?.armyTimeline]);
 
     // Never leave a stale override behind when this widget unmounts.
     useEffect(

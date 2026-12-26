@@ -26,6 +26,84 @@ export const ARMY_BLOCK_GAP_KM = 100;
 // circle around the selected army, with a cross on enemy armies inside it.
 export const ARMY_REACH_KM = 150;
 
+// ---- campaign-map arrows and the glide of a moved block ------------------------
+// Movement arrows are drawn like a commander's map: a solid inked stroke that
+// bows a little on a long march, ending in a broad barbed head. The bow is in
+// ground kilometres so it looks the same at every zoom.
+//
+// When the event reveal feeds new army places, a block glides from where it was
+// drawn to where it now stands, over ARMY_GLIDE_MS, with an ease in and out.
+export const ARMY_GLIDE_MS = 720;
+// A move this small (in degrees, about 0.2 km) snaps instead of gliding.
+export const ARMY_GLIDE_LEAST_DEG = 0.002;
+
+// The drawn path of one movement arrow from `from` to `to`: the bow and the
+// path points as [lng, lat], and the straight ground distance in km.
+// `bowKm` null picks a gentle bow (none on a short march, up to 45 km on a long
+// one), leaning to the left of the line of march. null for an unusable input.
+export const campaignArrowShape = (from, to, { bowKm = null, steps = 16 } = {}) => {
+  const lng1 = Number(from?.lng);
+  const lat1 = Number(from?.lat);
+  const lng2 = Number(to?.lng);
+  const lat2 = Number(to?.lat);
+  if (![lng1, lat1, lng2, lat2].every(Number.isFinite)) return null;
+  const cos = Math.max(0.2, Math.cos((((lat1 + lat2) / 2) * Math.PI) / 180));
+  const dx = (lng2 - lng1) * 111.32 * cos;
+  const dy = (lat2 - lat1) * 111.32;
+  const km = Math.hypot(dx, dy);
+  if (km < 1e-6) return null;
+  const bend = bowKm === null || bowKm === undefined
+    ? (km >= 80 ? Math.min(45, km * 0.07) : 0)
+    : Math.max(0, Number(bowKm) || 0);
+  // The bow leans to the left of the line of march: the normal in km east/north.
+  const nx = -dy / km;
+  const ny = dx / km;
+  const midLng = (lng1 + lng2) / 2 + (nx * bend) / (111.32 * cos);
+  const midLat = (lat1 + lat2) / 2 + (ny * bend) / 111.32;
+  // A quadratic curve through that middle point: B(0.5) = M fixes the control.
+  const cLng = 2 * midLng - 0.5 * (lng1 + lng2);
+  const cLat = 2 * midLat - 0.5 * (lat1 + lat2);
+  const count = Math.max(2, Math.min(32, Math.round(Number(steps) || 16)));
+  const points = [];
+  for (let index = 0; index <= count; index += 1) {
+    const t = index / count;
+    const u = 1 - t;
+    points.push([
+      u * u * lng1 + 2 * u * t * cLng + t * t * lng2,
+      u * u * lat1 + 2 * u * t * cLat + t * t * lat2,
+    ]);
+  }
+  return { points, lengthKm: km };
+};
+
+// The ease of the glide: slow at the start and the end, quick in the middle.
+export const glideEase = (p) => {
+  const t = Math.min(1, Math.max(0, Number(p) || 0));
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+};
+
+// Where a block drawn at `from` sits `p` of the way to `to` (0 to 1, already
+// eased by the caller or not — this is plain straight-line blending).
+export const glidePlace = (from, to, p) => {
+  const t = Math.min(1, Math.max(0, Number(p) || 0));
+  const aLng = Number(from?.lng);
+  const aLat = Number(from?.lat);
+  const bLng = Number(to?.lng);
+  const bLat = Number(to?.lat);
+  if (![aLng, aLat, bLng, bLat].every(Number.isFinite)) return to ?? from ?? null;
+  return { lng: aLng + (bLng - aLng) * t, lat: aLat + (bLat - aLat) * t };
+};
+
+// Whether two drawn places are so close that a move between them should snap.
+export const placesNeedGlide = (from, to, leastDeg = ARMY_GLIDE_LEAST_DEG) => {
+  const aLng = Number(from?.lng);
+  const aLat = Number(from?.lat);
+  const bLng = Number(to?.lng);
+  const bLat = Number(to?.lat);
+  if (![aLng, aLat, bLng, bLat].every(Number.isFinite)) return false;
+  return Math.abs(bLng - aLng) > leastDeg || Math.abs(bLat - aLat) > leastDeg;
+};
+
 // The block's drawn size in pixels at a given zoom: one fixed size whenever
 // the block shows, and 0 (hidden) below ARMY_BLOCK_MIN_ZOOM.
 export const armyBlockPxAtZoom = (zoom) => {

@@ -20,7 +20,9 @@ import {
   landSizeFactor,
   landSizeOf,
   confinedRetreatPoint,
+  manpowerStateFor,
   moveToward,
+  musterDailyShareFor,
   retreatCountriesOf,
   retreatPoint,
   runArmyTurn,
@@ -219,7 +221,7 @@ test("two enemy armies that meet fight a battle, kept with its name and losses",
   assert.ok(after.armyBattles.length >= 1, "a battle was fought");
   const battle = after.armyBattles[0];
   assert.match(battle.name, /^Battle of /);
-  assert.equal(battle.date, "1866-07-08");
+  assert.equal(battle.date, "1866-07-02", "the battle is dated the day it was fought, not the skip's end");
   assert.ok(battle.sides.attacker.divisions.length >= 2);
   assert.equal(battle.sides.attacker.divisions.reduce((sum, entry) => sum + entry.menLost, 0), battle.sides.attacker.menLost);
   assert.equal(battle.sides.defender.divisions.reduce((sum, entry) => sum + entry.menLost, 0), battle.sides.defender.menLost);
@@ -419,7 +421,7 @@ test("an advance order ends in hold when the army reaches the spot", () => {
 
 test("digging in strengthens the defence in a battle", () => {
   const prussia = { id: "p-1", name: "1st Prussia Army", owner: "Prussia", commander: "General von Stein", lng: 7, lat: 50, divisions: [{ id: "p-inf", type: "infantry", men: 12000 }], quality: 70 };
-  const france = (extra = {}) => ({ id: "f-1", name: "1st France Army", owner: "France", commander: "General Moreau", lng: 7.1, lat: 50, divisions: [{ id: "f-inf", type: "infantry", men: 10000 }], quality: 60, ...extra });
+  const france = (extra = {}) => ({ id: "f-1", name: "1st France Army", owner: "France", commander: "General Moreau", lng: 7.1, lat: 50, divisions: [{ id: "f-inf", type: "infantry", men: 11000 }], quality: 60, ...extra });
   const small = {
     Prussia: { population: { total: 5e6 }, military: { quality: 70, technology: 60, spending: 55, land: 70 } },
     France: { population: { total: 5e6 }, military: { quality: 60, technology: 60, spending: 60, land: 80 } },
@@ -758,11 +760,14 @@ test("a newly raised army musters: it starts under strength and fills up over th
   assert.ok(full > armyMen(prussian), "a new army is under its full strength");
   assert.ok(Math.abs(armyMen(prussian) / full - MUSTER_START_SHARE) < 0.05, "it starts at the muster start share");
   assert.equal(armyMuster(prussian).complete, false);
-  // One day later it has gained MUSTER_DAILY_SHARE of its full strength.
+  // One day later it has gained the age's daily share of its full strength
+  // (1866 is in the industrial band, 0.18 a day).
   const next = runArmyTurn(first, { fromDate: "1866-07-02", toDate: "1866-07-03", places, rng: fixedRng(0.5) });
   const grown = next.armies.find((army) => army.id === prussian.id);
   assert.equal(grown.authorizedMen, full);
-  const expected = Math.min(full, armyMen(prussian) + Math.round(full * MUSTER_DAILY_SHARE));
+  const rate = musterDailyShareFor(warWorld(), "Prussia", "1866-07-03");
+  assert.ok(rate > MUSTER_DAILY_SHARE, `the 1866 muster pace is faster than the flat default (${rate})`);
+  const expected = Math.min(full, armyMen(prussian) + Math.round(full * rate));
   assert.equal(armyMen(grown), expected);
   assert.ok(armyMen(grown) > armyMen(prussian));
   // After a long enough time it reaches its full strength and stops growing.
@@ -821,7 +826,8 @@ test("an attack order strikes the chosen enemy army, not a nearer one", () => {
     wars: [{ id: "war-1", status: "active", sideA: ["Prussia"], sideB: ["France"] }],
   });
   const after = runArmyTurn(world, { fromDate: "2016-02-17", toDate: "2016-03-18", places, rng: fixedRng(0.5) });
-  assert.equal(after.armyBattles.length, 1, "one battle was fought");
+  assert.ok(after.armyBattles.length >= 1, "a battle was fought");
+  assert.ok(after.armyBattles.length <= 3, "a month fights at most three battles");
   const battle = after.armyBattles[0];
   assert.equal(battle.sides.attacker.armyId, "f-1", "the ordered army was the attacker");
   assert.equal(battle.sides.defender.armyId, "s-2", "it fought the army it was sent against");
@@ -846,7 +852,7 @@ test("a battle on a country's own ground is named after that place, never after 
     ],
   });
   const after = runArmyTurn(world, { fromDate: "2016-02-17", toDate: "2016-03-18", places: catalog, rng: fixedRng(0.5) });
-  assert.equal(after.armyBattles.length, 1);
+  assert.ok(after.armyBattles.length >= 1 && after.armyBattles.length <= 3, "the armies fought within the month's cap");
   const battle = after.armyBattles[0];
   assert.equal(battle.name, "Battle of Castilla-La Mancha", "the battle is named after its place, not a unit");
   assert.equal(battle.location.regionName, "Castilla-La Mancha");

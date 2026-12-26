@@ -19,7 +19,10 @@
 //           share of loss. A beaten army is routed; it is destroyed when no
 //           man is left or battleDestroysArmy says so. A routed army never
 //           starts a fight, but an enemy army on the march that catches one
-//           fights it again.
+//           fights it again. Armies that fought wait: a winner needs
+//           ARMY_VICTOR_REST_DAYS days before it can fight again. Each army
+//           fights at most once a day, and a skip fights at most
+//           battleCapForDays(days) battles (more meetings stand off).
 //   rest    a routed army falls back to its rally point: the nearest place of
 //           its own country or an ally's in the direction away from the enemy
 //           (and never on toward the enemy). It rests there ARMY_REST_DAYS
@@ -28,20 +31,28 @@
 //           city besieges it (world.armySieges). The siege gains
 //           siegeProgressPerDay each day; at 100 the city falls, its province
 //           is occupied and, for a capital, its country's war weariness rises
-//           (ARMY_CAPITAL_WEARINESS). A relieving army near the city, or the
-//           besieger's defeat or departure, ends the siege.
+//           (ARMY_CAPITAL_WEARINESS). A siege ends only when the besieger
+//           leaves, is routed or destroyed, or makes peace: a relieving army
+//           must beat the besieger in battle to raise the siege.
+//
+// The turn keeps a small timeline of where the armies, sieges and occupied
+// provinces stood on chosen days (runtime/armyTimeline.js), so the map can
+// move with the turn's events.
 //
 // Pure apart from the ownership changes it makes through the helpers handed
 // in (holdProvince, dropOccupation, occupationOf). Loads under plain Node.
 
+import { addGameDays, diffGameDays } from "../../runtime/gameDates.js";
 import {
   ARMY_CAPITAL_WEARINESS,
   ARMY_MAJOR_CITY_POP,
   ARMY_REINFORCE_KM,
   ARMY_REINFORCEMENTS_MOST,
   ARMY_REST_DAYS,
+  ARMY_ROUTED_PENALTY,
   ARMY_SIEGE_KM,
   ARMY_SIEGE_PROGRESS_PER_DAY,
+  ARMY_VICTOR_REST_DAYS,
   applyBattleToArmy,
   applySharedLossToArmy,
   armyMen,
@@ -59,12 +70,27 @@ const fold = (value) => clean(value).toLowerCase();
 const list = (value) => (Array.isArray(value) ? value : []);
 const clamp = (value, least, most) => Math.min(most, Math.max(least, value));
 
+// The most battles one skip fights, from its length. A ceiling, not a plan:
+// battles happen only when armies really meet, and a longer skip leaves room
+// for the rest of the world's events. Past the cap, meeting armies stand off.
+export const battleCapForDays = (days) => {
+  const span = Number(days) || 0;
+  if (span <= 7) return 1;
+  if (span <= 30) return 3;
+  if (span <= 90) return 6;
+  if (span <= 180) return 8;
+  return 10;
+};
+
 // How far ahead of a falling-back army its rally point is looked for, past one
 // day's march.
 const ARMY_RALLY_LOOK_KM = 300;
 // A staff army only goes for an enemy field army when its strength is at least
 // this share of the enemy's; a weaker army seeks provinces instead.
 const ARMY_ENGAGE_SHARE = 0.9;
+// How far around a target the enemy armies that could defend it are counted
+// (the same reach as AI/armyTurn.js ARMY_CONTEST_KM).
+const ARMY_CONTEST_KM = 450;
 
 // How fast a siege goes for `army` in one day: a plain siege takes 40 days
 // (ARMY_SIEGE_PROGRESS_PER_DAY). Guns help: catapults and bombards before 1500
@@ -80,6 +106,7 @@ export const runArmyField = ({
   world,
   places = [],
   cities = [],
+  fromDate = "",
   toDate = "",
   days = 1,
   random = Math.random,
@@ -91,13 +118,24 @@ export const runArmyField = ({
   holdProvince,
   dropOccupation,
   occupationOf,
+  occupationsNow = () => [],
   objectiveAfter = (army) => army.objective,
+  onManpowerLost = null,
   battles: previousBattles = [],
   armies: starting = [],
+  eventDates = [],
   tools = {},
 } = {}) => {
-  const { distanceKm, moveToward, retreatPoint, confinedRetreatPoint, nearestPlace, homeOf, retreatCountriesOf, meetingKm = 180 } = tools;
+  const { distanceKm, moveToward, retreatPoint, confinedRetreatPoint, nearestPlace, homeOf, retreatCountriesOf, meetingKm = 60 } = tools;
   const atWar = (army) => sides.get(fold(army.owner)) ?? null;
+  // A country's battle losses are reported to the manpower ledger
+  // (Game/AI/armyTurn.js -> runtime/armyManpower.js): they are lost for good.
+  const loseMen = (country, men) => {
+    if (typeof onManpowerLost !== "function") return;
+    const name = clean(country);
+    const value = Math.max(0, Math.round(Number(men) || 0));
+    if (name && value > 0) onManpowerLost(name, value);
+  };
   const armies = list(starting).filter(Boolean);
   const byId = new Map(armies.map((army) => [army.id, army]));
   const battles = list(previousBattles);
@@ -106,6 +144,68 @@ export const runArmyField = ({
   const fallen = new Set();
   const stepDay = Number(tools.stepKm) > 0 ? tools.stepKm : 35;
   const gunpowder = clean(limits?.id) !== "before-1500";
+  const battlesBefore = previousBattles.length;
+  const mostBattles = battleCapForDays(days);
+  const startDate = clean(fromDate);
+  // The date the day ending at index `day` has: day 0 is the first day after
+  // the skip began (fromDate + 1).
+  const dayDate = (day) => (startDate ? addGameDays(startDate, day + 1) : toDate) || toDate;
+  // Day index from which an army may fight again: a winner waits
+  // ARMY_VICTOR_REST_DAYS days after its last battle (a routed army rests at
+  // its rally point and never starts a fight anyway).
+  const availableFrom = new Map();
+  if (startDate) {
+    for (const army of starting) {
+      const last = clean(army?.lastBattleDate);
+      if (!last) continue;
+      const ready = addGameDays(last, ARMY_VICTOR_REST_DAYS);
+      const gap = ready ? diffGameDays(startDate, ready) : null;
+      if (Number.isFinite(gap) && gap > 1) availableFrom.set(army.id, gap - 1);
+    }
+  }
+  const canFight = (army, day) => {
+    if (!army || fallen.has(army.id) || army.status === "routed") return false;
+    const from = availableFrom.get(army.id);
+    return from === undefined || day >= from;
+  };
+  // The days whose frame the timeline keeps: the dates of the turn's own
+  // events, evenly spread days, and any day where something happened.
+  const timelineDays = new Set();
+  const stride = Math.max(1, Math.ceil(days / 24));
+  if (startDate) {
+    for (const date of list(eventDates)) {
+      const offset = diffGameDays(startDate, clean(date));
+      if (Number.isFinite(offset) && offset >= 1 && offset <= days) timelineDays.add(offset - 1);
+    }
+  }
+  const frames = [];
+  const compactArmy = (army) => ({
+    id: army.id,
+    name: army.name,
+    owner: army.owner,
+    lng: army.lng,
+    lat: army.lat,
+    men: armyMen(army),
+    status: army.status,
+    regionId: army.regionId,
+    regionName: army.regionName,
+    ...(army.marchTo ? { marchTo: { lng: army.marchTo.lng, lat: army.marchTo.lat } } : {}),
+    marchToName: army.marchToName,
+    order: army.order,
+    orderTargetArmyId: army.orderTargetArmyId,
+    orderTargetName: army.orderTargetName,
+    ...(army.route?.length ? { route: army.route } : {}),
+  });
+  const recordFrame = (dayIndex, date) => {
+    if (!date) return;
+    frames.push({
+      date,
+      day: dayIndex + 1,
+      armies: [...byId.values()].map(compactArmy),
+      sieges: sieges.map((entry) => ({ ...entry })),
+      occupations: list(occupationsNow()).map((entry) => ({ ...entry })),
+    });
+  };
 
   const latLngOf = (entry) => {
     const lng = Number(entry?.lng);
@@ -157,6 +257,7 @@ export const runArmyField = ({
   };
   let sieges = normalizeArmySieges(world?.armySieges);
   const capturedNow = [];
+  if (startDate) recordFrame(-1, startDate);
 
   // ---- helpers -------------------------------------------------------------------------
   const enemyArmiesOf = (army) => {
@@ -240,14 +341,14 @@ export const runArmyField = ({
   //   4. most armies take the nearest enemy province no other friendly army
   //      has claimed, and move on to the next once it is taken;
   //   5. where none of these is left, fall back toward the nearest capital.
-  const staffTargetsFor = (side) => {
+  const staffTargetsFor = (side, day = 0) => {
     const targets = new Map();
     const key = fold(side.name);
     const ownLand = retreatCountriesOf(world, side.name);
     const staffArmies = [...byId.values()]
       .filter((army) => (
         !fallen.has(army.id) && army.status !== "routed" && fold(army.owner) === key
-        && !["hold", "dig", "retreat", "advance"].includes(army.order)
+        && !["hold", "dig", "retreat", "advance", "seize"].includes(army.order)
       ))
       .sort((one, two) => String(one.id).localeCompare(String(two.id)));
     if (!staffArmies.length) return targets;
@@ -293,12 +394,26 @@ export const runArmyField = ({
       // 2. Attack the nearest enemy army it is strong enough to beat, when no
       // other friendly army has claimed that enemy.
       const mineStrength = armyStrength(army);
+      // An enemy's strength counts the friendly armies near it that can join
+      // the battle (within ARMY_REINFORCE_KM, ready to fight).
+      const enemySideStrength = (target) => {
+        const helpers = [];
+        for (const other of byId.values()) {
+          if (other.id === target.id || fallen.has(other.id)) continue;
+          if (fold(other.owner) !== fold(target.owner)) continue;
+          if (!canFight(other, day)) continue;
+          if (distanceKm({ lng: target.lng, lat: target.lat }, { lng: other.lng, lat: other.lat }) > ARMY_REINFORCE_KM) continue;
+          helpers.push(armyStrength(other));
+        }
+        helpers.sort((a, b) => b - a);
+        return armyStrength(target) + helpers.slice(0, ARMY_REINFORCEMENTS_MOST).reduce((sum, value) => sum + value, 0);
+      };
       let enemyTarget = null;
       let enemyKm = Infinity;
       for (const other of byId.values()) {
         if (other.id === army.id || fallen.has(other.id) || takenArmies.has(other.id)) continue;
         if (other.status === "routed" || !side.enemies.has(fold(other.owner))) continue;
-        if (!(mineStrength > 0 && mineStrength >= armyStrength(other) * ARMY_ENGAGE_SHARE)) continue;
+        if (!(mineStrength > 0 && mineStrength >= enemySideStrength(other) * ARMY_ENGAGE_SHARE)) continue;
         const km = distanceKm(myPoint, { lng: other.lng, lat: other.lat });
         if (km < enemyKm || (km === enemyKm && String(other.id) < String(enemyTarget?.id ?? ""))) {
           enemyKm = km;
@@ -359,11 +474,116 @@ export const runArmyField = ({
     return targets;
   };
 
+  // A player's "Seize towns and provinces" order: what the army goes for each
+  // day. It never hunts enemy armies. It first marches to a friendly siege
+  // already under way to add its strength to it; else to the nearest enemy
+  // capital or major city not yet under siege; else to the nearest enemy
+  // province not held or already being taken by a friendly army. A target is
+  // skipped when a stronger enemy force stands near it: the fighting strength
+  // of the enemy armies within reach of the target, each with the close
+  // friendly armies that could join it, against this army's own strength with
+  // the friendly armies near it. Where no target is left, the army holds.
+  const seizeTargetFor = (army) => {
+    const side = atWar(army);
+    if (!side) return null;
+    const key = fold(army.owner);
+    const ownLand = retreatCountriesOf(world, army.owner);
+    const myPoint = { lng: army.lng, lat: army.lat };
+    const enemyStrengthAt = (point) => {
+      let most = 0;
+      for (const other of byId.values()) {
+        if (fallen.has(other.id) || !side.enemies.has(fold(other.owner))) continue;
+        if (distanceKm(point, { lng: other.lng, lat: other.lat }) > ARMY_CONTEST_KM) continue;
+        let value = armyStrength(other) * (other.status === "routed" ? 1 - ARMY_ROUTED_PENALTY : 1);
+        const helpers = [];
+        for (const friend of byId.values()) {
+          if (friend.id === other.id || fallen.has(friend.id) || friend.status === "routed") continue;
+          if (fold(friend.owner) !== fold(other.owner)) continue;
+          if (distanceKm({ lng: other.lng, lat: other.lat }, { lng: friend.lng, lat: friend.lat }) > ARMY_REINFORCE_KM) continue;
+          helpers.push(armyStrength(friend));
+        }
+        helpers.sort((a, b) => b - a);
+        value += helpers.slice(0, ARMY_REINFORCEMENTS_MOST).reduce((sum, entry) => sum + entry, 0);
+        if (value > most) most = value;
+      }
+      return most;
+    };
+    const myStrength = (() => {
+      const helpers = [];
+      for (const friend of byId.values()) {
+        if (friend.id === army.id || fallen.has(friend.id) || friend.status === "routed") continue;
+        if (fold(friend.owner) !== key) continue;
+        if (distanceKm(myPoint, { lng: friend.lng, lat: friend.lat }) > ARMY_REINFORCE_KM) continue;
+        helpers.push(armyStrength(friend));
+      }
+      helpers.sort((a, b) => b - a);
+      return armyStrength(army) + helpers.slice(0, ARMY_REINFORCEMENTS_MOST).reduce((sum, entry) => sum + entry, 0);
+    })();
+    const strongEnough = (point) => !(enemyStrengthAt(point) > myStrength);
+    // A friendly army already taking a place or a city: standing at it, or an
+    // occupation of ours already there.
+    const friendNear = (point, km) => {
+      for (const friend of byId.values()) {
+        if (friend.id === army.id || fallen.has(friend.id) || friend.status === "routed") continue;
+        if (!ownLand.has(fold(friend.owner))) continue;
+        if (distanceKm(point, { lng: friend.lng, lat: friend.lat }) <= km) return true;
+      }
+      return false;
+    };
+    let best = null;
+    let bestKm = Infinity;
+    // 1. Join a friendly siege already under way.
+    for (const siege of sieges) {
+      if (siege.captured || !ownLand.has(fold(siege.besieger))) continue;
+      const city = warCities.find((entry) => fold(entry.name) === fold(siege.city));
+      if (!city) continue;
+      const point = { lng: city.lng, lat: city.lat };
+      if (!strongEnough(point)) continue;
+      const km = distanceKm(myPoint, point);
+      if (km < bestKm) { bestKm = km; best = { lng: point.lng, lat: point.lat, name: city.name }; }
+    }
+    if (best) return best;
+    // 2. An enemy capital or major city not under siege and not already held
+    // or besieged by a friendly army.
+    for (const city of warCities) {
+      const owner = cityOwnerNow(city);
+      if (!owner || fold(owner) === key || !side.enemies.has(fold(owner))) continue;
+      if (sieges.some((entry) => fold(entry.city) === fold(city.name))) continue;
+      const point = { lng: city.lng, lat: city.lat };
+      if (friendNear(point, ARMY_SIEGE_KM)) continue;
+      if (!strongEnough(point)) continue;
+      const km = distanceKm(myPoint, point);
+      if (km < bestKm) { bestKm = km; best = { lng: point.lng, lat: point.lat, name: city.name }; }
+    }
+    if (best) return best;
+    // 3. The nearest enemy province not held or being taken by a friendly army.
+    for (const entry of list(places)) {
+      const at = latLngOf(entry);
+      const regionId = clean(entry?.id);
+      if (!at || !regionId) continue;
+      const owner = clean(ownership[regionId]) || clean(entry.country);
+      if (!owner || fold(owner) === key || !side.enemies.has(fold(owner))) continue;
+      const existing = occupationOf(regionId);
+      if (existing && ownLand.has(fold(existing.occupier))) continue;
+      if (friendNear(at, 40)) continue;
+      if (!strongEnough(at)) continue;
+      const km = distanceKm(myPoint, at);
+      if (km < bestKm) {
+        bestKm = km;
+        best = { lng: at.lng, lat: at.lat, name: clean(entry.name) || regionId, regionId };
+      }
+    }
+    return best;
+  };
+
   // ---- fight ---------------------------------------------------------------------------
   // Fights one battle between `army` (attacker) and `enemy` (defender), with
   // the nearby friendly armies of either side that join in.
-  const fightPair = (army, enemy) => {
+  const fightPair = (army, enemy, day = 0, dateStr = toDate) => {
     if (!army || !enemy || fallen.has(army.id) || fallen.has(enemy.id) || fought.has(army.id) || fought.has(enemy.id)) return;
+    if (battles.length - battlesBefore >= mostBattles) return; // the skip's battle cap: the armies stand off
+    if (!canFight(army, day)) return;
+    if (enemy.status !== "routed" && !canFight(enemy, day)) return;
     fought.add(army.id);
     fought.add(enemy.id);
     const midpoint = onLand({ lng: (army.lng + enemy.lng) / 2, lat: (army.lat + enemy.lat) / 2 });
@@ -377,7 +597,7 @@ export const runArmyField = ({
       const out = [];
       for (const other of byId.values()) {
         if (other.id === army.id || other.id === enemy.id) continue;
-        if (fallen.has(other.id) || fought.has(other.id) || other.status === "routed") continue;
+        if (fallen.has(other.id) || fought.has(other.id) || !canFight(other, day)) continue;
         if (fold(other.owner) !== fold(main.owner)) continue;
         const km = distanceKm(midpoint, { lng: other.lng, lat: other.lat });
         if (km > ARMY_REINFORCE_KM) continue;
@@ -395,9 +615,9 @@ export const runArmyField = ({
       regionId,
       lng: midpoint.lng,
       lat: midpoint.lat,
-      date: toDate,
+      date: dateStr,
       takenNames: battles.map((entry) => entry?.name).filter(Boolean),
-      bonus: { defender: enemy.order === "dig" ? 1.35 : 1.15 },
+      bonus: { defender: enemy.order === "dig" ? 1.25 : 1.10 },
       reinforcements: { attacker: attackerHelpers, defender: defenderHelpers },
       ground: {
         owner: groundOwner,
@@ -442,6 +662,11 @@ export const runArmyField = ({
         }
       }
     }
+    // Every army that fought waits ARMY_VICTOR_REST_DAYS before it can fight
+    // again; the beaten side is routed and rests at its rally point instead.
+    const restFrom = day + ARMY_VICTOR_REST_DAYS;
+    availableFrom.set(army.id, restFrom);
+    availableFrom.set(enemy.id, restFrom);
 
     const verdictLabel = clean(battle.verdict?.label);
     const applySide = (beforeArmy, key) => {
@@ -462,6 +687,23 @@ export const runArmyField = ({
     const defenderSide = applySide(enemy, "defender");
     battle.destroyed = { attacker: attackerSide.destroyed, defender: defenderSide.destroyed };
     const sidesByKey = { attacker: attackerSide, defender: defenderSide };
+    // Every man lost in the battle — the armies of the record and their
+    // reinforcements — joins his country's manpower ledger for good.
+    for (const key of ["attacker", "defender"]) {
+      const record = battle.sides?.[key];
+      if (!record) continue;
+      const byCountry = new Map();
+      const addLost = (country, men) => {
+        const name = clean(country) || clean(record.country);
+        const value = Math.max(0, Math.round(Number(men) || 0));
+        if (!name || value <= 0) return;
+        const k = fold(name);
+        byCountry.set(k, { name, men: (byCountry.get(k)?.men ?? 0) + value });
+      };
+      addLost(record.country, record.menLost);
+      for (const row of list(record.reinforcements)) addLost(row.country || record.country, row.menLost);
+      for (const entry of byCountry.values()) loseMen(entry.name, entry.men);
+    }
 
     for (const [beforeArmy, key] of [[army, "attacker"], [enemy, "defender"]]) {
       const { after, destroyed, lost } = sidesByKey[key];
@@ -502,7 +744,8 @@ export const runArmyField = ({
       const { record, lost } = sidesByKey[key];
       const share = record && record.menBefore > 0 ? record.menLost / record.menBefore : 0;
       const row = list(record?.reinforcements).find((entry) => entry.armyId === helper.id);
-      const after = applySharedLossToArmy(helper, share, { routed: lost });
+      const after = applySharedLossToArmy(helper, share, { routed: lost, date: dateStr });
+      availableFrom.set(helper.id, restFrom);
       const destroyed = !after || (lost && battleDestroysArmy({
         before: helper,
         after,
@@ -537,15 +780,15 @@ export const runArmyField = ({
   };
 
   // ---- siege ---------------------------------------------------------------------------
-  const finishSiege = (siege, army, city) => {
+  const finishSiege = (siege, army, city, dateStr = toDate) => {
     const owner = cityOwnerNow(city) || siege.owner;
     const record = normalizeArmySiege({
       ...siege,
       owner,
       progress: 100,
       captured: true,
-      capturedDate: toDate,
-      lastDate: toDate,
+      capturedDate: dateStr,
+      lastDate: dateStr,
       armyId: army.id,
       armyName: army.name,
     });
@@ -575,7 +818,25 @@ export const runArmyField = ({
     return record;
   };
 
-  const stepSieges = () => {
+  // Every army of `besieger` in reach of `city`, ready to fight (not routed),
+  // with the city held by its enemy: the armies whose strength adds to the
+  // siege's progress each day.
+  const siegeArmiesAt = (city, besieger) => {
+    const owner = cityOwnerNow(city);
+    const out = [];
+    if (!owner) return out;
+    for (const army of byId.values()) {
+      if (fallen.has(army.id) || army.status === "routed") continue;
+      if (fold(army.owner) !== fold(besieger)) continue;
+      const side = atWar(army);
+      if (!side || !side.enemies.has(fold(owner))) continue;
+      if (distanceKm({ lng: army.lng, lat: army.lat }, city) > ARMY_SIEGE_KM) continue;
+      out.push(army);
+    }
+    return out;
+  };
+
+  const stepSieges = (day = 0, dateStr = toDate) => {
     if (!warCities.length) return;
     const next = [];
     for (const siege of sieges) {
@@ -583,27 +844,32 @@ export const runArmyField = ({
         next.push(siege);
         continue;
       }
-      const army = byId.get(siege.armyId);
       const city = warCities.find((entry) => fold(entry.name) === fold(siege.city));
       const owner = city ? cityOwnerNow(city) : "";
-      const armySide = army ? atWar(army) : null;
-      if (!army || fallen.has(army.id) || army.status === "routed" || !armySide || !city || !owner
-        || fold(army.owner) !== fold(siege.besieger) || !armySide.enemies.has(fold(owner))
-        || distanceKm(army, city) > ARMY_SIEGE_KM) {
-        continue; // abandoned: the besieger is gone, beaten, at peace or marched off
-      }
-      // A relieving army of the city's owner or its allies near the city breaks the siege.
-      const defenders = retreatCountriesOf(world, owner);
-      const relieved = [...byId.values()].some((other) => (
-        !fallen.has(other.id) && other.id !== army.id && other.status !== "routed"
-        && armySide.enemies.has(fold(other.owner)) && defenders.has(fold(other.owner))
-        && distanceKm(city, { lng: other.lng, lat: other.lat }) <= meetingKm
-      ));
-      if (relieved) continue;
-      const progress = Math.min(100, Math.round((siege.progress + siegeProgressPerDay(army, { gunpowder })) * 10) / 10);
-      const updated = { ...siege, owner, progress, lastDate: toDate };
+      // Every friendly army of the besieging country still within reach of the
+      // city joins the siege and adds to its progress. A siege ends only when
+      // none of them is left: the besieger left, was routed or destroyed, or
+      // made peace. A relieving army must beat the besiegers in battle to
+      // raise the siege.
+      const helpers = city && owner ? siegeArmiesAt(city, siege.besieger) : [];
+      if (!city || !owner || !helpers.length) continue; // abandoned: the besiegers are gone, beaten, at peace or marched off
+      // The current main besieger keeps the siege if it still stands there;
+      // else the nearest friendly army there takes it over.
+      const main = helpers.find((army) => army.id === siege.armyId)
+        ?? [...helpers].sort((a, b) => distanceKm(a, city) - distanceKm(b, city))[0];
+      const gain = helpers.reduce((sum, army) => sum + siegeProgressPerDay(army, { gunpowder }), 0);
+      const progress = Math.min(100, Math.round((siege.progress + gain) * 10) / 10);
+      const updated = {
+        ...siege,
+        owner,
+        progress,
+        lastDate: dateStr,
+        armyId: main.id,
+        armyName: main.name,
+        armies: helpers.map((army) => ({ armyId: army.id, armyName: army.name })),
+      };
       if (progress >= 100) {
-        const captured = finishSiege(updated, army, city);
+        const captured = finishSiege(updated, main, city, dateStr);
         if (captured) next.push(captured);
         continue;
       }
@@ -625,14 +891,9 @@ export const runArmyField = ({
         // the ground is not the city.
         if (next.some((entry) => !entry.captured && fold(entry.city) === fold(city.name))) continue;
         if (next.some((entry) => entry.captured && fold(entry.city) === fold(city.name) && fold(entry.besieger) === fold(army.owner))) continue;
-        // A relieving army near the city keeps a siege from being laid at all.
-        const defenders = retreatCountriesOf(world, owner);
-        const guarded = [...byId.values()].some((other) => (
-          !fallen.has(other.id) && other.id !== army.id && other.status !== "routed"
-          && side.enemies.has(fold(other.owner)) && defenders.has(fold(other.owner))
-          && distanceKm(city, { lng: other.lng, lat: other.lat }) <= meetingKm
-        ));
-        if (guarded) continue;
+        // Every friendly army of this country already at the city joins the new siege.
+        const helpers = siegeArmiesAt(city, army.owner);
+        if (!helpers.some((entry) => entry.id === army.id)) helpers.push(army);
         const fresh = normalizeArmySiege({
           city: city.name,
           lng: city.lng,
@@ -643,15 +904,18 @@ export const runArmyField = ({
           besieger: army.owner,
           armyId: army.id,
           armyName: army.name,
+          armies: helpers.map((entry) => ({ armyId: entry.id, armyName: entry.name })),
           capital: city.capital,
           progress: 0,
-          since: toDate,
-          lastDate: toDate,
+          since: dateStr,
+          lastDate: dateStr,
         });
         if (!fresh) continue;
         // A siege never falls on the day it begins: one day's gain is a small
-        // share, at most a quarter of the city even with the best guns.
-        const progress = clamp(siegeProgressPerDay(army, { gunpowder }), 0, 25);
+        // share, at most a quarter of the city even with the best guns. Every
+        // friendly army of this country at the city adds to that gain.
+        const gain = helpers.reduce((sum, entry) => sum + siegeProgressPerDay(entry, { gunpowder }), 0);
+        const progress = clamp(gain, 0, 25);
         next.push({ ...fresh, progress: Math.round(progress * 10) / 10 });
       }
     }
@@ -660,11 +924,17 @@ export const runArmyField = ({
 
   // ---- the days ------------------------------------------------------------------------
   for (let day = 0; day < days; day += 1) {
+    // Each army fights at most once a day: a new day clears yesterday's fights.
+    fought.clear();
+    const dateStr = dayDate(day);
+    const battlesAtStart = battles.length;
+    const siegesAtStart = sieges.length;
+    const occupationsAtStart = list(occupationsNow()).length;
     // The staff sets each side's targets for the day before anyone moves, so
     // no two friendly armies march on the same army, province or capital.
     const staffTargets = new Map();
     for (const side of sides.values()) {
-      for (const [id, target] of staffTargetsFor(side)) staffTargets.set(id, target);
+      for (const [id, target] of staffTargetsFor(side, day)) staffTargets.set(id, target);
     }
     // march one day
     for (const original of armies) {
@@ -721,6 +991,27 @@ export const runArmyField = ({
         if (army.marchTo || army.status === "marching") {
           byId.set(army.id, { ...army, marchTo: null, status: army.status === "marching" ? "ready" : army.status });
         }
+        continue;
+      }
+      // A player's seize order: take enemy towns and provinces by the rules of
+      // seizeTargetFor, never hunt armies, and hold when nothing is left to take.
+      if (army.order === "seize") {
+        const target = seizeTargetFor(army);
+        if (!target) {
+          byId.set(army.id, { ...army, marchTo: null, marchToName: "", status: army.status === "marching" ? "ready" : army.status });
+          continue;
+        }
+        const moved = onLand(moveToward(myPoint, target, stepDay));
+        const place = nearestPlace(places, moved);
+        byId.set(army.id, {
+          ...army,
+          lng: moved.lng,
+          lat: moved.lat,
+          marchTo: { lng: target.lng, lat: target.lat },
+          marchToName: clean(target.name) || clean(army.marchToName),
+          status: "marching",
+          ...(place ? { regionId: place.regionId, regionName: place.regionName } : {}),
+        });
         continue;
       }
       // A player's advance follows its waypoints (the road) in turn.
@@ -793,7 +1084,7 @@ export const runArmyField = ({
       if (!enemy || enemy.id === army.id || fought.has(enemy.id) || fallen.has(enemy.id)) continue;
       if (!side.enemies.has(fold(enemy.owner))) continue;
       if (distanceKm({ lng: army.lng, lat: army.lat }, { lng: enemy.lng, lat: enemy.lat }) > meetingKm) continue;
-      fightPair(army, enemy);
+      fightPair(army, enemy, day, dateStr);
     }
     // fight: any other enemies that met. A routed army never starts a fight,
     // but an enemy army on the march that catches a routed one fights it again.
@@ -820,11 +1111,27 @@ export const runArmyField = ({
         }
       }
       if (!enemy) continue;
-      fightPair(army, enemy);
+      fightPair(army, enemy, day, dateStr);
     }
 
-    stepSieges();
+    stepSieges(day, dateStr);
+    const dayChanged = battles.length !== battlesAtStart
+      || sieges.length !== siegesAtStart
+      || list(occupationsNow()).length !== occupationsAtStart;
+    if (day === days - 1 || (day + 1) % stride === 0 || timelineDays.has(day) || dayChanged) {
+      recordFrame(day, dateStr);
+    }
   }
 
-  return { battles, sieges, captured: capturedNow, weariness, wearinessChanged, fallen, fought, byId };
+  return {
+    battles,
+    sieges,
+    captured: capturedNow,
+    weariness,
+    wearinessChanged,
+    fallen,
+    fought,
+    byId,
+    timeline: { fromDate: startDate || toDate, toDate, frames },
+  };
 };

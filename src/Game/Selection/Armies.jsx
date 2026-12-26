@@ -53,6 +53,24 @@ const statusMeta = (status) => STATUS_LABEL[String(status || "").toLowerCase()] 
 const menText = (men) => `${Math.max(0, Math.round(Number(men) || 0)).toLocaleString()} men`;
 const foldName = (value) => String(value ?? "").trim().toLowerCase();
 
+// A date as the battle report writes it. The game's own reader handles the
+// calendars it knows; a plain ISO date (2026-12-04) that it cannot read falls
+// back to plain English, so the report never shows a raw machine date.
+const MONTHS_EN = Object.freeze(["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]);
+const isoDateText = (value) => {
+  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(String(value ?? "").trim());
+  if (!match) return "";
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (!(month >= 1 && month <= 12) || !(day >= 1 && day <= 31)) return "";
+  return `${day} ${MONTHS_EN[month - 1]} ${match[1]}`;
+};
+const battleDateText = (value) => {
+  const raw = String(value ?? "").trim();
+  if (!raw) return "";
+  return formatGameDateReadable(raw) || isoDateText(raw) || raw;
+};
+
 const orderButtonStyle = {
   background: "rgba(255,255,255,0.08)",
   border: "1px solid rgba(255,255,255,0.2)",
@@ -283,8 +301,10 @@ export const ArmyPopup = () => {
   const status = statusMeta(army.status);
   const total = armyMen(army);
   const summary = armyDivisionSummary(army);
-  // The siege this army is pressing (Game/AI/armyField.js): live only.
-  const siege = (Array.isArray(armySieges) ? armySieges : []).find((entry) => entry && !entry.captured && entry.armyId === army.id) || null;
+  // The siege this army is pressing or helping (Game/AI/armyField.js): live
+  // only. Several friendly armies may press one siege together (entry.armies).
+  const siege = (Array.isArray(armySieges) ? armySieges : []).find((entry) => entry && !entry.captured
+    && (entry.armyId === army.id || (Array.isArray(entry.armies) && entry.armies.some((row) => row?.armyId === army.id)))) || null;
   const latestBattle = ((army.lastBattleId && armyBattles.find((battle) => battle?.id === army.lastBattleId))
     || [...armyBattles].reverse().find((battle) => (
       battle?.sides?.attacker?.armyId === army.id || battle?.sides?.defender?.armyId === army.id
@@ -445,6 +465,9 @@ export const ArmyPopup = () => {
           <DetailRow label="Commander" value={army.commander || "None named"} />
           <DetailRow label="Objective" value={army.objective || "None set"} />
           {army.order ? <DetailRow label="Order" value={ORDER_LABELS[army.order] || army.order} /> : null}
+          {army.order === "seize" ? (
+            <DetailRow label="Seizing" value={army.marchToName ? army.marchToName : "No target — holding"} />
+          ) : null}
           {army.regionName ? <DetailRow label="At" value={army.regionName} /> : null}
           <DetailRow label="Total" value={menText(total)} />
           {army.authorizedMen > total ? (
@@ -460,7 +483,7 @@ export const ArmyPopup = () => {
             <DetailRow label="Waypoints" value={`${army.route.length}`} />
           ) : null}
           {siege ? (
-            <DetailRow label="Siege" value={`${siege.city} · ${Math.round(siege.progress)}%`} />
+            <DetailRow label="Siege" value={`${siege.city} · ${Math.round(siege.progress)}%${Array.isArray(siege.armies) && siege.armies.length > 1 ? ` · ${siege.armies.length} armies` : ""}`} />
           ) : null}
           <DetailRow label="Experience" value={<span>{level.name} · {army.xp} XP{level.next ? ` (${level.next - army.xp} to next level)` : ""}<LevelChevrons levelKey={level.key} /></span>} />
           <DetailRow label="Commander experience" value={`${army.commanderXp || 0} XP (+${Math.round((commanderBonusOf(army) - 1) * 100)}% strength)`} />
@@ -497,12 +520,16 @@ export const ArmyPopup = () => {
               </div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "4px", marginTop: "5px" }}>
                 <button className="oh-tap" onClick={startAdvance} style={army.order === "advance" ? orderButtonActive : orderButtonStyle} type="button">→ Advance to spot</button>
+                <button className="oh-tap" onClick={() => issueOrder("seize")} style={army.order === "seize" ? orderButtonActive : orderButtonStyle} type="button">⚑ Seize towns and provinces</button>
                 <button className="oh-tap" onClick={() => issueOrder("hold")} style={army.order === "hold" ? orderButtonActive : orderButtonStyle} type="button">■ Hold position</button>
                 <button className="oh-tap" onClick={() => issueOrder("dig")} style={army.order === "dig" ? orderButtonActive : orderButtonStyle} type="button">⛏ Dig in</button>
                 <button className="oh-tap" onClick={() => issueOrder("retreat")} style={army.order === "retreat" ? orderButtonActive : orderButtonStyle} type="button">← Retreat</button>
               </div>
               <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.5)", marginTop: "4px" }}>
                 Advance: click the map to send it there. Click again to add a waypoint.
+              </div>
+              <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.5)", marginTop: "2px" }}>
+                Seize: the army takes enemy towns and provinces by itself, skips targets with a stronger enemy force near them, and joins friendly sieges.
               </div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "4px", marginTop: "6px" }}>
                 {!confirmDisband ? (
@@ -516,7 +543,7 @@ export const ArmyPopup = () => {
               </div>
               {confirmDisband ? (
                 <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.55)", marginTop: "4px" }}>
-                  The army leaves the map. Its land stays occupied until peace.
+                  The army leaves the map. Its men return to the reserve. Its land stays occupied until peace.
                 </div>
               ) : null}
               {enemyArmies.length ? (
@@ -764,7 +791,7 @@ export const ArmyBattleScreen = () => {
   const stampColor = battle.verdict && battle.verdict.label === "Decisive victory" ? "#fcd34d" : battle.verdict && battle.verdict.label === "Pyrrhic victory" ? "#d6b28a" : battle.verdict && battle.verdict.label === "Stalemate" ? "#cbd5e1" : "#e5e7eb";
   const sideColor = (country) => ownerDisplayCss(resolveOwnerRgb, country, "#52525b");
 
-  const dateText = battle.date ? (formatGameDateReadable(battle.date) || battle.date) : "";
+  const dateText = battle.date ? battleDateText(battle.date) : "";
   return createPortal(
     <div
       onClick={close}
@@ -772,7 +799,7 @@ export const ArmyBattleScreen = () => {
       style={{
         position: "fixed",
         inset: 0,
-        zIndex: 9995,
+        zIndex: 10060,
         background: "rgba(4, 6, 9, 0.78)",
         display: "flex",
         alignItems: "center",

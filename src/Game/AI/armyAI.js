@@ -123,7 +123,7 @@ const ARMY_VERDICT_TOOL = Object.freeze({
             id: { type: "string", description: "The battle's id, as given." },
             label: { type: "string", description: "One of: Decisive victory, Victory, Pyrrhic victory, Stalemate." },
             line: { type: "string", description: "One short line of about 20 words or fewer." },
-            summary: { type: "string", description: "A vivid story of how the battle played out, four to six sentences: the opening moves, how the fighting went, the turning point, why the winner won, and what it cost." },
+            summary: { type: "string", description: "A refined historical account of how the battle was fought, four to six sentences: the opening with the arms at hand, how the fighting went, the turning point, why the winner won, what it cost and how the beaten army ended." },
           },
           required: ["id", "label", "line", "summary"],
         },
@@ -144,12 +144,23 @@ const sideText = (side, role) => {
 
 const sharePct = (lost, before) => (Number(before) > 0 ? Math.round(((Number(lost) || 0) / Number(before)) * 100) : 0);
 
+// The friendly armies that joined a battle beside a side's main army, as text.
+const joinedText = (side) => {
+  const rows = Array.isArray(side?.reinforcements) ? side.reinforcements : [];
+  if (!rows.length) return "none";
+  return rows
+    .map((row) => `${clean(row.armyName, 120)} (${clean(row.country, 60)}, ${Number(row.menBefore) || 0} men)`)
+    .join(", ");
+};
+
 const battleLine = (battle) => {
   const sides = battle?.sides ?? {};
   const a = sides.attacker ?? {};
   const d = sides.defender ?? {};
   const winner = battle?.winner === "defender" ? d : a;
   const loser = battle?.winner === "defender" ? a : d;
+  const loserKey = battle?.winner === "defender" ? "attacker" : "defender";
+  const destroyed = battle?.destroyed?.[loserKey] === true;
   const place = clean(battle?.location?.regionName, 120);
   const ground = clean(battle?.location?.owner, 80);
   const powerRatio = Number(loser?.power) > 0 && Number(winner?.power) > 0 ? Number(winner.power) / Number(loser.power) : null;
@@ -160,14 +171,16 @@ const battleLine = (battle) => {
     sideText(d, "Defender"),
     sideText(winner, "Winner"),
     sideText(loser, "Loser"),
+    `Reinforcements: attacker side: ${joinedText(a)}; defender side: ${joinedText(d)}`,
     `Losses: winner ${clean(winner.country, 60)} lost ${Number(winner.menLost) || 0} of ${Number(winner.menBefore) || 0} men (${sharePct(winner.menLost, winner.menBefore)}%); loser ${clean(loser.country, 60)} lost ${Number(loser.menLost) || 0} of ${Number(loser.menBefore) || 0} men (${sharePct(loser.menLost, loser.menBefore)}%)`,
     `Ground: ${ground || "not known"}; defender on its own ground: ${ground && clean(d.country, 60).toLowerCase() === ground.toLowerCase() ? "yes" : "no"}; attacker on its own ground: ${ground && clean(a.country, 60).toLowerCase() === ground.toLowerCase() ? "yes" : "no"}`,
+    `Aftermath: the beaten army (${clean(loser.armyName, 120)} of ${clean(loser.country, 60)}) ${destroyed ? "was destroyed: no man was left to retreat" : "was routed and fell back to regroup"}`,
     `Numbers check: the winner lost ${sharePct(winner.menLost, winner.menBefore)}% of its own men; the loser lost ${sharePct(loser.menLost, loser.menBefore)}% of its men${powerRatio != null ? `; the winner's battle power was ${powerRatio.toFixed(2)} times the loser's` : ""}`,
   ].join(" | ");
 };
 
 const buildVerdictSystemPrompt = ({ language = "" } = {}) => [
-  "You judge how a battle ended from its numbers and report the verdict.",
+  "You judge how a battle ended from its numbers, and write a refined account of how it was fought, as a careful historian of that age would.",
   "For each battle pick exactly one label for the winner's side, and make it agree with the battle's real losses and ground as given in its line:",
   "- Decisive victory: the enemy was broken and the winner paid little: only when the winner's battle power was at least 1.55 times the loser's and the winner lost 16% of its men or less.",
   "- Victory: a clear win, the enemy gave way.",
@@ -176,9 +189,15 @@ const buildVerdictSystemPrompt = ({ language = "" } = {}) => [
   "A big army that loses more men in number than a tiny beaten army, but only a small share of its own men (16% or less), has won a Decisive victory or a Victory, not a Pyrrhic victory.",
   "Never call a costly win a Decisive victory or a Victory; never call a plain or overwhelming win a Pyrrhic victory.",
   "Then write the verdict's line: one short line for the players, in plain words, about 20 words or fewer. Never call a battle a defeat for the winner.",
-  "For each battle also write summary: a vivid account of how the battle played out, four to six sentences, told as a story and not as a list of losses. Tell how it opened (guns, horse, foot), how the fighting went back and forth, where the line held or broke, the turning point, how the winning commander used his men, why the winner won (numbers, training, experience, commander, ground) and what it cost.",
+  "For each battle also write summary: a refined historical account of how the battle was fought, four to six sentences, told as a story and not as a list of losses. Write in plain, measured English like a staff historian, vivid but not flowery.",
+  "Name the two armies, the place and the commanders where the line gives them. Use only the arms the divisions show (foot, horse, guns, engineers, and the like) and the real numbers given; do not invent units, ships, weather, time of day, events or numbers not in the battle line.",
+  "When the Reinforcements line names friendly armies that joined a side, say which army came in and how it helped. When it says none, do not invent any.",
+  "Tell the account from the battle's own facts: how it opened with the arms the sides had, how the fighting went back and forth, where the line held or broke, the turning point, how the winning commander used his men, why the winner won (numbers, training, experience, commander, ground) and what it cost.",
+  "Make the account agree with the verdict: never call a plain win decisive, never call a costly win a plain or easy one. For a Pyrrhic victory, say the winner held the field at heavy cost; for a Stalemate, say both sides stood and bled and neither gave way.",
+  "End with the Aftermath line: when it says the beaten army was routed, say it fell back to regroup; when it says the army was destroyed, say it was broken and destroyed. Never say a routed or destroyed army held the field.",
   "Follow the battle's own facts exactly. A side fights on its own ground only when the Ground line says so for it: do not say a side fought on its own ground, defended its homeland or had the ground's advantage unless the Ground line confirms it. Quote only the losses in the Losses line and the numbers in the side lines; do not change them or make up others.",
-  "Make each battle's summary fresh and different in wording from the others. Use only the battle's own numbers, names, commanders, divisions, place, ground and whether a side had more men, better troops or more experience; do not invent units, events or numbers.",
+  "Make each battle's summary fresh and different in wording and opening from every other battle: begin with different things (the ground, a commander, the first clash, the guns, the enemy's plan) and never reuse the same opening phrase or stock sentence between battles. Avoid clichés such as 'the die was cast', 'the battle began', 'dawn broke' or 'the field was won' unless the facts require them.",
+  "Use only the battle's own numbers, names, commanders, divisions, place, ground, reinforcements and aftermath; do not invent units, events or numbers. Do not use game terms, and do not mention rules.",
   language ? `Write the lines in this language: ${clean(language, 60)}.` : "",
 ].filter(Boolean).join("\n");
 

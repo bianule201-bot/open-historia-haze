@@ -225,17 +225,11 @@ export const planBattleFx = ({
   height = 720,
   groundTop = null,
   groundBottom = null,
+  topInset = 0,
+  bottomInset = 0,
   reinforceA = 0,
   reinforceD = 0,
 } = {}) => {
-  const dx = Number(d.x) - Number(a.x);
-  const dy = Number(d.y) - Number(a.y);
-  const dist = Math.hypot(dx, dy) || 1;
-  const ux = dx / dist;
-  const uy = dy / dist;
-  const px = -uy;
-  const py = ux;
-  const mid = { x: (a.x + d.x) / 2, y: (a.y + d.y) / 2 };
   const mode = battleFxEraMode(era);
   const outcome = battleFxOutcome(verdict);
   const loserIsAttacker = winner !== "attacker";
@@ -250,28 +244,52 @@ export const planBattleFx = ({
   const engine = melee ? "catapult" : "cannon";
   // A smaller army is shown by fewer markers and rows, never by smaller
   // soldier models: both sides use the same marker size on screen.
-  // Fit the biggest line on the field: its markers across must fit the ground
-  // between the horizon and the controls bar, and the rows and engines behind
-  // the front must fit the window's width. A small army still gets markers of
-  // up to 52 px.
+  // Fit both lines fully on the field: the markers across must fit the ground
+  // between the overlays (title above, controls below), and the rows and
+  // engines behind each front plus the gap between the lines must fit the
+  // window's width, with room for the advance and the melee heave. A line
+  // never runs off the screen at any window size, phones included.
   const spanUnits = Math.max(acrossSpanUnits(sizeA.cols), acrossSpanUnits(sizeD.cols));
   // The room a side needs behind its front: its rows, its small engine and a
   // little lean of the line.
   const backUnits = (size) => (size.rows - 1) * 0.68 + 1.0 + 0.65 + 0.4;
+  const heaveUnits = melee ? 1.1 : 0.4;
   const fieldWidth = Number(width) > 0 ? Number(width) : 1280;
   const fieldHeight = Number(height) > 0 ? Number(height) : 720;
-  const bandTop = Number(groundTop) >= 0 ? Number(groundTop) : fieldHeight * 0.4;
-  const bandBottom = Number(groundBottom) > 0 ? Number(groundBottom) : fieldHeight * 0.88;
+  const rawHorizon = Number(groundTop) >= 0 ? Number(groundTop) : fieldHeight * 0.4;
+  const rawBottom = Number(groundBottom) > 0 ? Number(groundBottom) : fieldHeight * 0.88;
+  const bandTop = Math.max(rawHorizon, Math.max(0, Number(topInset) || 0) + 6);
+  const bandBottom = Math.min(rawBottom, fieldHeight - Math.max(0, Number(bottomInset) || 0) - 6);
   const groundBand = Math.max(40, bandBottom - bandTop);
   const gapFactor = melee ? 0.58 : 2.15;
   const fitUnit = Math.min(
-    (Math.max(20, groundBand - 16) * 0.96) / (spanUnits + 0.9),
-    (fieldWidth * 0.94) / (backUnits(sizeA) + backUnits(sizeD) + gapFactor * 2),
+    (Math.max(20, groundBand - 16) * 0.96) / (spanUnits + 0.9 + 2 * heaveUnits),
+    (fieldWidth * 0.94) / (backUnits(sizeA) + backUnits(sizeD) + gapFactor * 2 + 2 * heaveUnits + 2 * 0.9),
   );
-  const baseUnit = clamp(fitUnit, 12, 52);
+  const baseUnit = clamp(fitUnit, 8, 52);
   const unit = full ? baseUnit : baseUnit * 0.84;
   const unitA = unit;
   const unitD = unit;
+
+  // Safe anchors: each line's front stands far enough in from its edge for
+  // the rows and engines behind it, and both are centred in the ground band
+  // so neither the start nor the fight is cut off by the screen edge. The
+  // caller's anchors are replaced by these fitted ones.
+  const margin = Math.max(4, Math.min(fieldWidth, fieldHeight) * 0.015);
+  const backA = backUnits(sizeA) * unit;
+  const backD = backUnits(sizeD) * unit;
+  const edgeIn = unit * (0.9 + heaveUnits);
+  const cy = bandTop + groundBand / 2;
+  a = { x: margin + backA + edgeIn, y: cy };
+  d = { x: fieldWidth - margin - backD - edgeIn, y: cy };
+  const dx = Number(d.x) - Number(a.x);
+  const dy = Number(d.y) - Number(a.y);
+  const dist = Math.hypot(dx, dy) || 1;
+  const ux = dx / dist;
+  const uy = dy / dist;
+  const px = -uy;
+  const py = ux;
+  const mid = { x: (a.x + d.x) / 2, y: (a.y + d.y) / 2 };
 
   // Where the front-centre of each line stops for the fight.
   const gapHalf = unit * gapFactor;

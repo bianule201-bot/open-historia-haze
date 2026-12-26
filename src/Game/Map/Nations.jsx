@@ -7,9 +7,10 @@ import { onUnitSelected, dismissUnitPopup } from "../Selection/Units";
 import { onFeatureSelected, dismissFeaturePopup } from "../Selection/Features";
 import { onArmySelected, dismissArmyPopup } from "../Selection/Armies.jsx";
 import { ARMY_BLOCK_LAYER_ID } from "./ArmyLayer.jsx";
-import { createArmy, setArmyOrder } from "../../runtime/armies.js";
+import { MUSTER_START_SHARE, createArmy, setArmyOrder } from "../../runtime/armies.js";
+import { fieldForceFor, manpowerStateFor } from "../AI/armyTurn.js";
 import { warfareOf } from "../../runtime/warSettings.js";
-import { mutateWorldState } from "../../runtime/gameState.js";
+import { mutateWorldState, readWorldState } from "../../runtime/gameState.js";
 import { saveSettledStructure } from "../../runtime/structurePlacement.js";
 import {
   getInteractionMode,
@@ -1196,15 +1197,49 @@ const WorldMap = ({ isGlobe = false }) => {
     }
 
     // Muster a named army where the player clicks (Forces panel -> Muster an
-    // army; runtime/armies.js holds its record in world.armies).
+    // army; runtime/armies.js holds its record in world.armies). The same rules
+    // bind the player as the AI: the army forms on the country's own land, only
+    // within the manpower it can still raise, and starts mustering at
+    // MUSTER_START_SHARE of its strength instead of appearing at full strength.
     if (mode.kind === "army-place") {
       clearInteractionMode();
       const params = mode.params ?? {};
       const owner = params.owner || getPlayerCode() || "";
       if (!owner) return;
       const place = resolveRegionHit();
+      const foldOwner = (value) => String(value ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+      const worldNow = await readWorldState().catch(() => null);
+      const regionIdNow = String(place?.regionId ?? "");
+      const overrides = worldNow?.regionOwnershipOverrides && typeof worldNow.regionOwnershipOverrides === "object" ? worldNow.regionOwnershipOverrides : {};
+      const sovereignty = worldNow?.regionSovereigntyOverrides && typeof worldNow.regionSovereigntyOverrides === "object" ? worldNow.regionSovereigntyOverrides : {};
+      const heldOwner = regionIdNow && Object.prototype.hasOwnProperty.call(overrides, regionIdNow) ? overrides[regionIdNow] : (place?.owner ?? "");
+      const lawfulOwner = regionIdNow && Object.prototype.hasOwnProperty.call(sovereignty, regionIdNow) ? sovereignty[regionIdNow] : undefined;
+      const ownLand = Boolean(regionIdNow) && foldOwner(heldOwner) === foldOwner(owner)
+        && (lawfulOwner === undefined || lawfulOwner === null || lawfulOwner === "" || foldOwner(lawfulOwner) === foldOwner(owner));
+      if (!ownLand) {
+        setInteractionMode({ ...mode, error: "You can only muster an army on your own land." });
+        return;
+      }
+      const requested = (Array.isArray(params.divisions) ? params.divisions : [])
+        .reduce((sum, division) => sum + Math.max(0, Math.floor(Number(division?.men) || 0)), 0);
+      const before = worldNow ? manpowerStateFor(worldNow, owner, [], "") : null;
+      if (!(requested > 0) || (before && requested > before.canRaise)) {
+        setInteractionMode({ ...mode, error: "Not enough manpower in reserve to raise that army." });
+        return;
+      }
       void mutateWorldState((world) => {
         const armies = Array.isArray(world?.armies) ? world.armies : [];
+        // The same check inside the write, against the world as it stands now.
+        const couldRaise = manpowerStateFor(world, owner, [], "");
+        if (!(requested > 0) || requested > couldRaise.canRaise) return world;
+        const divisions = params.divisions
+          .map((division) => ({
+            ...division,
+            men: Math.max(1, Math.round(Math.max(0, Number(division.men) || 0) * MUSTER_START_SHARE)),
+          }))
+          .filter((division) => division.men > 0);
+        if (!divisions.length) return world;
+        const force = fieldForceFor(world, owner, [], "");
         const army = createArmy(armies, {
           owner,
           countryName: params.countryName || "",
@@ -1215,7 +1250,9 @@ const WorldMap = ({ isGlobe = false }) => {
           lat: clicked.lat,
           regionId: place?.regionId || "",
           regionName: place?.regionName || "",
-          divisions: params.divisions,
+          divisions,
+          authorizedMen: requested,
+          quality: force.quality,
         });
         if (!army) return world;
         return { ...world, armies: [...armies, army] };

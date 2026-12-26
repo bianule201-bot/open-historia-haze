@@ -150,6 +150,10 @@ export const MAP_LAYER_ORDER = [
   // and the name on top.
   "armies-reach-casing",
   "armies-reach-line",
+  "armies-siege-casing",
+  "armies-siege-line",
+  "armies-siege-arc-casing",
+  "armies-siege-arc-line",
   "armies-arrow-casing",
   "armies-arrow-line",
   "armies-arrow-head",
@@ -157,6 +161,7 @@ export const MAP_LAYER_ORDER = [
   "armies-target-mark",
   "armies-selected",
   "armies-name",
+  "armies-siege-label",
 
   // A battlefield's troops stand over the cities they fight for, and under the
   // formations that have counters of their own.

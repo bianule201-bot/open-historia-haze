@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { ARMY_FX_FULL, ARMY_FX_MOST, ARMY_FX_SMALL, battleFxMode, clashPuffs, isBattlePlayerRelated, newBattleFxQueue } from "./armyFx.js";
+import { battleFxFrame, planBattleFx } from "./armyFxScene.js";
 
 const battle = (id, attacker, defender) => ({
   id,
@@ -80,5 +81,36 @@ test("a clash's puffs are fixed for the battle and grow with the men engaged", (
   for (const puff of big) {
     assert.ok(Number.isFinite(puff.dx) && Number.isFinite(puff.dy));
     assert.ok(puff.size > 0 && puff.rise > 0 && puff.delay >= 0);
+  }
+});
+
+test("both armies are fully on screen at the start and at the clash, on phones and desktops", () => {
+  const sizes = [[320, 568], [390, 780], [844, 390], [1280, 720]];
+  for (const [width, height] of sizes) {
+    for (const era of [0, 1]) {
+      const topInset = Math.min(Math.max(84, height * 0.14), 150);
+      const bottomInset = 78;
+      const plan = planBattleFx({
+        era, verdict: "Victory", winner: "attacker", menA: 120000, menD: 90000, men: 210000, full: true,
+        seed: "fit", diagonal: Math.hypot(width, height), width, height,
+        groundTop: Math.round(height * 0.4), groundBottom: height * 0.9, topInset, bottomInset,
+      });
+      const bandTop = Math.max(Math.round(height * 0.4), topInset + 6);
+      const bandBottom = Math.min(Math.round(height * 0.9), height - bottomInset - 6);
+      const broken = new Map();
+      for (const side of [plan.sideA, plan.sideD]) {
+        for (const block of side.blocks) if (block.breakAt != null) broken.set(`${block.side}:${block.row}:${block.col}`, block.breakAt);
+      }
+      for (const t of [0, plan.chargeEnd, (plan.chargeEnd + plan.resultStart) / 2]) {
+        const frame = battleFxFrame(plan, Math.max(0, t));
+        for (const block of [...frame.blocksA, ...frame.blocksD]) {
+          const breakAt = broken.get(`${block.side}:${block.row}:${block.col}`);
+          if (breakAt != null && t >= breakAt) continue; // broken units run off screen on purpose
+          assert.ok(block.x - block.size / 2 >= 0 && block.x + block.size / 2 <= width, `${width}x${height} era ${era} at ${t}: a unit is cut off at the side (${block.x})`);
+          assert.ok(block.y - block.size / 2 >= bandTop && block.y + block.size / 2 <= bandBottom, `${width}x${height} era ${era} at ${t}: a unit is cut off by the overlays (${block.y})`);
+        }
+      }
+      assert.ok(plan.unit >= 8, "the fitted markers never shrink past the readable floor");
+    }
   }
 });

@@ -10602,6 +10602,9 @@ const applySimulationResult = async ({
         places,
         cities,
         landGrid,
+        // The dates of the turn's own events: the army timeline keeps a frame
+        // for each, so the map moves with them during the reveal.
+        eventDates: nextEvents.map((event) => event?.date).filter(Boolean),
         // The same turn fights the same battles when it is applied again.
         rng: armyTurnRng(`${campaignId}|${nextGame.round || 0}|${armyFromDate}`),
       });

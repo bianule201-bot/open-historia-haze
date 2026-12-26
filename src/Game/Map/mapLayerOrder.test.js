@@ -149,6 +149,10 @@ test("the army style's pieces lie above the political fills and cities, reach un
   const armyLayers = [
     "armies-reach-casing",
     "armies-reach-line",
+    "armies-siege-casing",
+    "armies-siege-line",
+    "armies-siege-arc-casing",
+    "armies-siege-arc-line",
     "armies-arrow-casing",
     "armies-arrow-line",
     "armies-arrow-head",
@@ -156,6 +160,7 @@ test("the army style's pieces lie above the political fills and cities, reach un
     "armies-target-mark",
     "armies-selected",
     "armies-name",
+    "armies-siege-label",
   ];
   for (const id of armyLayers) assert.ok(index(id) >= 0, `${id} is missing from canonical order`);
   assert.deepEqual([...armyLayers].sort((a, b) => index(a) - index(b)), armyLayers);

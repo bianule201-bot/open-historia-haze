@@ -294,7 +294,7 @@ const polityChangeSchema = {
     // none it was not shown. Its five keys named in words: the schema's size guard (projectOpSchema.test.js).
     military: {
       type: "object",
-      description: "Lasting change in how it fights, each -40 to 40: quality, technology, spending, manpower, land, sea, air.",
+      description: "Lasting change in how it fights, each -40 to 40: quality, technology, spending, manpower, land, sea, air. Also manpowerRecovered: the men a real measure replaces this period, never more than the recovery cap shown.",
       additionalProperties: { type: "number" },
     },
     tags: stringArraySchema(

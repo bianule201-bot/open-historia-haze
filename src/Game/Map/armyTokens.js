@@ -22,9 +22,17 @@
 // them to the map's image atlas; Map/ArmyBattleFx.jsx draws the same token as
 // an image for the clash animation.
 
+import { parseColorToRgb } from "./ownerColors.js";
+
 export const ARMY_FALLBACK_COLOR = "#c0392b";
-const TOKEN_CANVAS = 128; // 64 CSS px at icon-size 1 (the rank is centred on the place)
-const CENTER = TOKEN_CANVAS / 2;
+// The artwork is drawn in a 128-unit space and rendered at 256 px (x2), so the
+// edges are crisp. The map adds the token with pixelRatio 4 (256 / 4 = 64 CSS
+// px at icon-size 1, the same size as before), and the battle view draws the
+// image at its own fixed size.
+const TOKEN_ART = 128;
+const TOKEN_SCALE = 2;
+const TOKEN_CANVAS = TOKEN_ART * TOKEN_SCALE;
+const CENTER = TOKEN_ART / 2;
 const ARMS = Object.freeze(["infantry", "cavalry", "artillery"]);
 
 export const ARMY_SELECTED_ICON_ID = "army-selected";
@@ -575,6 +583,11 @@ export const drawArmyTokenCanvas = ({
   ctx.clearRect(0, 0, TOKEN_CANVAS, TOKEN_CANVAS);
   const age = eraIndex(era);
 
+  // Everything below is authored in the 128-unit art space; the scale makes
+  // the same shapes render at 256 px with finer edges.
+  ctx.save();
+  ctx.scale(TOKEN_SCALE, TOKEN_SCALE);
+  ctx.lineJoin = "round";
   ctx.save();
   // A routed rank is tilted, as if falling back out of line.
   if (routed) {
@@ -593,6 +606,23 @@ export const drawArmyTokenCanvas = ({
       drawSoldier(ctx, CENTER + column * row.step, row.baseY, row.height, rgb, age);
     }
   }
+  // A fine pale sheen along the front rank's shoulders, only readable at the
+  // larger canvas: it lifts the rank off dark ground without adding a mark.
+  ctx.save();
+  ctx.strokeStyle = "rgba(247, 246, 240, 0.3)";
+  ctx.lineWidth = 0.7;
+  ctx.lineCap = "round";
+  const front = SOLDIER_ROWS[2];
+  for (const column of SOLDIER_COLUMNS) {
+    const x = CENTER + column * front.step;
+    const top = front.baseY - front.height * 0.72;
+    const half = front.height * 0.24;
+    ctx.beginPath();
+    ctx.moveTo(x - half, top + 0.5);
+    ctx.lineTo(x + half * 0.3, top - 0.2);
+    ctx.stroke();
+  }
+  ctx.restore();
   ctx.restore();
 
   // A routed army's dashed ring: a light dash over a dark stroke so it shows
@@ -610,6 +640,7 @@ export const drawArmyTokenCanvas = ({
     ring("#f7f6f0", 2.6);
     ctx.setLineDash([]);
   }
+  ctx.restore();
   return canvas;
 };
 
@@ -622,6 +653,22 @@ export const drawArmyToken = (options = {}) => {
 
 // The token as a PNG data URL, for the clash animation's own <img>.
 export const armyTokenDataUrl = (options = {}) => drawArmyTokenCanvas(options)?.toDataURL?.("image/png") ?? "";
+
+// The colours of a name plate for an owner colour: the fill itself and the ink
+// that reads on it (dark on a light fill, pale on a dark one), or null for a
+// colour that cannot be read. Accepts #rgb, #rrggbb, rgb() and rgba(), which
+// is what ownerDisplayCss and the palette return.
+export const armyPlateColors = (rgb = "") => {
+  const parsed = parseColorToRgb(rgb);
+  if (!parsed) return null;
+  const [r, g, b] = parsed;
+  const light = 0.299 * r + 0.587 * g + 0.114 * b > 150;
+  return {
+    fill: `rgb(${r}, ${g}, ${b})`,
+    ink: light ? "#0b0f14" : "#f7f6f0",
+    light,
+  };
+};
 
 // A name plate: the army's name on a rounded pill in the colour of the
 // country that owns the army. The text is dark on a light colour and light on
@@ -645,22 +692,21 @@ export const drawArmyNamePlate = (name, rgb = "") => {
   ctx.font = font;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  roundRectPath(ctx, 1, 1, width - 2, height - 2, 11);
-  const hex = String(rgb || "").replace("#", "");
-  let fill = "rgba(5, 8, 12, 0.88)";
-  let ink = "#f7f6f0";
-  if (/^[0-9a-f]{6}$/i.test(hex)) {
-    fill = `#${hex}`;
-    const r = Number.parseInt(hex.slice(0, 2), 16);
-    const g = Number.parseInt(hex.slice(2, 4), 16);
-    const b = Number.parseInt(hex.slice(4, 6), 16);
-    const light = 0.299 * r + 0.587 * g + 0.114 * b > 150;
-    ink = light ? "#0b0f14" : "#f7f6f0";
-  }
+  const plate = armyPlateColors(rgb);
+  const fill = plate?.fill ?? "rgba(5, 8, 12, 0.88)";
+  const ink = plate?.ink ?? "#f7f6f0";
+  // A dark outer edge so the plate reads on light ground, then the owner's
+  // colour, then a thin contrasting inner rim (pale on a dark colour, dark on
+  // a light one) so the plate reads on dark ground too. Flat colours only.
+  roundRectPath(ctx, 1.5, 1.5, width - 3, height - 3, 11);
   ctx.fillStyle = fill;
   ctx.fill();
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.42)";
-  ctx.lineWidth = 1.6;
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = "rgba(5, 8, 12, 0.85)";
+  ctx.stroke();
+  roundRectPath(ctx, 2.6, 2.6, width - 5.2, height - 5.2, 9.6);
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = plate ? (plate.light ? "rgba(5, 8, 12, 0.5)" : "rgba(247, 246, 240, 0.62)") : "rgba(255, 255, 255, 0.42)";
   ctx.stroke();
   ctx.fillStyle = ink;
   ctx.fillText(label, width / 2, height / 2 + 1);
@@ -953,36 +999,54 @@ export const drawCatapultCanvas = ({ rgb = ARMY_FALLBACK_COLOR } = {}) => {
 
 export const armyCatapultDataUrl = (options = {}) => drawCatapultCanvas(options)?.toDataURL?.("image/png") ?? "";
 
-// The arrowhead of an army's advance arrow, pointing north.
+// The barbed head of an army's movement arrow, pointing north: a broad filled
+// head with swept-back barbs and a hollow notch, inked like a stroke drawn on a
+// commander's campaign map. It is wider than the old plain pointer so it reads
+// at every zoom.
 export const armyArrowIconId = (rgb) => `army-arrow-${slug(rgb)}`;
 
 export const drawArrowHead = (rgb = "#ffffff") => {
   if (typeof document === "undefined") return null;
-  const size = 64;
+  const size = 128;
   const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
   ctx.clearRect(0, 0, size, size);
+  // The head, tip at the top and two swept barbs with a concave notch behind.
   const shape = () => {
     ctx.beginPath();
-    ctx.moveTo(32, 3);
-    ctx.lineTo(52, 60);
-    ctx.quadraticCurveTo(32, 50, 12, 60);
+    ctx.moveTo(64, 4);
+    ctx.quadraticCurveTo(73, 44, 118, 106);
+    ctx.quadraticCurveTo(88, 94, 64, 82);
+    ctx.quadraticCurveTo(40, 94, 10, 106);
+    ctx.quadraticCurveTo(55, 44, 64, 4);
     ctx.closePath();
   };
   ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  // Dark ink edge under the fill, so the head reads on any ground.
   shape();
-  ctx.strokeStyle = "rgba(5, 8, 12, 0.92)";
-  ctx.lineWidth = 9;
+  ctx.strokeStyle = "rgba(5, 8, 12, 0.94)";
+  ctx.lineWidth = 16;
   ctx.stroke();
   ctx.fillStyle = rgb;
-  ctx.fill();
   shape();
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.92)";
-  ctx.lineWidth = 3;
+  ctx.fill();
+  // A pale pen rim inside the ink edge, as a hand-drawn map stroke has.
+  shape();
+  ctx.strokeStyle = "rgba(247, 246, 240, 0.86)";
+  ctx.lineWidth = 4;
   ctx.stroke();
+  // A small darker wedge on the trailing notch for depth (flat fill, no gradient).
+  ctx.fillStyle = "rgba(5, 8, 12, 0.2)";
+  ctx.beginPath();
+  ctx.moveTo(64, 82);
+  ctx.quadraticCurveTo(76, 76, 100, 92);
+  ctx.quadraticCurveTo(80, 80, 64, 72);
+  ctx.closePath();
+  ctx.fill();
   return ctx.getImageData(0, 0, size, size);
 };
 

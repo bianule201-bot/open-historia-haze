@@ -1,7 +1,7 @@
 /*! Open Historia — tests for army block spacing © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ARMY_BLOCK_GAP_KM, ARMY_BLOCK_MIN_ZOOM, ARMY_ICON_PX, ARMY_ICON_SIZE_AT_ZOOM, ARMY_ICON_SIZE, ARMY_NAME_MIN_ZOOM, ARMY_SPREAD_MOST_KM, armyBlockPxAtZoom, spreadArmyPositions } from "./armyMap.js";
+import { ARMY_BLOCK_GAP_KM, ARMY_BLOCK_MIN_ZOOM, ARMY_ICON_PX, ARMY_ICON_SIZE_AT_ZOOM, ARMY_ICON_SIZE, ARMY_NAME_MIN_ZOOM, ARMY_SPREAD_MOST_KM, armyBlockPxAtZoom, campaignArrowShape, glideEase, glidePlace, placesNeedGlide, spreadArmyPositions } from "./armyMap.js";
 
 // Ground distance in km between two places.
 const kmBetween = (a, b) => {
@@ -103,4 +103,40 @@ test("empty and bad input give no places", () => {
   assert.deepEqual(spreadArmyPositions([]), {});
   assert.deepEqual(spreadArmyPositions(null), {});
   assert.deepEqual(spreadArmyPositions([{ id: "a", lng: "x", lat: 4 }]), {});
+});
+
+// ---- campaign-map arrows and the glide ------------------------------------------------
+
+test("a movement arrow is one smooth bowed path from start to end", () => {
+  const shape = campaignArrowShape({ lng: 2, lat: 48 }, { lng: 12, lat: 48 });
+  assert.ok(shape && shape.points.length >= 3, "a path is drawn");
+  assert.deepEqual(shape.points[0], [2, 48], "it starts at the army");
+  assert.deepEqual(shape.points[shape.points.length - 1], [12, 48], "it ends at the target");
+  assert.ok(shape.lengthKm > 700 && shape.lengthKm < 800);
+  // The middle of a long arrow bows off the straight line.
+  const middle = shape.points[Math.floor(shape.points.length / 2)];
+  assert.ok(Math.abs(middle[1] - 48) > 0.01, "the shaft bows like a drawn campaign stroke");
+  // A short move stays straight.
+  const short = campaignArrowShape({ lng: 2, lat: 48 }, { lng: 2.2, lat: 48 });
+  assert.ok(short.points.every((point) => Math.abs(point[1] - 48) < 1e-9));
+  // A fixed bow is used as given; bad input gives nothing.
+  const fixed = campaignArrowShape({ lng: 2, lat: 48 }, { lng: 2, lat: 50 }, { bowKm: 0 });
+  assert.ok(fixed.points.every((point) => Math.abs(point[0] - 2) < 1e-9));
+  assert.equal(campaignArrowShape({ lng: 2, lat: 48 }, { lng: 2, lat: 48 }), null);
+  assert.equal(campaignArrowShape(null, { lng: 2, lat: 48 }), null);
+});
+
+test("a moved block glides with an ease and small moves snap", () => {
+  assert.equal(glideEase(0), 0);
+  assert.equal(glideEase(1), 1);
+  assert.ok(glideEase(0.5) > 0.49 && glideEase(0.5) < 0.51);
+  assert.ok(glideEase(0.25) < 0.25, "slow start");
+  const from = { lng: 2, lat: 48 };
+  const to = { lng: 4, lat: 50 };
+  assert.deepEqual(glidePlace(from, to, 0), from);
+  assert.deepEqual(glidePlace(from, to, 1), to);
+  assert.deepEqual(glidePlace(from, to, 0.5), { lng: 3, lat: 49 });
+  assert.equal(placesNeedGlide({ lng: 2, lat: 48 }, { lng: 2.001, lat: 48 }), false);
+  assert.equal(placesNeedGlide({ lng: 2, lat: 48 }, { lng: 3, lat: 48 }), true);
+  assert.equal(placesNeedGlide(null, to), false);
 });

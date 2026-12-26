@@ -14,7 +14,8 @@ import {
   resolveBattle,
   setArmyOrder,
 } from "../../runtime/armies.js";
-import { siegeProgressPerDay } from "./armyField.js";
+import { armyManpowerLost } from "../../runtime/armyManpower.js";
+import { battleCapForDays, siegeProgressPerDay } from "./armyField.js";
 import { armiesPostureText, armiesPromptBlock, armyTurnEvents, runArmyTurn } from "./armyTurn.js";
 import { wearinessOf } from "../../runtime/warWeariness.js";
 
@@ -96,7 +97,7 @@ test("a second advance click adds a waypoint; another order clears the road; an 
 
 // ---- rest and recovery -------------------------------------------------------------------
 
-test("a routed army rests and recovers its men, and is ready again after 14 days", () => {
+test("a routed army rests and recovers its men, and is ready again after 30 days", () => {
   const world = warWorld({
     places: [places[0]],
     armies: [prussian("p-1", {
@@ -112,12 +113,12 @@ test("a routed army rests and recovers its men, and is ready again after 14 days
   assert.equal(armyMen(resting), 6000 + 5 * 360, "3% of its full strength in men back each day");
   const events = armyTurnEvents(world, five, { date: "1900-01-06" });
   assert.ok(events.some((event) => /rests at/.test(event.title)), "the timeline says the army rests");
-  const done = runArmyTurn(five, { fromDate: "1900-01-06", toDate: "1900-01-15", places: [places[0]], rng: fixedRng() });
+  const done = runArmyTurn(five, { fromDate: "1900-01-06", toDate: "1900-02-05", places: [places[0]], rng: fixedRng() });
   const ready = done.armies.find((entry) => entry.id === "p-1");
-  assert.equal(ready.status, "ready", "after 14 days of rest the army is ready again");
+  assert.equal(ready.status, "ready", "after 30 days of rest the army is ready again");
   assert.equal(ready.restDays, 0);
-  assert.equal(armyMen(ready), 6000 + ARMY_REST_DAYS * 360);
-  const readyEvents = armyTurnEvents(five, done, { date: "1900-01-15" });
+  assert.equal(armyMen(ready), Math.min(12000, 6000 + ARMY_REST_DAYS * 360));
+  const readyEvents = armyTurnEvents(five, done, { date: "1900-02-05" });
   assert.ok(readyEvents.some((event) => /is ready again/.test(event.title)), "the timeline says the army is ready again");
   // recoverArmy never goes past its full strength.
   let grown = normalizeArmies([prussian("q-1", { divisions: [{ id: "q", type: "infantry", men: 11000 }], authorizedMen: 12000 })])[0];
@@ -153,7 +154,7 @@ test("the destruction rules: wiped out, a decisive defeat, too few men left, or 
 
 // ---- reinforcements ----------------------------------------------------------------------
 
-test("nearby friendly armies join a battle and take the same share of loss, at most three a side", () => {
+test("nearby friendly armies join a battle and take the same share of loss, at most two a side", () => {
   const force = (id, owner, men, extra = {}) => normalizeArmies([{
     id, name: id, owner, lng: 7, lat: 50, divisions: [{ id: `${id}-inf`, type: "infantry", men }], quality: 60, ...extra,
   }])[0];
@@ -166,7 +167,7 @@ test("nearby friendly armies join a battle and take the same share of loss, at m
     rng: () => 0.5,
   });
   const joined = battle.sides.attacker.reinforcements ?? [];
-  assert.equal(joined.length, 3, "at most three reinforcements a side");
+  assert.equal(joined.length, 2, "at most two reinforcements a side");
   for (const row of joined) {
     assert.equal(row.menBefore, 3000);
     assert.ok(row.menLost > 0);
@@ -174,7 +175,7 @@ test("nearby friendly armies join a battle and take the same share of loss, at m
   }
   const own = battle.sides.attacker;
   assert.equal(own.divisions.reduce((sum, entry) => sum + entry.menLost, 0), own.menLost, "the side's own loss still adds up");
-  assert.equal(battle.totalMenBefore, 10000 + 10000 + 3 * 3000, "the totals count the joined armies");
+  assert.equal(battle.totalMenBefore, 10000 + 10000 + 2 * 3000, "the totals count the joined armies");
   assert.equal(battle.totalMenLost, battle.sides.attacker.menLost + battle.sides.defender.menLost + joined.reduce((sum, row) => sum + row.menLost, 0));
 });
 
@@ -183,7 +184,7 @@ test("a friendly army within reach joins a battle in the turn and takes losses",
     armies: [
       prussian("p-1", { lng: 7, lat: 50 }),
       french("f-1", { lng: 7.2, lat: 50, order: "hold" }),
-      french("f-2", { lng: 9, lat: 50, order: "hold", divisions: [{ id: "f2-inf", type: "infantry", men: 8000 }] }),
+      french("f-2", { lng: 8.2, lat: 50, order: "hold", divisions: [{ id: "f2-inf", type: "infantry", men: 8000 }] }),
     ],
   });
   const after = runArmyTurn(world, { fromDate: "1900-01-01", toDate: "1900-01-02", places, rng: fixedRng() });
@@ -222,6 +223,69 @@ test("an enemy army on the march catches a routed army and fights it again; a ho
   const looser = runArmyTurn(catchWorld("hold"), { fromDate: "1900-01-01", toDate: "1900-01-02", places, rng: fixedRng() });
   assert.equal(looser.armyBattles.length, 0, "a holding army does not chase a routed army");
   assert.ok(looser.armies.some((army) => army.id === "p-1" && army.status === "routed"));
+});
+
+// ---- battle cap and regrouping ------------------------------------------------------------
+
+test("the battle cap follows the skip length: a ceiling, never a plan", () => {
+  assert.equal(battleCapForDays(1), 1);
+  assert.equal(battleCapForDays(7), 1);
+  assert.equal(battleCapForDays(14), 3);
+  assert.equal(battleCapForDays(30), 3);
+  assert.equal(battleCapForDays(90), 6);
+  assert.equal(battleCapForDays(180), 8);
+  assert.equal(battleCapForDays(365), 10);
+});
+
+test("a winner waits 14 days before it can fight again; a routed army rests 30 days", () => {
+  const world = warWorld({
+    armies: [
+      prussian("p-1", { lng: 7, lat: 50, divisions: [{ id: "p-1-inf", type: "infantry", men: 30000 }], quality: 80 }),
+      french("f-1", { lng: 7.05, lat: 50, divisions: [{ id: "f-1-inf", type: "infantry", men: 8000 }], order: "hold" }),
+    ],
+  });
+  const month = runArmyTurn(world, { fromDate: "1900-01-01", toDate: "1900-01-31", places, rng: fixedRng() });
+  assert.ok(month.armyBattles.length >= 1, "a battle was fought");
+  assert.ok(month.armyBattles.length <= 3, "a month fights at most three battles");
+  const first = month.armyBattles[0];
+  assert.equal(first.date, "1900-01-02", "the first battle is on the first day, not the skip's end");
+  for (let index = 1; index < month.armyBattles.length; index += 1) {
+    const gap = (Date.parse(`${month.armyBattles[index].date}T00:00:00Z`) - Date.parse(`${month.armyBattles[index - 1].date}T00:00:00Z`)) / 86400000;
+    assert.ok(gap >= 14, `a winner does not fight again within 14 days (${month.armyBattles[index - 1].date} to ${month.armyBattles[index].date})`);
+  }
+  const loser = month.armies.find((army) => army.id === "f-1");
+  if (loser) assert.ok((loser.restDays || 0) <= 30, "the routed army rests for 30 days");
+});
+
+test("a week's skip fights at most one battle, however many enemies meet", () => {
+  const world = warWorld({
+    armies: [
+      prussian("p-1", { lng: 7, lat: 50 }),
+      french("f-1", { lng: 7.05, lat: 50, order: "hold" }),
+      prussian("p-2", { lng: 20, lat: 50, divisions: [{ id: "p2", type: "infantry", men: 30000 }] }),
+      french("f-2", { lng: 20.05, lat: 50, order: "hold", divisions: [{ id: "f2", type: "infantry", men: 8000 }] }),
+    ],
+  });
+  const week = runArmyTurn(world, { fromDate: "1900-01-01", toDate: "1900-01-08", places, rng: fixedRng() });
+  assert.ok(week.armyBattles.length <= 1, `at most one battle in a week (${week.armyBattles.length})`);
+});
+
+test("the turn keeps a timeline: a frame at the start and at the end, dated with the real days", () => {
+  const world = warWorld({
+    armies: [
+      prussian("p-1", { lng: 7, lat: 50, order: "advance", orderTarget: { lng: 9, lat: 50 } }),
+      french("f-1", { lng: 2, lat: 48, order: "hold" }),
+    ],
+  });
+  const after = runArmyTurn(world, { fromDate: "1900-01-01", toDate: "1900-01-21", places, rng: fixedRng() });
+  const timeline = after.armyTimeline;
+  assert.ok(timeline && timeline.frames.length >= 3, "the timeline has frames");
+  assert.equal(timeline.frames[0].date, "1900-01-01", "a frame before the first day");
+  assert.equal(timeline.frames[timeline.frames.length - 1].date, "1900-01-21", "the last day's frame");
+  const first = timeline.frames[0].armies.find((army) => army.id === "p-1");
+  const last = timeline.frames[timeline.frames.length - 1].armies.find((army) => army.id === "p-1");
+  assert.ok(last.lng > first.lng, "the army advanced between the first and last frame");
+  assert.ok(last.marchTo || last.lng >= 9, "its ordered target is on the frame for the map arrow");
 });
 
 // ---- sieges ------------------------------------------------------------------------------
@@ -311,24 +375,47 @@ test("an occupied province does not stop the siege of its city, and a siege won 
   assert.ok(events.some((event) => /Paris has fallen to Prussia/.test(event.title)), "the timeline says the city fell");
 });
 
-test("a relieving army near the city breaks a siege, and keeps a new one from starting", () => {
+const siegeAt = (progress = 50) => ({
+  city: "Paris", lng: 2.35, lat: 48.85, regionId: "REG_FRANCE", regionName: "Île-de-France",
+  owner: "France", besieger: "Prussia", armyId: "p-1", armyName: "1st Prussia Army p-1",
+  capital: true, progress, since: "1900-01-01", lastDate: "1900-01-10",
+});
+
+test("a relieving army far off does not break a siege: the siege goes on until the besieger is beaten", () => {
   const world = siegeWorld({
     armies: [
       prussian("p-1", {
         lng: 2.0, lat: 48.85, order: "hold",
         divisions: [{ id: "p-inf", type: "infantry", men: 16000 }, { id: "p-art", type: "artillery", men: 4000 }],
       }),
+      // About 150 km away: out of the 60 km meeting range, so no battle and no relief.
       french("f-2", { lng: 4.0, lat: 47.7, order: "hold", divisions: [{ id: "f2-inf", type: "infantry", men: 12000 }] }),
     ],
-    armySieges: [{
-      city: "Paris", lng: 2.35, lat: 48.85, regionId: "REG_FRANCE", regionName: "Île-de-France",
-      owner: "France", besieger: "Prussia", armyId: "p-1", armyName: "1st Prussia Army p-1",
-      capital: true, progress: 50, since: "1900-01-01", lastDate: "1900-01-10",
-    }],
+    armySieges: [siegeAt(50)],
   });
   const after = runArmyTurn(world, { fromDate: "1900-01-11", toDate: "1900-01-12", places, cities: [paris], rng: fixedRng() });
   assert.equal(after.armyBattles.length, 0, "the relieving army and the besieger are out of battle reach");
-  assert.equal((after.armySieges ?? []).filter((entry) => !entry.captured).length, 0, "the siege is broken and no new one starts");
+  const siege = (after.armySieges ?? []).find((entry) => entry.city === "Paris" && !entry.captured);
+  assert.ok(siege && siege.progress > 50, "the siege went on");
+});
+
+test("a relieving army that beats the besieger in battle raises the siege", () => {
+  const world = siegeWorld({
+    armies: [
+      prussian("p-1", {
+        lng: 2.0, lat: 48.85, order: "hold",
+        divisions: [{ id: "p-inf", type: "infantry", men: 16000 }, { id: "p-art", type: "artillery", men: 4000 }],
+      }),
+      // Within meeting range of the besieger and much stronger: it beats it.
+      french("f-2", { lng: 2.4, lat: 48.85, order: "hold", divisions: [{ id: "f2-inf", type: "infantry", men: 50000 }] }),
+    ],
+    armySieges: [siegeAt(50)],
+  });
+  const after = runArmyTurn(world, { fromDate: "1900-01-11", toDate: "1900-01-12", places, cities: [paris], rng: fixedRng() });
+  assert.equal(after.armyBattles.length, 1, "the relieving army fought the besieger");
+  const besieger = after.armies.find((entry) => entry.id === "p-1");
+  assert.ok(!besieger || besieger.status === "routed", "the besieger was beaten");
+  assert.equal((after.armySieges ?? []).filter((entry) => !entry.captured).length, 0, "the siege is lifted and no new one starts");
   const events = armyTurnEvents(world, after, { date: "1900-01-12" });
   assert.ok(events.some((event) => /The siege of Paris is broken/.test(event.title)), "the timeline says the siege broke");
 });
@@ -399,4 +486,113 @@ test("the general staff sends an army to relieve its besieged capital", () => {
   assert.ok(army.lng > 9.2, "the army marched east toward Berlin, not west toward Paris");
   const siege = after.armySieges.find((entry) => entry.city === "Berlin" && !entry.captured);
   assert.ok(siege.progress > 20, "the siege went on while the relief army is still far");
+});
+
+// ---- shared sieges, the seize order and manpower losses -------------------------------------
+
+test("two friendly armies at one enemy city both add to the siege's progress", () => {
+  const world = siegeWorld({
+    armies: [
+      prussian("p-1", {
+        lng: 2.6, lat: 48.85, order: "hold",
+        divisions: [{ id: "p-inf", type: "infantry", men: 16000 }, { id: "p-art", type: "artillery", men: 4000 }],
+      }),
+      prussian("p-2", {
+        lng: 2.5, lat: 48.9, order: "hold",
+        divisions: [{ id: "p2-inf", type: "infantry", men: 12000 }],
+      }),
+      french("f-1", { lng: -3, lat: 44, order: "hold" }),
+    ],
+  });
+  const one = runArmyTurn(world, { fromDate: "1900-01-01", toDate: "1900-01-02", places, cities: [paris], rng: fixedRng() });
+  const siege = one.armySieges.find((entry) => entry.city === "Paris" && !entry.captured);
+  assert.ok(siege, "a siege was laid");
+  assert.equal(siege.armies.length, 2, "both friendly armies are listed on the siege");
+  assert.deepEqual(siege.armies.map((entry) => entry.armyId).sort(), ["p-1", "p-2"]);
+  const oneDay = siegeProgressPerDay({ divisions: [{ type: "infantry", men: 16000 }, { type: "artillery", men: 4000 }] }, { gunpowder: true })
+    + siegeProgressPerDay({ divisions: [{ type: "infantry", men: 12000 }] }, { gunpowder: true });
+  assert.ok(Math.abs(siege.progress - oneDay) < 0.05, `progress after one day is the sum of both armies (${siege.progress} vs ${oneDay})`);
+  // When the main besieger marches off, the other army carries the siege on.
+  const left = {
+    ...one,
+    armies: one.armies.map((army) => (army.id === "p-1" ? { ...army, lng: 6.5, lat: 46.5 } : army)),
+  };
+  const two = runArmyTurn(left, { fromDate: "1900-01-02", toDate: "1900-01-03", places, cities: [paris], rng: fixedRng() });
+  const carried = two.armySieges.find((entry) => entry.city === "Paris" && !entry.captured);
+  assert.ok(carried, "the siege goes on under the army still at the city");
+  assert.equal(carried.armyId, "p-2");
+  assert.deepEqual(carried.armies.map((entry) => entry.armyId), ["p-2"]);
+});
+
+test("a seize order takes the nearest enemy province, and holds when a stronger enemy force is near it", () => {
+  const seizePlaces = [
+    { id: "REG_PRUSSIA", name: "Brandenburg", country: "Prussia", lng: 13.4, lat: 52.5 },
+    { id: "REG_FRANCE", name: "Île-de-France", country: "France", lng: 2.35, lat: 48.85 },
+  ];
+  // A French army far in the south does not defend the province.
+  const clear = warWorld({
+    regionOwnershipOverrides: { REG_PRUSSIA: "Prussia", REG_FRANCE: "France" },
+    armies: [
+      prussian("p-1", { lng: 12, lat: 51, order: "seize" }),
+      french("f-1", { lng: -3, lat: 44, order: "hold" }),
+    ],
+  });
+  const one = runArmyTurn(clear, { fromDate: "1900-01-01", toDate: "1900-01-02", places: seizePlaces, rng: fixedRng() });
+  const marching = one.armies.find((entry) => entry.id === "p-1");
+  assert.equal(marching.order, "seize");
+  assert.ok(marching.marchTo, "the army marches on the enemy province");
+  assert.equal(marching.marchToName, "Île-de-France");
+  const later = runArmyTurn(clear, { fromDate: "1900-01-01", toDate: "1900-02-05", places: seizePlaces, rng: fixedRng() });
+  assert.equal(later.regionOwnershipOverrides.REG_FRANCE, "Prussia", "the province is taken without a battle");
+  assert.ok(later.armyOccupations.some((entry) => entry.regionId === "REG_FRANCE" && entry.occupier === "Prussia"));
+  // A far stronger French army near the province makes it a target to skip:
+  // the seize army never hunts armies and holds where no safe target is left.
+  const guarded = warWorld({
+    regionOwnershipOverrides: { REG_PRUSSIA: "Prussia", REG_FRANCE: "France" },
+    armies: [
+      prussian("p-1", { lng: 12, lat: 51, order: "seize" }),
+      french("f-1", { lng: 2.1, lat: 48.7, order: "hold", divisions: [{ id: "f-1-inf", type: "infantry", men: 90000 }], quality: 80 }),
+    ],
+  });
+  const held = runArmyTurn(guarded, { fromDate: "1900-01-01", toDate: "1900-01-02", places: seizePlaces, rng: fixedRng() });
+  const waiting = held.armies.find((entry) => entry.id === "p-1");
+  assert.equal(waiting.order, "seize");
+  assert.equal(waiting.marchTo, null, "the army holds instead of marching on the stronger enemy force");
+  assert.ok(Math.abs(waiting.lng - 12) < 1e-6, "and it did not move");
+  assert.ok(!held.armyOccupations?.some((entry) => entry.regionId === "REG_FRANCE" && entry.occupier === "Prussia"));
+  // A province already being taken by a friendly army is skipped as well.
+  const shared = warWorld({
+    regionOwnershipOverrides: { REG_PRUSSIA: "Prussia", REG_FRANCE: "France" },
+    armies: [
+      prussian("p-1", { lng: 12, lat: 51, order: "seize" }),
+      prussian("p-2", { lng: 2.5, lat: 48.9, order: "hold" }),
+      french("f-1", { lng: -3, lat: 44, order: "hold" }),
+    ],
+  });
+  const skipping = runArmyTurn(shared, { fromDate: "1900-01-01", toDate: "1900-01-02", places: seizePlaces, rng: fixedRng() });
+  const waitingTwo = skipping.armies.find((entry) => entry.id === "p-1");
+  assert.equal(waitingTwo.marchTo, null, "no friendly army is sent to a province another friendly army is already taking");
+});
+
+test("battle losses are recorded in each country's manpower ledger for good", () => {
+  const world = warWorld({
+    countryStats: {
+      Prussia: { population: { total: 80e6 }, military: { quality: 70, technology: 60, spending: 60, land: 70 } },
+      France: { population: { total: 80e6 }, military: { quality: 60, technology: 60, spending: 60, land: 70 } },
+    },
+    armies: [
+      prussian("p-1", { lng: 7, lat: 50 }),
+      french("f-1", { lng: 7.2, lat: 50, order: "hold" }),
+    ],
+  });
+  const after = runArmyTurn(world, { fromDate: "1900-01-01", toDate: "1900-01-02", places, rng: fixedRng(0.5) });
+  const battle = after.armyBattles?.at(-1);
+  assert.ok(battle, "the two armies fought");
+  const prussiaLost = armyManpowerLost(after, "Prussia");
+  const franceLost = armyManpowerLost(after, "France");
+  assert.ok(prussiaLost > 0 && franceLost > 0, "both sides lost men");
+  assert.equal(prussiaLost + franceLost, battle.totalMenLost, "the ledger holds exactly what the battle cost");
+  // The next turn does not hand the losses back by itself.
+  const next = runArmyTurn(after, { fromDate: "1900-01-02", toDate: "1900-01-03", places, rng: fixedRng(0.5) });
+  assert.ok(armyManpowerLost(next, "Prussia") >= prussiaLost, "losses never shrink on their own");
 });

@@ -26,12 +26,23 @@ import { diffGameDays, parseGameDate } from "../../runtime/gameDates.js";
 import { nearestLandPoint } from "../../runtime/armyLand.js";
 import { MANPOWER_PERCENT, militaryProfile, peopleFor } from "../../runtime/militaryPower.js";
 import { militaryLookup } from "../../runtime/militaryStats.js";
+import {
+  ARMY_REFORM_BOOST_MOST,
+  armyManpowerAfterLoss,
+  armyManpowerLost,
+  fitMenFor,
+  manpowerRecoveryCap,
+  normalizeArmyManpower,
+  reformFactorFor,
+} from "../../runtime/armyManpower.js";
+import { musterTable } from "../../runtime/mustering.js";
 import { resolveStockCountryCode } from "../../runtime/polityIdentity.js";
 import { regionBaseOwner } from "../../runtime/ownerNames.js";
 import { eraSettingOf, warSettingsOf, warfareOf } from "../../runtime/warSettings.js";
 import { runArmyField } from "./armyField.js";
 import {
   ARMY_REST_DAYS,
+  ARMY_VICTOR_REST_DAYS,
   COMMANDER_NAMES,
   MAX_ARMY_BATTLES,
   ORDER_LABELS,
@@ -52,7 +63,7 @@ import {
 const ARMY_MARCH_KM_PER_DAY = 35;
 // How far ahead of a falling-back army its arrow points, past this turn's step.
 const ARMY_RETREAT_ARROW_KM = 300;
-export const ARMY_MEETING_KM = 180;
+export const ARMY_MEETING_KM = 60;
 // An army that ends its move in an enemy province occupies it at once, unless
 // an enemy army strong enough (ARMY_CONTEST_SHARE of its strength) stands
 // within ARMY_CONTEST_KM to defend the province.
@@ -103,7 +114,7 @@ export const armyLimitsFor = (world, date = "") => {
 
 // How far a country's military reforms lift its age's ceiling: up to half
 // again (ARMY_REFORM_BOOST_MOST). Its military figures say how far it has
-// reformed, against its age's norm:
+// reformed, against its age's norm (runtime/armyManpower.js reformFactorFor):
 //   manpower  its manpower share above the usual share of its people (the
 //             world's own, else 12): conscription, a reserve and a mass
 //             call-up are what let a nation raise armies beyond its age's norm;
@@ -112,21 +123,46 @@ export const armyLimitsFor = (world, date = "") => {
 //             the money to keep men in the field.
 // The boost climbs from 1 with each gain, never falls below 1, and is held at
 // ARMY_REFORM_BOOST_MOST. A small state stays small: its own people, manpower
-// and land still set what it actually raises.
-export const ARMY_REFORM_BOOST_MOST = 1.5;
-export const armyReformFactor = (world, country, figures = null) => {
-  const counted = figures ?? militaryProfile(world, country)?.figures ?? {};
+// and land still set what it actually raises. The same reform figure sets how
+// many of its battle losses a country may replace in one period.
+export { ARMY_REFORM_BOOST_MOST };
+export const armyReformFactor = (world, country, figures = null) => reformFactorFor(world, country, figures);
+
+// The share of its full strength a mustering army gains each day, by the
+// game's age: earlier ages call up and drill men more slowly. A scenario's own
+// Mustering setting (warSettings.muster, or a country's own) overrides it:
+// the setting is a curve of [share, days], and the daily share is the pace the
+// curve keeps between the army's starting share (MUSTER_START_SHARE) and full
+// strength.
+export const MUSTER_DAILY_SHARE_BY_ERA = Object.freeze({
+  "before-1500": 0.06,
+  "1500-1699": 0.09,
+  "1700-1835": 0.12,
+  "1836-1945": 0.18,
+  "from-1946": 0.2,
+});
+export const musterDailyShareFor = (world, country = "", date = "") => {
+  const limits = armyLimitsFor(world, date);
+  const eraRate = MUSTER_DAILY_SHARE_BY_ERA[limits.id] ?? 0.12;
   const settings = warSettingsOf(world);
-  const usualShare = Number(settings?.manpowerShare) > 0 ? Number(settings.manpowerShare) : MANPOWER_PERCENT;
-  const share = Number(counted.manpowerShare);
-  const shareGain = Number.isFinite(share) && usualShare > 0
-    ? clamp((share - usualShare) / usualShare, 0, 2)
-    : 0;
-  const armGain = ["land", "quality", "technology", "spending"].reduce((sum, field) => {
-    const value = Number(counted[field]);
-    return sum + (Number.isFinite(value) ? clamp((value - 50) / 50, 0, 1) : 0);
-  }, 0) / 4;
-  return clamp(1 + 0.35 * shareGain + 0.3 * armGain, 1, ARMY_REFORM_BOOST_MOST);
+  const own = country ? militaryLookup(world)(country)?.muster ?? null : null;
+  const points = own ?? settings?.muster ?? null;
+  if (Array.isArray(points) && points.length === 2) {
+    try {
+      const table = musterTable(points);
+      const start = MUSTER_START_SHARE;
+      const from = table.findIndex((value) => value >= start);
+      const to = table.findIndex((value) => value >= 1);
+      const span = (to >= 0 ? to : table.length - 1) - (from >= 0 ? from : 0);
+      if (span > 0) {
+        const rate = (1 - start) / span;
+        if (Number.isFinite(rate) && rate > 0) return Math.min(1, Math.max(0.01, Math.round(rate * 1000) / 1000));
+      }
+    } catch {
+      // A curve that cannot be read falls back on the age's own pace.
+    }
+  }
+  return Number(eraRate) > 0 ? Number(eraRate) : 0.12;
 };
 
 // How many men a country can put in the field (its field armies together),
@@ -432,6 +468,7 @@ export const fieldForceFor = (world, country, places = [], date = "") => {
   const rating = profile?.counted ? militaryLookup(world)(country) : null;
   return {
     men: Math.round(men),
+    fitMen: Math.round(fitMen),
     quality: clamp(Math.round(Number(figures.quality ?? 50) || 50), 0, 100),
     power: Number.isFinite(Number(profile?.power)) ? Number(profile.power) : null,
     era: eraLimits.id,
@@ -441,6 +478,33 @@ export const fieldForceFor = (world, country, places = [], date = "") => {
     cavalryShare: rating?.cavalryShare ?? null,
     siegeShare: rating?.siegeShare ?? null,
   };
+};
+
+// A country's manpower as the player and the AI are shown it:
+//   fit        men fit to fight: its people times its manpower share
+//   lost       men lost in battle and not yet replaced (world.armyManpower)
+//   inArmies   men now in its field armies
+//   reserve    men it can still call up: fit - lost - inArmies, never below zero
+//   budget     men it may still put into new field armies this age
+//              (the age's field force minus the men already in its field armies)
+//   canRaise   what a new army may take: min(budget, reserve)
+//   recoveryCap  the most men it may recover in one period through real
+//              measures (runtime/armyManpower.js): set by its military reform.
+// Battle losses lower the reserve for good; disbanding an army returns its men
+// to the reserve. `places` is the region catalog, for the size of its land.
+export const manpowerStateFor = (world, country, places = [], date = "") => {
+  const force = fieldForceFor(world, country, places, date);
+  const fit = force.fitMen || fitMenFor(world, country);
+  const lost = armyManpowerLost(world, country);
+  const key = fold(country);
+  const inArmies = normalizeArmies(world?.armies)
+    .filter((army) => fold(army.owner) === key)
+    .reduce((sum, army) => sum + armyMen(army), 0);
+  const reserve = Math.max(0, fit - lost - inArmies);
+  const budget = Math.max(0, Math.round(force.men) - inArmies);
+  const canRaise = Math.max(0, Math.min(budget, reserve));
+  const recoveryCap = manpowerRecoveryCap(world, country, lost);
+  return { fit, lost, inArmies, reserve, budget, canRaise, recoveryCap, field: Math.round(force.men) };
 };
 
 // The default unit mix when a country's military figures give none: about two
@@ -488,7 +552,7 @@ const objectiveFor = (side, home, enemyNames) => {
 // Runs the armies of one time skip over `world`. Touches nothing unless the
 // war style is "army". `landGrid` (runtime/armyLand.js) keeps every army and
 // every battle on land: a place in the sea moves to the nearest land.
-export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], cities = [], rng = Math.random, landGrid = null } = {}) => {
+export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], cities = [], eventDates = [], rng = Math.random, landGrid = null } = {}) => {
   if (!world || typeof world !== "object") return world;
   if (warfareOf(world, toDate) !== "army") return world;
   const random = typeof rng === "function" ? rng : Math.random;
@@ -551,10 +615,18 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], ci
 
   // ---- muster --------------------------------------------------------------------------
   // A newly raised army fills up toward its full strength over the days that
-  // follow; an army already at full strength is left as it is.
+  // follow; an army already at full strength is left as it is. The pace is the
+  // age's, or the scenario's own Mustering setting where it has one, and one
+  // rule serves the player's armies and the AI's alike.
   // A routed army does not muster: it gets its men back by resting at its rally
   // point (Game/AI/armyField.js recoverArmy).
-  armies = armies.map((army) => (army.status === "routed" ? army : musterArmy(army, days)));
+  const musterRate = new Map();
+  const musterRateFor = (owner) => {
+    const key = fold(owner);
+    if (!musterRate.has(key)) musterRate.set(key, musterDailyShareFor(world, owner, toDate));
+    return musterRate.get(key);
+  };
+  armies = armies.map((army) => (army.status === "routed" ? army : musterArmy(army, days, musterRateFor(army.owner))));
 
   // Land held by a battle's winner stays occupied only while that war goes on.
   // At peace the occupier keeps it for good (the legal title follows it) and
@@ -643,7 +715,15 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], ci
   }
 
   // ---- raise ----------------------------------------------------------------------------
-  // The age's own limits: what an army of this period can be, and how many.
+  // One rule for the player's country and the AI's alike: the age's own limits
+  // say what an army of this period can be and how many, and a country may
+  // raise no more men than its manpower allows. Its men fit to fight, less its
+  // battle losses and less the men already in its field armies, are its
+  // reserve (runtime/armyManpower.js); it cannot raise men it does not have.
+  // A country with no army at war calls its first armies up at once; one
+  // already fighting reinforces up to what its strength allows, one army a
+  // turn. Every new army forms on its own land and musters from
+  // MUSTER_START_SHARE of its strength.
   const limits = armyLimitsFor(world, toDate);
   if (sides.size) {
     for (const [key, side] of sides) {
@@ -653,13 +733,20 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], ci
       const wantedCount = clamp(Math.round(force.men / limits.targetMen) || 1, 1, limits.armiesMost);
       const home = homeOf(world, side.name, places);
       if (!home) continue;
+      const fit = force.fitMen || fitMenFor(world, side.name);
+      const reserve = Math.max(0, fit - armyManpowerLost(world, side.name) - have);
+      const room = Math.min(Math.max(0, Math.round(force.men) - have), reserve);
+      if (room < 2000) continue;
       // A country with no army raises its first ones at once; one already
       // fighting reinforces up to what its strength allows, one army a turn.
       const wantNew = mine.length === 0
         ? wantedCount
         : (mine.length < wantedCount && have < force.men * 0.8 ? 1 : 0);
+      let leftToRaise = room;
       for (let index = 0; index < wantNew; index += 1) {
-        const menEach = Math.max(2000, Math.min(limits.armyMenMost, Math.round(force.men / wantedCount)));
+        const menEach = Math.min(leftToRaise, Math.max(2000, Math.min(limits.armyMenMost, Math.round(force.men / wantedCount))));
+        if (menEach < 2000) break;
+        leftToRaise -= menEach;
         const spread = mine.length === 0 ? index : mine.length;
         // Fan the first armies out a little around their home, so the blocks do
         // not sit exactly one on another; the rng keeps a test still.
@@ -720,10 +807,20 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], ci
     landChanged = true;
   };
   const occupationOf = (regionId) => occupations.find((entry) => entry.regionId === regionId) ?? null;
+  // Battle losses are permanent: every man lost joins his country's manpower
+  // ledger for good (runtime/armyManpower.js). Men return only when a real
+  // measure replaces them, judged in a time skip.
+  let manpowerLedger = normalizeArmyManpower(world.armyManpower);
+  const manpowerBefore = JSON.stringify(manpowerLedger);
+  const onManpowerLost = (country, men) => {
+    manpowerLedger = armyManpowerAfterLoss({ armyManpower: manpowerLedger }, country, men);
+  };
   const field = runArmyField({
+    onManpowerLost,
     world,
     places,
     cities,
+    fromDate,
     toDate,
     days,
     random,
@@ -735,6 +832,8 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], ci
     holdProvince,
     dropOccupation,
     occupationOf,
+    occupationsNow: () => occupations,
+    eventDates,
     objectiveAfter: (army) => {
       const own = atWar(army);
       return own ? objectiveFor(own, null, own.enemyNames) : army.objective;
@@ -827,8 +926,10 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], ci
     ...world,
     armies: surviving,
     armyBattles: battles.slice(-MAX_ARMY_BATTLES),
+    ...(field.timeline?.frames?.length ? { armyTimeline: field.timeline } : {}),
     ...(sieges.length || list(world.armySieges).length ? { armySieges: sieges } : {}),
     ...(field.wearinessChanged ? { warWeariness: field.weariness } : {}),
+    ...(JSON.stringify(manpowerLedger) !== manpowerBefore ? { armyManpower: manpowerLedger } : {}),
     ...(landChanged ? { regionOwnershipOverrides: ownership, regionSovereigntyOverrides: sovereignty, regionClaimants: claimants } : {}),
     ...(occupations.length || (world.armyOccupations || []).length ? { armyOccupations: occupations } : {}),
   };
@@ -938,7 +1039,7 @@ export const armyTurnEvents = (before, after, { date = "", playerCountry = "" } 
     if (toldOccupations.has(occupation.regionId)) continue;
     events.push({
       id: `army-occupied-${occupation.regionId}-${day.replace(/[^0-9a-z]+/gi, "")}`,
-      date: day || occupation.since,
+      date: clean(occupation.since) || day,
       title: `${occupation.occupier} occupies ${occupation.regionName || "the province"}`,
       description: `${occupation.armyName || `The army of ${occupation.occupier}`} holds ${occupation.regionName || "the province"} for ${occupation.occupier}, taken from ${occupation.previousOwner}. It stays occupied until peace.`,
       kind: "military",
@@ -964,7 +1065,7 @@ export const armyTurnEvents = (before, after, { date = "", playerCountry = "" } 
     const toward = clean(army.marchToName) ? ` toward ${clean(army.marchToName)}` : "";
     events.push({
       id: `army-routed-${army.id}-${day.replace(/[^0-9a-z]+/gi, "")}`,
-      date: day,
+      date: clean(army.lastBattleDate) || day,
       title: `${army.name} falls back`,
       description: `The ${army.name} of ${army.owner} is routed and falls back${toward} to regroup. It does not fight or take ground until it recovers.`,
       kind: "military",
@@ -1110,7 +1211,7 @@ export const armyTurnEvents = (before, after, { date = "", playerCountry = "" } 
     if (!was) {
       events.push({
         id: `army-siege-${fold(siege.city).replace(/[^a-z0-9]+/g, "-")}-${fold(siege.besieger).replace(/[^a-z0-9]+/g, "-")}-${day.replace(/[^0-9a-z]+/gi, "")}`,
-        date: day,
+        date: clean(siege.since) || day,
         title: `${siege.besieger} besieges ${siege.city}`,
         description: `${siege.armyName || `The army of ${siege.besieger}`} has laid siege to ${siege.city}${siege.capital ? ", its capital," : ""} held by ${siege.owner}.${siege.captured ? " The city fell before the period ended." : ` The siege stands at ${Math.round(siege.progress)}%. A relieving army can break it; a captured capital pushes its country hard toward peace.`}`,
         kind: "military",
@@ -1147,7 +1248,7 @@ export const armyTurnEvents = (before, after, { date = "", playerCountry = "" } 
       id: `army-siege-lifted-${fold(siege.city).replace(/[^a-z0-9]+/g, "-")}-${fold(siege.besieger).replace(/[^a-z0-9]+/g, "-")}-${day.replace(/[^0-9a-z]+/gi, "")}`,
       date: day,
       title: `The siege of ${siege.city} is broken`,
-      description: `The siege of ${siege.city} by ${siege.besieger} is broken: a relieving army came to its aid, or the besiegers left.`,
+      description: `The siege of ${siege.city} by ${siege.besieger} is broken: the besieging army was beaten or left, or the war ended.`,
       kind: "military",
       importance: "minor",
       source: "army",
@@ -1217,10 +1318,22 @@ export const armiesPromptBlock = (world, game = {}) => {
     "This world's wars are fought by named armies. After this answer the game itself moves these armies each turn, fights their battles and marks the ground they occupy: do not move them with unitOps, and do not invent other named armies. Name these armies in your events when they march or fight.",
     "Each army is exactly where its line below says it is right now. Never write that a named army is stationed, based, training or fighting anywhere else, and never give a named army another place through unitOps (do not move a map unit as a stand-in for it).",
     "An army marked routed has just lost a battle. It is falling back to regroup inside its own country or an ally's, and it does not fight or take ground while routed. When an event tells of a routed army, say that it was routed and is falling back; do not write it as attacking or holding ground.",
-    `A routed army falls back to its rally point in its own country or an ally's, rests there ${ARMY_REST_DAYS} days and recovers. An enemy army on the march that catches a routed army fights it again. Nearby armies of either side join a battle (at most three a side). An army within reach of an enemy capital or major city besieges it: the events tell of each siege, and a captured capital pushes its country hard toward peace.`,
+    `A routed army falls back to its rally point in its own country or an ally's, rests there ${ARMY_REST_DAYS} days and recovers. An enemy army on the march that catches a routed army fights it again. An army that fought waits ${ARMY_VICTOR_REST_DAYS} days before it can fight again. Nearby armies of either side join a battle (at most two a side). An army within reach of an enemy capital or major city besieges it: the events tell of each siege, and a captured capital pushes its country hard toward peace.`,
   ];
   const limits = armyLimitsFor(world, date);
   lines.push(`The armies of this age: the date is ${date || "the present"}, in the period ${limits.label}. In this period a great power can put at most about ${limits.fieldMost.toLocaleString("en-US")} men in the field at one time, and a country's own people, manpower and land decide what it actually raises: most countries raise far fewer, and a small state may raise only a few thousand even when great powers raise a million. A country whose military figures show real reform (a higher manpower share than usual, a stronger land army, better technology and more military spending) may raise this ceiling by up to half again. Never write a country raising more men in the field than this period allows.`);
+  // The men each country at war can still call up, and how many of its losses
+  // it may replace this period (runtime/armyManpower.js).
+  const manpowerLines = [];
+  for (const side of warSidesOf(world).values()) {
+    const state = manpowerStateFor(world, side.name, [], date);
+    if (!(state.fit > 0)) continue;
+    manpowerLines.push(`- ${side.name}: ${state.fit} men fit to fight, ${state.inArmies} in field armies, ${state.reserve} in reserve, ${state.lost} lost and not replaced; it may recover at most ${state.recoveryCap} men this period.`);
+  }
+  if (manpowerLines.length) {
+    lines.push("Manpower: a country's men fit to fight are its people who can serve. Battle losses are lost for good: manpower normally falls and does not come back by itself. Men return only when a real measure replaces them — a recruiting drive, conscription, calling up reservists, a new levy — and the country's military reform sets how many it can replace in one period. When an action or event this period really does this, write the men recovered on that country's polityChanges entry as military: { manpowerRecovered: N }, never more than its recovery cap above, and never without a real measure in the event. A measure that also raises its manpower share carries both: military: { manpower: +X, manpowerRecovered: N }.");
+    lines.push(...manpowerLines);
+  }
   const armies = normalizeArmies(world?.armies);
   if (!armies.length) {
     lines.push("No army stands yet; the game raises them when a war begins.");
