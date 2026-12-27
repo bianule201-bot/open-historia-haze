@@ -18,7 +18,8 @@ import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { TURN_RUNNING_NOTE } from "../AI/simulationStatus.js";
 import { useTurnRunning } from "./useTurnRunning.js";
-import { armyDepotPointsFor, armyLimitsFor, cancelArmyDepot, manpowerStateFor, musterDailyShareFor, orderArmyDepot } from "../AI/armyTurn.js";
+import { armyDepotPointsFor, armyLimitsFor, cancelArmyDepot, groupPlayerArmies, manpowerStateFor, musterDailyShareFor, orderArmyDepot, removeArmyFront, setArmyFront } from "../AI/armyTurn.js";
+import { ARMY_FRONT_MODE_LABELS, ARMY_FRONT_MODES, frontsOf } from "../../runtime/armyFronts.js";
 import { DEPOT_MODES, DEPOT_MODE_KEYS, depotDailyShare, depotDaysLeft, depotProgress, normalizeArmyDepots } from "../../runtime/armyDepots.js";
 import { normalizeArmies, setArmyOrder } from "../../runtime/armies.js";
 import { normalizeArmyObjectives, withoutArmyObjective } from "../../runtime/armyObjectives.js";
@@ -64,6 +65,7 @@ export const POSTURE_LABEL = {
 
 const MODE_HINT = {
   deploy: "Click the map to place your unit",
+  "army-front-goal": "Click the map to set the army group's target",
   "army-place": "Click the map to muster your army there",
   "army-order-place": "Click the map to send this army there",
   "army-objective-pick": "Click enemy land to mark it for your armies. Click it again to unmark it.",
@@ -73,6 +75,7 @@ const MODE_HINT = {
 // The same instruction where there is no mouse to click with.
 const TOUCH_MODE_HINT = {
   deploy: "Tap the map to place your unit",
+  "army-front-goal": "Tap the map to set the army group's target",
   "army-place": "Tap the map to muster your army there",
   "army-order-place": "Tap the map to send this army there",
   "army-objective-pick": "Tap enemy land to mark it for your armies. Tap it again to unmark it.",
@@ -269,6 +272,7 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle,
   const [depotMode, setDepotMode] = useState("half");
   const [depotPlaceId, setDepotPlaceId] = useState("");
   const [depotNote, setDepotNote] = useState("");
+  const [frontNote, setFrontNote] = useState("");
   const [orderNote, setOrderNote] = useState("");
   const isMobile = useIsMobile();
   const isTouch = useTouchPrimary();
@@ -416,6 +420,35 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle,
     setDepotNote("");
     void mutateWorldState((current) => cancelArmyDepot(current, { country: playerCode, depotId }))
       .catch((error) => console.error("Failed to stop depot:", error));
+  };
+  // Army groups: one plan and one goal for several armies (runtime/armyFronts.js).
+  const playerFronts = frontsOf(world?.armyFronts, playerCode);
+  const formFront = () => {
+    if (turnRunning || !playerCode) return;
+    let note = "";
+    void mutateWorldState((current) => {
+      const result = groupPlayerArmies(current, { country: playerCode, mode: "advance" });
+      if (!result.ok) { note = result.error || "No ready armies to group."; return current; }
+      note = `${result.front.name} formed with ${result.front.armyIds.length} ${result.front.armyIds.length === 1 ? "army" : "armies"}. Set its target on the map.`;
+      return result.world;
+    }).then(() => setFrontNote(note)).catch((error) => console.error("Failed to form group:", error));
+  };
+  const changeFrontMode = (frontId, mode) => {
+    if (turnRunning || !playerCode) return;
+    setFrontNote("");
+    void mutateWorldState((current) => setArmyFront(current, { country: playerCode, frontId, mode }).world)
+      .catch((error) => console.error("Failed to change group:", error));
+  };
+  const pickFrontGoal = (frontId) => {
+    if (turnRunning || !playerCode) return;
+    setInteractionMode({ kind: "army-front-goal", params: { frontId, owner: playerCode } });
+    setOpen(false);
+  };
+  const dropFront = (frontId) => {
+    if (turnRunning || !playerCode) return;
+    setFrontNote("");
+    void mutateWorldState((current) => removeArmyFront(current, { country: playerCode, frontId }))
+      .catch((error) => console.error("Failed to drop group:", error));
   };
 
   const removeObjective = (regionId) => {
@@ -764,6 +797,57 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle,
                   <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.45)", marginTop: "5px", lineHeight: 1.4 }}>
                     Men gather at the depot each day. A corps forms there when the depot is full.
                   </div>
+                </div>
+
+                {/* Army groups: several armies with one goal and one plan. */}
+                <div style={{ background: "rgba(255,255,255,0.05)", borderRadius: "8px", padding: "8px", marginBottom: "8px" }}>
+                  <div style={{ fontSize: "11px", fontWeight: 700, marginBottom: "5px" }}>Army groups ({playerFronts.length})</div>
+                  <button
+                    className="oh-tap-row"
+                    onClick={formFront}
+                    disabled={turnRunning || activeArmies.length === 0}
+                    style={{ width: "100%", background: "rgba(192,57,43,0.4)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", color: turnRunning || activeArmies.length === 0 ? "rgba(255,255,255,0.4)" : "white", cursor: turnRunning || activeArmies.length === 0 ? "not-allowed" : "pointer", fontSize: "11px", fontWeight: 600, padding: "5px 0" }}
+                  >
+                    Form a group from my ready armies
+                  </button>
+                  {frontNote ? <div style={{ fontSize: "10px", color: "#86efac", marginTop: "5px" }}>{frontNote}</div> : null}
+                  {playerFronts.length ? (
+                    <div style={{ marginTop: "7px", display: "flex", flexDirection: "column", gap: "5px" }}>
+                      {playerFronts.map((front) => (
+                        <div key={front.id} style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "6px", padding: "5px 6px", fontSize: "10px" }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", gap: "6px", marginBottom: "4px" }}>
+                            <span style={{ fontWeight: 700 }}>{front.name} · {front.armyIds.length} {front.armyIds.length === 1 ? "army" : "armies"}</span>
+                            <button className="oh-tap" onClick={() => dropFront(front.id)} disabled={turnRunning} style={{ background: "none", border: "none", color: "#fca5a5", cursor: turnRunning ? "not-allowed" : "pointer", fontSize: "10px", padding: 0 }}>
+                              Drop
+                            </button>
+                          </div>
+                          <div style={{ display: "flex", gap: "3px", marginBottom: "4px" }}>
+                            {ARMY_FRONT_MODES.map((key) => (
+                              <button
+                                key={key}
+                                className="oh-tap-row"
+                                onClick={() => changeFrontMode(front.id, key)}
+                                disabled={turnRunning}
+                                style={{ flex: 1, background: front.mode === key ? "rgba(192,57,43,0.45)" : "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.14)", borderRadius: "6px", color: "white", cursor: turnRunning ? "not-allowed" : "pointer", fontSize: "10px", fontWeight: 600, padding: "3px 0" }}
+                              >
+                                {ARMY_FRONT_MODE_LABELS[key]}
+                              </button>
+                            ))}
+                          </div>
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px", color: "rgba(255,255,255,0.65)" }}>
+                            <span>Target: {front.goal?.regionName || (front.goal ? "map point" : "none yet")}</span>
+                            <button className="oh-tap" onClick={() => pickFrontGoal(front.id)} disabled={turnRunning} style={{ background: "none", border: "none", color: "#93c5fd", cursor: turnRunning ? "not-allowed" : "pointer", fontSize: "10px", padding: 0 }}>
+                              Set target
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.45)", marginTop: "5px", lineHeight: 1.4 }}>
+                      A group marches on one target together: the strongest army leads, and the rest stay close and join its battles.
+                    </div>
+                  )}
                 </div>
 
                 {/* Marked regions: one shared list (world.armyObjectives) that

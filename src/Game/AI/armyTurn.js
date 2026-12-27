@@ -23,6 +23,7 @@
 // handed in, `rng` fixes the random rolls for a test. Loads under plain Node.
 
 import { addGameDays, diffGameDays, parseGameDate } from "../../runtime/gameDates.js";
+import { ARMY_FRONT_MODES, makeArmyFront, normalizeArmyFront, normalizeArmyFronts } from "../../runtime/armyFronts.js";
 import {
   DEPOT_MODE_LEAST_MEN,
   DEPOT_MODE_KEYS,
@@ -561,6 +562,57 @@ export const orderArmyDepot = (world, { country = "", mode = "half", lng = null,
 
 export const cancelArmyDepot = (world, { country = "", depotId = "" } = {}) => cancelDepot(world, { country, depotId });
 
+// ---- player army groups -----------------------------------------------------------------
+// A player groups their ready armies into one front with one goal. The armies
+// then march on that goal together (Game/AI/armyField.js); a single army with
+// its own order still follows that order. These helpers return a new world.
+export const groupPlayerArmies = (world, { country = "", mode = "advance", name = "" } = {}) => {
+  const own = clean(country);
+  const key = fold(own);
+  if (!world || !key) return { ok: false, world, error: "No country to group." };
+  const fronts = normalizeArmyFronts(world.armyFronts);
+  const already = new Set(fronts.flatMap((front) => front.armyIds));
+  const armyIds = normalizeArmies(world.armies)
+    .filter((army) => fold(army.owner) === key && army.status !== "routed" && !already.has(army.id))
+    .map((army) => army.id);
+  if (!armyIds.length) return { ok: false, world, error: "All your ready armies are already in a group." };
+  const chosen = ARMY_FRONT_MODES.includes(clean(mode).toLowerCase()) ? clean(mode).toLowerCase() : "advance";
+  const front = makeArmyFront({
+    id: `front-${key}-${fronts.length + 1}-${armyIds.length}`,
+    name: clean(name) || `${own} army group`,
+    owner: own,
+    mode: chosen,
+    goal: null,
+    auto: false,
+    armyIds,
+  });
+  if (!front) return { ok: false, world, error: "The group could not be formed." };
+  return { ok: true, world: { ...world, armyFronts: [...fronts, front] }, front };
+};
+
+// Changes one of the player's groups: its mode, or a new goal under `lng`/`lat`.
+export const setArmyFront = (world, { country = "", frontId = "", mode, goal = undefined } = {}) => {
+  const key = fold(country);
+  const id = clean(frontId);
+  const fronts = normalizeArmyFronts(world?.armyFronts);
+  let changed = false;
+  const next = fronts.map((front) => {
+    if (front.id !== id || fold(front.owner) !== key) return front;
+    changed = true;
+    const nextMode = mode === undefined ? front.mode : (ARMY_FRONT_MODES.includes(clean(mode).toLowerCase()) ? clean(mode).toLowerCase() : front.mode);
+    const nextGoal = goal === undefined ? front.goal : (goal === null ? null : (normalizeArmyFront({ ...front, goal }).goal || front.goal));
+    return { ...front, mode: nextMode, goal: nextGoal };
+  });
+  return { ok: changed, world: changed ? { ...world, armyFronts: next } : world };
+};
+
+export const removeArmyFront = (world, { country = "", frontId = "" } = {}) => {
+  const key = fold(country);
+  const id = clean(frontId);
+  const fronts = normalizeArmyFronts(world?.armyFronts);
+  return { ...world, armyFronts: fronts.filter((front) => !(front.id === id && fold(front.owner) === key)) };
+};
+
 // The nearest named place to a spot, for a battle's name and where an army is.
 // `country` is the country the place belongs to (its ground).
 const nearestPlace = (places, point) => {
@@ -970,6 +1022,31 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], ci
     }
   }
 
+  // ---- army groups ----------------------------------------------------------------------
+  // Every AI country at war gets one automatic group: its armies march on the
+  // enemy's home together instead of each chasing its own nearest target. The
+  // player forms groups from the Forces panel; their groups are never touched.
+  let fronts = normalizeArmyFronts(world.armyFronts);
+  if (sides.size) {
+    for (const [key, side] of sides) {
+      if (playerCountry && fold(side.name) === fold(playerCountry)) continue;
+      if (fronts.some((front) => front.auto && fold(front.owner) === key)) continue;
+      const mine = armies.filter((army) => fold(army.owner) === key && army.status !== "routed");
+      if (!mine.length) continue;
+      const enemyName = [...(side.enemyNames ?? new Map()).values()][0] || "";
+      const enemyHome = enemyName ? homeOf(world, enemyName, places) : null;
+      const front = makeArmyFront({
+        id: `front-${key}-${toDate || "war"}`,
+        name: `${side.name} field force`,
+        owner: side.name,
+        mode: "advance",
+        goal: enemyHome ? { lng: enemyHome.lng, lat: enemyHome.lat, regionId: enemyHome.regionId, regionName: enemyHome.regionName } : null,
+        auto: true,
+      });
+      if (front) fronts.push(front);
+    }
+  }
+
   // ---- march, fight, rest, siege: day by day ---------------------------------------------
   // Each day of the period the armies move one day's march, enemies in reach
   // fight, routed armies rest at their rally point and besiegers press their
@@ -1146,6 +1223,7 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], ci
     armies: surviving,
     armyBattles: battles.slice(-MAX_ARMY_BATTLES),
     ...(depots.length || list(world.armyDepots).length ? { armyDepots: depots } : {}),
+    ...(fronts.length || list(world.armyFronts).length ? { armyFronts: fronts } : {}),
     ...(field.timeline?.frames?.length ? { armyTimeline: field.timeline } : {}),
     ...(sieges.length || list(world.armySieges).length ? { armySieges: sieges } : {}),
     ...(field.wearinessChanged ? { warWeariness: field.weariness } : {}),

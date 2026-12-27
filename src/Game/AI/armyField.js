@@ -65,6 +65,7 @@ import {
 } from "../../runtime/armies.js";
 import { normalizeWarWeariness, wearinessOf } from "../../runtime/warWeariness.js";
 import { accessCountriesOf, makeCountryLookup, routeWithAccess, segmentAllowed } from "../../runtime/armyAccess.js";
+import { ARMY_FRONT_ARRIVED_KM, ARMY_FRONT_SUPPORT_KM, frontForArmy, frontLeadOf, frontNeedsCatchUp, normalizeArmyFronts } from "../../runtime/armyFronts.js";
 import {
   ARMY_BLOCKADE_ATTRITION_SHARE,
   ARMY_BLOCKADE_WEARINESS_PER_DAY,
@@ -877,9 +878,13 @@ export const runArmyField = ({
         if (!sameSide(main, other)) continue;
         const km = distanceKm(midpoint, { lng: other.lng, lat: other.lat });
         if (km > reinforceKmFor(main, other)) continue;
-        out.push({ other, km });
+        // Armies of the same group answer first; the rest by distance.
+        const frontsNow = normalizeArmyFronts(world.armyFronts);
+        const mainFront = frontForArmy(frontsNow, main);
+        const mate = Boolean(mainFront && frontForArmy(frontsNow, other)?.id === mainFront.id);
+        out.push({ other, km, mate });
       }
-      return out.sort((a, b) => a.km - b.km).slice(0, ARMY_REINFORCEMENTS_MOST).map((entry) => entry.other);
+      return out.sort((a, b) => (Number(b.mate) - Number(a.mate)) || a.km - b.km).slice(0, ARMY_REINFORCEMENTS_MOST).map((entry) => entry.other);
     };
     const attackerHelpers = joinersFor(army);
     const defenderHelpers = joinersFor(enemy);
@@ -1306,6 +1311,37 @@ export const runArmyField = ({
     }
     // The marked regions the player's armies with that order go for today.
     const objectiveTargets = objectiveTargetsFor();
+    // Army groups (runtime/armyFronts.js): one plan per group for the day. The
+    // strongest ready army leads; the rest march on the same goal, and one
+    // that falls more than ARMY_FRONT_SUPPORT_KM behind closes up first.
+    const armyFronts = normalizeArmyFronts(world.armyFronts);
+    const groupTargets = new Map();
+    for (const front of armyFronts) {
+      const members = [...byId.values()].filter((army) => !fallen.has(army.id) && frontForArmy(armyFronts, army)?.id === front.id);
+      if (!members.length) continue;
+      const lead = frontLeadOf(front, members, armyStrength);
+      for (const army of members) {
+        const ownPoint = { lng: army.lng, lat: army.lat };
+        if (!lead || front.mode === "hold") {
+          groupTargets.set(army.id, { hold: true });
+          continue;
+        }
+        const leadPoint = { lng: lead.lng, lat: lead.lat };
+        const toLead = distanceKm(ownPoint, leadPoint);
+        if (front.mode === "screen") {
+          if (army.id === lead.id || !frontNeedsCatchUp(army, lead, toLead)) groupTargets.set(army.id, { hold: true });
+          else groupTargets.set(army.id, { point: leadPoint });
+          continue;
+        }
+        if (!front.goal) { groupTargets.set(army.id, { hold: true }); continue; }
+        if (army.id === lead.id || !frontNeedsCatchUp(army, lead, toLead)) {
+          if (distanceKm(ownPoint, front.goal) <= ARMY_FRONT_ARRIVED_KM) groupTargets.set(army.id, { hold: true });
+          else groupTargets.set(army.id, { point: front.goal });
+        } else {
+          groupTargets.set(army.id, { point: leadPoint });
+        }
+      }
+    }
     // march one day
     for (const original of armies) {
       const army = byId.get(original.id);
@@ -1483,6 +1519,30 @@ export const runArmyField = ({
           const rest = route.slice(index);
           byId.set(army.id, { ...here, route: rest, orderTarget: rest[rest.length - 1], marchTo: rest[0], status: "marching" });
         }
+        continue;
+      }
+      // An army in a group with no order of its own follows the group plan.
+      const group = army.order === "attack" ? null : groupTargets.get(army.id);
+      if (group) {
+        if (group.hold) {
+          if (army.marchTo || army.status === "marching") {
+            byId.set(army.id, { ...army, marchTo: null, status: army.status === "marching" ? "ready" : army.status });
+          }
+          continue;
+        }
+        const stepped = stepTo(army, myPoint, group.point, myStep, "");
+        const moved = stepped.point;
+        const place = nearestPlace(places, moved);
+        byId.set(army.id, {
+          ...army,
+          lng: moved.lng,
+          lat: moved.lat,
+          marchTo: stepped.voyage ? null : { lng: (stepped.next || group.point).lng, lat: (stepped.next || group.point).lat },
+          ...(stepped.route?.length ? { route: stepped.route } : { route: [] }),
+          status: stepped.blocked ? "ready" : "marching",
+          ...(stepped.voyage ? { seaVoyage: stepped.voyage } : {}),
+          ...(place && !stepped.voyage ? { regionId: place.regionId, regionName: place.regionName } : {}),
+        });
         continue;
       }
       let target = null;

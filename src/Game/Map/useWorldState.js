@@ -11,6 +11,7 @@ import { noteMapMeasure } from "../../runtime/mapMeasure.js";
 import { normalizeArmyBattles } from "../../runtime/armies.js";
 import { normalizeArmyObjectives } from "../../runtime/armyObjectives.js";
 import { normalizeArmyDepots } from "../../runtime/armyDepots.js";
+import { normalizeArmyFronts } from "../../runtime/armyFronts.js";
 
 // Map-facing world store — R5.0 event-driven edition.
 //
@@ -221,6 +222,8 @@ const deriveMapState = (state) => ({
   armies: Array.isArray(state?.armies) ? state.armies : EMPTY_ARRAY,
   // Depots where the player's country calls men up (runtime/armyDepots.js).
   armyDepots: Array.isArray(state?.armyDepots) ? normalizeArmyDepots(state.armyDepots) : EMPTY_ARRAY,
+  // Army groups (runtime/armyFronts.js): one plan and one goal for several armies.
+  armyFronts: Array.isArray(state?.armyFronts) ? normalizeArmyFronts(state.armyFronts) : EMPTY_ARRAY,
   // Read through the normalizer so a saved battle whose verdict was wrong
   // (a false Stalemate after a one-sided fight) shows its corrected verdict
   // and story at once, before any turn is skipped.
@@ -272,6 +275,7 @@ const sameMapState = (prev, next) =>
   prev.wars === next.wars &&
   prev.armies === next.armies &&
   prev.armyDepots === next.armyDepots &&
+  prev.armyFronts === next.armyFronts &&
   prev.armyBattles === next.armyBattles &&
   prev.armyOccupations === next.armyOccupations &&
   prev.armySieges === next.armySieges &&
@@ -320,6 +324,9 @@ const stabilizeMapStateReferences = (prev, next) => {
     armyDepots: areEqualStructured(prev.armyDepots, next.armyDepots)
       ? prev.armyDepots
       : next.armyDepots,
+    armyFronts: areEqualStructured(prev.armyFronts, next.armyFronts)
+      ? prev.armyFronts
+      : next.armyFronts,
     armyBattles: areEqualStructured(prev.armyBattles, next.armyBattles)
       ? prev.armyBattles
       : next.armyBattles,

@@ -11,7 +11,7 @@ import { MUSTER_START_SHARE, createArmy, normalizeArmies, setArmyOrder } from ".
 import { accessCountriesOf, routeWithAccess } from "../../runtime/armyAccess.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { toggleArmyObjective } from "../../runtime/armyObjectives.js";
-import { fieldForceFor, manpowerStateFor } from "../AI/armyTurn.js";
+import { fieldForceFor, manpowerStateFor, setArmyFront } from "../AI/armyTurn.js";
 import { warfareOf } from "../../runtime/warSettings.js";
 import { mutateWorldState, readWorldState } from "../../runtime/gameState.js";
 import { saveSettledStructure } from "../../runtime/structurePlacement.js";
@@ -1255,6 +1255,26 @@ const WorldMap = ({ isGlobe = false }) => {
         nextArmies[index] = nextArmy;
         return { ...world, armies: nextArmies };
       }).catch((error) => logDebugEvent("warn", "[army] Advance order failed.", error));
+      return;
+    }
+
+    // Set an army group's goal where the player clicks (Forces panel -> Army
+    // groups -> Set target): the clicked point and its nearest place name.
+    if (mode.kind === "army-front-goal") {
+      clearInteractionMode();
+      const frontId = String(mode.params?.frontId ?? "");
+      const owner = String(mode.params?.owner || getPlayerCode() || "");
+      if (!frontId || !owner) return;
+      const place = resolveRegionHit();
+      void mutateWorldState((world) => {
+        const result = setArmyFront(world, {
+          country: owner,
+          frontId,
+          mode: "advance",
+          goal: { lng: clicked.lng, lat: clicked.lat, regionId: place?.regionId || "", regionName: place?.regionName || "" },
+        });
+        return result.ok ? result.world : world;
+      }).catch((error) => logDebugEvent("warn", "[army] Group target failed.", error));
       return;
     }
 

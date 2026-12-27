@@ -56,18 +56,23 @@ const NEW_UPDATES = [
   {
     // Mobilisation at depots: men gather at a place on own land over days and
     // form a corps when the depot is full (runtime/armyDepots.js,
-    // Game/AI/armyTurn.js, GameUI/forces.jsx).
+    // Game/AI/armyTurn.js, GameUI/forces.jsx). Army groups: several armies
+    // with one goal and one plan, linked by a dashed front line on the map
+    // (runtime/armyFronts.js, Game/AI/armyField.js, Map/ArmyLayer.jsx).
     id: "2026-12-mobilise-at-depots",
     kind: "minor",
     date: "2026-12-27",
     banners: [
       {
-        title: "Mobilise at depots, not in one day",
+        title: "Mobilise at depots, and march as army groups",
         items: [
           "New armies no longer appear in a single day. You choose a place on your own land and a size: Reserves, Half or Full.",
           "Men gather at that depot day by day. A corps forms there, at full strength, when the depot is full. A quick reserve call-up takes days, and a full corps takes weeks.",
           "The Forces panel shows each active depot with a progress bar and the days left. You can stop a depot at any time and its men go back to your reserve.",
           "Your rivals follow the same rule, so a war now takes time to raise an army.",
+          "Army groups: form a group from your ready armies in the Forces panel and set its target on the map. The strongest army leads, and the rest march on the same target together. A group can Advance on its target, Hold its ground, or Screen the lead.",
+          "A straggler that falls far behind its group closes up on the lead first. Armies of one group answer each other's call for help before other nearby allies, and a defeated army falls back on its own while the next strongest takes over the group.",
+          "A dashed line on the map links the armies of one group and shows where the group is heading. Your rivals group their armies too.",
         ],
       },
     ],

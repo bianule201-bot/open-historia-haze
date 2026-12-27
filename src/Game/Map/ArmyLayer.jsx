@@ -22,6 +22,7 @@ import { Source, Layer, useMap } from "react-map-gl/maplibre";
 import { getNationColors } from "../../runtime/assets.js";
 import { armyMen } from "../../runtime/armies.js";
 import { normalizeArmyObjectives } from "../../runtime/armyObjectives.js";
+import { frontForArmy, normalizeArmyFronts } from "../../runtime/armyFronts.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { eraOf } from "../../runtime/unitMotion.js";
 import { eraSettingOf } from "../../runtime/warSettings.js";
@@ -53,6 +54,7 @@ const LAYERS = [
   "armies-siege-line",
   "armies-siege-arc-casing",
   "armies-siege-arc-line",
+  "armies-front-line",
   "armies-arrow-casing",
   "armies-arrow-line",
   "armies-arrow-head",
@@ -95,7 +97,38 @@ const reachRing = (place, km, steps = 48) => {
 };
 
 const ArmiesLayer = () => {
-  const { armies, wars = [], polityOverrides, armySieges = [], armyObjectives = [] } = useWorldState();
+  const { armies, wars = [], polityOverrides, armySieges = [], armyObjectives = [], armyFronts = [] } = useWorldState();
+  // A dashed front line links the armies of one group, in marching order, and
+  // ends at the group's goal (runtime/armyFronts.js).
+  const frontData = useMemo(() => {
+    const fronts = normalizeArmyFronts(armyFronts);
+    if (!fronts.length || !Array.isArray(armies) || !armies.length) return null;
+    const features = [];
+    for (const front of fronts) {
+      const points = armies
+        .filter((army) => army && army.status !== "routed" && frontForArmy(fronts, army)?.id === front.id && Number.isFinite(Number(army.lng)) && Number.isFinite(Number(army.lat)))
+        .map((army) => [Number(army.lng), Number(army.lat)]);
+      if (!points.length) continue;
+      const chain = [points.shift()];
+      while (points.length) {
+        const last = chain[chain.length - 1];
+        let best = 0;
+        let bestKm = Infinity;
+        points.forEach((point, index) => {
+          const dx = (point[0] - last[0]) * Math.cos((last[1] * Math.PI) / 180) * 111.32;
+          const dy = (point[1] - last[1]) * 110.57;
+          const km = dx * dx + dy * dy;
+          if (km < bestKm) { bestKm = km; best = index; }
+        });
+        chain.push(points.splice(best, 1)[0]);
+      }
+      if (front.goal && front.mode === "advance") chain.push([Number(front.goal.lng), Number(front.goal.lat)]);
+      if (chain.length >= 2) {
+        features.push({ type: "Feature", properties: { id: front.id }, geometry: { type: "LineString", coordinates: chain } });
+      }
+    }
+    return features.length ? { type: "FeatureCollection", features } : null;
+  }, [armies, armyFronts]);
   const date = useRuntimeState("game", selectDate);
   const eraSetting = useRuntimeState("world", selectEraSetting);
   // The soldier marker follows the game's age: ancient, black powder,
@@ -538,6 +571,23 @@ const ArmiesLayer = () => {
               "icon-offset": [0, 26],
               "icon-allow-overlap": true,
               "icon-ignore-placement": true,
+            }}
+          />
+        </Source>
+      ) : null}
+
+      {frontData ? (
+        <Source id="armies-front-source" type="geojson" data={frontData}>
+          <Layer
+            id="armies-front-line"
+            type="line"
+            minzoom={ARMY_BLOCK_MIN_ZOOM}
+            layout={{ "line-cap": "round", "line-join": "round" }}
+            paint={{
+              "line-color": "rgba(247, 246, 240, 0.8)",
+              "line-width": 2,
+              "line-dasharray": [1.6, 1.6],
+              "line-opacity": 0.8,
             }}
           />
         </Source>
