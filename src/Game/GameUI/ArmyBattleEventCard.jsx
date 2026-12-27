@@ -11,6 +11,7 @@ import React from "react";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
 import { openArmyBattle } from "../Selection/Armies.jsx";
 import { watchBattleFx } from "../Map/battleFxStore.js";
+import { getPlayerCode } from "../Map/unitsController.js";
 
 const VERDICT_COLORS = Object.freeze({
   "Decisive victory": "#fcd34d",
@@ -192,7 +193,17 @@ export const ArmyBattleEventCard = ({ battle, event = null, lookups = null, foot
   const verdictLabel = clean(battle.verdict?.label);
   const verdictLine = clean(battle.verdict?.line);
   const summary = clean(battle.summary);
-  const stampColor = VERDICT_COLORS[verdictLabel] || "#e5e7eb";
+  // The stamp tells the player's own result when the player's country fought:
+  // a defeat for the player's side is not shown under the winner's word.
+  const playerCode = getPlayerCode();
+  const playerSide = playerCode
+    ? [attacker, defender].find((side) => clean(side?.country).toLowerCase() === clean(playerCode).toLowerCase()) ?? null
+    : null;
+  const playerLost = Boolean(playerSide && playerSide.outcome !== "victory");
+  const stampLabel = playerSide
+    ? (playerLost ? (clean(battle.verdict?.loserLabel) || "Defeat") : (verdictLabel || "Victory"))
+    : verdictLabel;
+  const stampColor = playerLost ? "#f87171" : (VERDICT_COLORS[stampLabel] || VERDICT_COLORS[verdictLabel] || "#e5e7eb");
   const joinedCount = [...(attacker.reinforcements ?? []), ...(defender.reinforcements ?? [])].length;
   const filed = event?.filed && typeof event.filed === "object" ? event.filed : null;
 
@@ -202,7 +213,7 @@ export const ArmyBattleEventCard = ({ battle, event = null, lookups = null, foot
   };
   const watch = () => {
     if (lookups && typeof lookups.watchArmyBattle === "function") lookups.watchArmyBattle(battle);
-    else if (battle.id) watchBattleFx(battle.id);
+    else if (battle.id) watchBattleFx(battle.id, battle);
   };
 
   return (
@@ -237,9 +248,9 @@ export const ArmyBattleEventCard = ({ battle, event = null, lookups = null, foot
           ) : null}
           {event?.source === "fallback" ? <span style={{ ...pillStyle, color: "var(--oh-ui-text, #bfdbfe)" }}>Fallback</span> : null}
         </div>
-        {verdictLabel ? (
+        {stampLabel ? (
           <span
-            aria-label={verdictLabel}
+            aria-label={stampLabel}
             style={{
               border: `2px solid ${stampColor}`,
               borderRadius: "6px",
@@ -254,7 +265,7 @@ export const ArmyBattleEventCard = ({ battle, event = null, lookups = null, foot
               whiteSpace: "nowrap",
             }}
           >
-            {verdictLabel}
+            {stampLabel}
           </span>
         ) : null}
       </div>

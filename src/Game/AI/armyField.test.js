@@ -78,10 +78,10 @@ test("an advance order follows its waypoints in turn, then ends in hold", () => 
   assert.equal(arrived.orderTarget, null);
 });
 
-test("a second advance click adds a waypoint; another order clears the road; an order rouses a routed army", () => {
+test("a second advance click adds a waypoint; another order clears the road; an order keeps a routed army routed", () => {
   const base = normalizeArmies([prussian("p-1", { status: "routed" })])[0];
   const first = setArmyOrder(base, "advance", { lng: 8, lat: 50, date: "1900-01-01" });
-  assert.equal(first.status, "ready", "the player's order rouses a routed army");
+  assert.equal(first.status, "routed", "an order does not make a routed army ready");
   assert.deepEqual(first.route, [{ lng: 8, lat: 50 }]);
   assert.deepEqual(first.orderTarget, { lng: 8, lat: 50 });
   const second = setArmyOrder(first, "advance", { lng: 9.5, lat: 51, date: "1900-01-02" });
@@ -112,14 +112,14 @@ test("a routed army rests and recovers its men, and is ready again after 30 days
   assert.equal(resting.restDays, 5);
   assert.equal(armyMen(resting), 6000 + 5 * 360, "3% of its full strength in men back each day");
   const events = armyTurnEvents(world, five, { date: "1900-01-06" });
-  assert.ok(events.some((event) => /rests at/.test(event.title)), "the timeline says the army rests");
+  assert.equal(events.some((event) => /rests at/.test(event.title)), false, "no separate short event for a resting army");
   const done = runArmyTurn(five, { fromDate: "1900-01-06", toDate: "1900-02-05", places: [places[0]], rng: fixedRng() });
   const ready = done.armies.find((entry) => entry.id === "p-1");
   assert.equal(ready.status, "ready", "after 30 days of rest the army is ready again");
   assert.equal(ready.restDays, 0);
   assert.equal(armyMen(ready), Math.min(12000, 6000 + ARMY_REST_DAYS * 360));
   const readyEvents = armyTurnEvents(five, done, { date: "1900-02-05" });
-  assert.ok(readyEvents.some((event) => /is ready again/.test(event.title)), "the timeline says the army is ready again");
+  assert.equal(readyEvents.some((event) => /is ready again/.test(event.title)), false, "no separate short event for an army ready again");
   // recoverArmy never goes past its full strength.
   let grown = normalizeArmies([prussian("q-1", { divisions: [{ id: "q", type: "infantry", men: 11000 }], authorizedMen: 12000 })])[0];
   for (let day = 0; day < 10; day += 1) grown = recoverArmy(grown, 1);

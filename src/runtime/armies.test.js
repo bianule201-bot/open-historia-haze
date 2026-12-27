@@ -323,6 +323,22 @@ test("orders are kept on the army, with the commander's reply, and survive the n
   assert.deepEqual(keptAdvance.orderTarget, { lng: 8.5, lat: 50.1 });
 });
 
+test("a routed army stays routed when it is given an order", () => {
+  const routed = prussian({ status: "routed", restDays: 7 });
+  const orders = [
+    ["hold", {}],
+    ["dig", {}],
+    ["advance", { lng: 8.5, lat: 50.1 }],
+    ["attack", { targetArmyId: "france-11", targetName: "11th French Army", targetLng: 2.35, targetLat: 48.85 }],
+  ];
+  for (const [type, context] of orders) {
+    const ordered = setArmyOrder(routed, type, context);
+    assert.equal(ordered.status, "routed", `${type}: the army stays routed`);
+    assert.equal(ordered.restDays, 7, `${type}: its rest days are kept`);
+    assert.match(ordered.orderReply, /shaken/, `${type}: the commander still answers`);
+  }
+});
+
 test("experience levels raise strength and battles give experience", () => {
   const base = prussian();
   const seasoned = prussian({ xp: 30 });

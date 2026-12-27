@@ -25,6 +25,24 @@ export const historyEntryCoversDate = (entry, date) => {
     return wanted === cleanText(entry?.date) || wanted === to || wanted === from;
 };
 
+// Links a canonical event written between turns (a peace treaty) to the turn
+// record whose dates cover it, so the Events panel shows it. When no record
+// covers the event date, the event id goes on the latest turn record. Pure.
+export const linkEventToTurnHistory = (worldInput, event) => {
+    const id = cleanText(event?.id);
+    if (!id || !worldInput || typeof worldInput !== "object") return { changed: false, world: worldInput };
+    const history = Array.isArray(worldInput.simulationHistory) ? worldInput.simulationHistory.slice() : [];
+    if (!history.length) return { changed: false, world: worldInput };
+    const date = cleanText(event?.date);
+    const covered = date ? history.findIndex((entry) => historyEntryCoversDate(entry, date)) : -1;
+    const index = covered >= 0 ? covered : 0;
+    const entry = history[index];
+    const ids = Array.isArray(entry?.eventIds) ? entry.eventIds : [];
+    if (ids.some((existing) => cleanText(existing) === id)) return { changed: false, world: worldInput };
+    history[index] = { ...entry, eventIds: [...ids, id] };
+    return { changed: true, world: { ...worldInput, simulationHistory: history } };
+};
+
 export const isManualTimelineEvent = (event) => {
     const source = cleanText(event?.source).toLowerCase();
     const id = cleanText(event?.id).toLowerCase();

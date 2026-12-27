@@ -401,9 +401,7 @@ test("a routed army cut off far from home heads for the nearest own or allied la
   assert.ok(routed.marchTo && distanceKm(routed.marchTo, farPlaces[0]) < distanceKm({ lng: 9.0, lat: 41.0 }, farPlaces[0]), "its arrow ends nearer Spain than where it stood");
   assert.match(armiesPromptBlock(after, { gameDate: "2016-06-01" }), /1st Spain Army \([^)]*routed \(falling back to regroup toward Cataluña, cannot fight or take ground\)\) at Sardegna/);
   const events = armyTurnEvents(world, after, { date: "2016-06-01" });
-  const fallback = events.find((event) => /1st Spain Army falls back/.test(event.title));
-  assert.ok(fallback, "the turn's timeline says the army falls back");
-  assert.match(fallback.description, /falls back toward Cataluña to regroup/);
+  assert.equal(events.some((event) => /1st Spain Army falls back/.test(event.title)), false, "no separate short event for a routed army falling back");
 });
 
 test("an advance order ends in hold when the army reaches the spot", () => {
@@ -534,10 +532,26 @@ test("the turn's armies report their battles, occupations and new armies as time
   assert.equal(battle.places[0].kind, "region");
   assert.equal(battle.places[0].regionId, "REG_BOHEMIA");
   assert.deepEqual(battle.impacts, {}, "the world is already changed; the event carries no impacts");
-  const raised = events.filter((event) => /raises/.test(event.title));
-  assert.ok(raised.length >= 1, "new armies are listed");
-  // Nothing new: no events.
-  assert.deepEqual(armyTurnEvents(after, runArmyTurn(after, { fromDate: "1866-07-02", toDate: "1866-07-03", places, rng: fixedRng(0.5) }), { date: "1866-07-03" }).filter((event) => /arms/.test(event.title)), []);
+  // New armies and other short army life-cycle happenings are not separate events.
+  assert.equal(events.some((event) => /raises|falls back|rests at|is ready again|is destroyed|disbands/.test(event.title)), false, "no short army life-cycle events");
+  // The battle event still tells a routed or destroyed army, and an occupation.
+  assert.match(battle.description, /is routed: it falls back to regroup|is destroyed/);
+});
+
+test("a province taken in a battle is occupied on that day, not at the end of the turn", () => {
+  const world = warWorld({
+    regionOwnershipOverrides: { REG_PRUSSIA: "Prussia", REG_FRANCE: "France", REG_BOHEMIA: "France" },
+    armies: [
+      { id: "p-1", name: "1st Prussia Army", owner: "Prussia", commander: "General von Stein", lng: 15.0, lat: 50.0, regionId: "REG_BOHEMIA", regionName: "Bohemia", divisions: [{ id: "p-inf", type: "infantry", men: 12000 }], quality: 70 },
+      { id: "f-1", name: "1st France Army", owner: "France", commander: "General Moreau", lng: 15.05, lat: 50.0, regionId: "REG_BOHEMIA", regionName: "Bohemia", divisions: [{ id: "f-inf", type: "infantry", men: 8000 }], quality: 60 },
+    ],
+  });
+  const after = runArmyTurn(world, { fromDate: "1866-07-01", toDate: "1866-07-10", places, rng: fixedRng(0.5) });
+  const battle = after.armyBattles.at(-1);
+  const occupation = (after.armyOccupations ?? [])[0];
+  assert.ok(battle && occupation, "a battle took the province");
+  assert.equal(occupation.since, battle.date, "the occupation is dated the day of the battle");
+  assert.notEqual(occupation.since, "1866-07-10", "not the end of the period");
 });
 
 test("the army turn's rng is the same for the same seed and differs for another", () => {
@@ -560,6 +574,9 @@ test("the skip's prompt lists the named armies only in the army war style", () =
   assert.match(block, /- Prussia: 1st Prussia Army \(12000 men, Green\) at Brandenburg \(lng 13\.00, lat 52\.50\)/);
   assert.match(block, /do not move them with unitOps/);
   assert.match(block, /Never write that a named army is stationed/);
+  assert.match(block, /Do not write events that narrate battles, sieges, city captures, blockades/);
+  assert.match(block, /The game writes those events itself, in its own set form/);
+  assert.doesNotMatch(block, /Name these armies in your events when they march or fight/);
   // The AI is told the date's period and how large a field army it allows.
   assert.match(block, /1866-07-01, in the period 1836 to 1945/);
   assert.match(block, /at most about 3,000,000 men in the field/);
@@ -784,9 +801,9 @@ test("a newly raised army musters: it starts under strength and fills up over th
     assert.ok(armyMen(done) <= done.authorizedMen, "an army never grows past its full strength");
     assert.equal(armyMuster(done).complete, true);
   }
-  // The timeline says a raised army musters.
+  // A raised army is not a separate short timeline event.
   const events = armyTurnEvents(warWorld(), first, { date: "1866-07-02" });
-  assert.match(events.find((event) => /raises/.test(event.title)).description, /musters toward a full strength/);
+  assert.equal(events.some((event) => /raises/.test(event.title)), false);
 });
 
 test("armies are disbanded after their country is no longer at war", () => {
@@ -800,13 +817,7 @@ test("armies are disbanded after their country is no longer at war", () => {
   const after = runArmyTurn(atPeace, { fromDate: "1866-07-07", toDate: "1866-07-08", places, rng: fixedRng(0.5) });
   assert.equal(after.armies.length, 0, "no army stays in the field after peace");
   const events = armyTurnEvents(atPeace, after, { date: "1866-07-08" });
-  const disbanded = events.filter((event) => /disbands its armies/.test(event.title));
-  assert.deepEqual(disbanded.map((event) => event.title).sort(), ["France disbands its armies", "Prussia disbands its armies"]);
-  assert.match(disbanded[0].description, /With no war left to fight/);
-  for (const event of disbanded) {
-    assert.equal(event.source, "army");
-    assert.deepEqual(event.impacts, {});
-  }
+  assert.equal(events.some((event) => /disbands its armies/.test(event.title)), false, "no separate short event for demobilisation");
   // A country still at war keeps its armies.
   const atWar = warWorld({
     armies: [{ id: "p-1", name: "1st Prussia Army", owner: "Prussia", lng: 13, lat: 52.5, order: "hold", divisions: [{ id: "p-inf", type: "infantry", men: 12000 }] }],

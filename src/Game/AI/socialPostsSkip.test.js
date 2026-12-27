@@ -128,8 +128,8 @@ test("social media is a feature a scenario or a game can switch off, on unless o
 });
 
 test("off, the dock has no Rostra button and closes up; on, it has", () => {
-  assert.deepEqual(dockLaunchers({ social: true }), ["chat", "actions", "social"]);
-  assert.deepEqual(dockLaunchers({ social: false }), ["chat", "actions"]);
+  assert.deepEqual(dockLaunchers({ social: true }), ["chat", "actions", "social", "war"]);
+  assert.deepEqual(dockLaunchers({ social: false }), ["chat", "actions", "war"]);
   const toolbar = read("../GameUI/chat.jsx");
   assert.match(toolbar, /const dock = useDockGeometry\(\);/);
   assert.match(toolbar, /width: dock\.width,/);

@@ -64,6 +64,16 @@ import {
   resolveBattle,
 } from "../../runtime/armies.js";
 import { normalizeWarWeariness, wearinessOf } from "../../runtime/warWeariness.js";
+import {
+  ARMY_BLOCKADE_ATTRITION_SHARE,
+  ARMY_BLOCKADE_WEARINESS_PER_DAY,
+  ARMY_OUT_OF_SUPPLY_SHARE,
+  ARMY_SEA_KM_PER_DAY,
+  ARMY_SEA_LOSS_SHARE,
+  ARMY_SEA_TURNBACK_RATIO,
+  crossesOpenWater,
+  isCoastal,
+} from "../../runtime/armyManoeuvre.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const fold = (value) => clean(value).toLowerCase();
@@ -73,13 +83,18 @@ const clamp = (value, least, most) => Math.min(most, Math.max(least, value));
 // The most battles one skip fights, from its length. A ceiling, not a plan:
 // battles happen only when armies really meet, and a longer skip leaves room
 // for the rest of the world's events. Past the cap, meeting armies stand off.
-export const battleCapForDays = (days) => {
+export const battleCapForDays = (days, armies = 0) => {
   const span = Number(days) || 0;
-  if (span <= 7) return 1;
-  if (span <= 30) return 3;
-  if (span <= 90) return 6;
-  if (span <= 180) return 8;
-  return 10;
+  let base;
+  if (span <= 7) base = 1;
+  else if (span <= 30) base = 3;
+  else if (span <= 90) base = 6;
+  else if (span <= 180) base = 8;
+  else base = 10;
+  // More armies in the field means more meetings: every eight field armies
+  // adds room for one more battle.
+  const extra = Math.floor(Math.max(0, Number(armies) || 0) / 8);
+  return base + extra;
 };
 
 // How far ahead of a falling-back army its rally point is looked for, past one
@@ -126,7 +141,12 @@ export const runArmyField = ({
   eventDates = [],
   tools = {},
 } = {}) => {
-  const { distanceKm, moveToward, retreatPoint, confinedRetreatPoint, nearestPlace, homeOf, retreatCountriesOf, meetingKm = 60 } = tools;
+  const {
+    distanceKm, moveToward, retreatPoint, confinedRetreatPoint, nearestPlace, homeOf, retreatCountriesOf,
+    meetingKm = 60, grid = null, inSupply = () => true, ownSeaPower = () => 0, enemySeaPower = () => 0,
+    blockadeShortage = () => 0,
+  } = tools;
+  const shortageOf = (country) => Math.min(1, Math.max(0, Number(blockadeShortage(country)) || 0));
   const atWar = (army) => sides.get(fold(army.owner)) ?? null;
   // A country's battle losses are reported to the manpower ledger
   // (Game/AI/armyTurn.js -> runtime/armyManpower.js): they are lost for good.
@@ -145,7 +165,11 @@ export const runArmyField = ({
   const stepDay = Number(tools.stepKm) > 0 ? tools.stepKm : 35;
   const gunpowder = clean(limits?.id) !== "before-1500";
   const battlesBefore = previousBattles.length;
-  const mostBattles = battleCapForDays(days);
+  const mostBattles = battleCapForDays(days, armies.length);
+  // Battles are spaced through the skip instead of spent on its first days:
+  // one battle a day at most, and at least `gapDays` between two battles.
+  const gapDays = Math.max(1, Math.floor(days / Math.max(1, mostBattles)));
+  let lastBattleDay = -1;
   const startDate = clean(fromDate);
   // The date the day ending at index `day` has: day 0 is the first day after
   // the skip began (fromDate + 1).
@@ -191,6 +215,8 @@ export const runArmyField = ({
     regionName: army.regionName,
     ...(army.marchTo ? { marchTo: { lng: army.marchTo.lng, lat: army.marchTo.lat } } : {}),
     marchToName: army.marchToName,
+    supply: army.supply === "out" ? "out" : "in",
+    ...(army.seaVoyage ? { seaVoyage: { ...army.seaVoyage } } : {}),
     order: army.order,
     orderTargetArmyId: army.orderTargetArmyId,
     orderTargetName: army.orderTargetName,
@@ -225,6 +251,9 @@ export const runArmyField = ({
     weariness = normalizeWarWeariness([...weariness.filter((entry) => fold(entry.country) !== key), { country: name, value }]);
     wearinessChanged = true;
   };
+  // A blockade adds a little weariness each day; it is summed over the period
+  // and added once, so the daily shares are not rounded away to nothing.
+  const blockadeWeariness = new Map();
 
   // ---- the cities a siege can be made against: capitals and major cities ----
   const warCities = list(cities).map((city) => {
@@ -266,11 +295,48 @@ export const runArmyField = ({
     const out = [];
     for (const other of byId.values()) {
       if (other.id === army.id || fallen.has(other.id)) continue;
+      if (other.seaVoyage) continue;
       if (!side.enemies.has(fold(other.owner))) continue;
       out.push(other);
     }
     return out;
   };
+
+  // ---- sea and land (runtime/armyManoeuvre.js) ------------------------------------------
+  // An army walks on land and may cross only a narrow strait. Open water needs
+  // a voyage: started from a coast by a country with a navy, and turned back
+  // when the enemy at sea is much stronger.
+  const canSail = (army) => Boolean(grid && ownSeaPower(army) > 0
+    && isCoastal(grid, { lng: army.lng, lat: army.lat })
+    && enemySeaPower(army) <= ownSeaPower(army) * ARMY_SEA_TURNBACK_RATIO);
+  const reachableFrom = (army, point) => {
+    if (!grid || !point) return true;
+    const from = { lng: army.lng, lat: army.lat };
+    if (!crossesOpenWater(grid, from, point)) return true;
+    return canSail(army);
+  };
+  const voyageTo = (from, target, name = "") => ({
+    fromLng: from.lng,
+    fromLat: from.lat,
+    toLng: Number(target.lng),
+    toLat: Number(target.lat),
+    day: 0,
+    days: Math.max(1, Math.ceil(distanceKm(from, target) / ARMY_SEA_KM_PER_DAY)),
+    name: clean(name),
+  });
+  // One day's move toward `target`: a point on land, or a voyage when the
+  // target lies across open water, or no move when neither is possible.
+  const stepTo = (army, from, target, km, name = "") => {
+    const step = Math.max(1, Number(km) || stepDay);
+    const across = Boolean(grid && crossesOpenWater(grid, from, target));
+    if (!across) {
+      const proposed = moveToward(from, target, step);
+      if (!grid || !crossesOpenWater(grid, from, proposed)) return { point: onLand(proposed), voyage: null };
+    }
+    if (canSail(army)) return { point: { lng: from.lng, lat: from.lat }, voyage: voyageTo(from, target, name) };
+    return { point: onLand(from), voyage: null };
+  };
+  const stepFor = (army) => (army.supply === "out" ? Math.max(1, stepDay * 0.6) : stepDay);
 
   const countryAt = (point) => {
     const near = nearestPlace(places, point);
@@ -345,12 +411,11 @@ export const runArmyField = ({
     const targets = new Map();
     const key = fold(side.name);
     const ownLand = retreatCountriesOf(world, side.name);
-    const staffArmies = [...byId.values()]
+        const staffArmies = [...byId.values()]
       .filter((army) => (
-        !fallen.has(army.id) && army.status !== "routed" && fold(army.owner) === key
+        !fallen.has(army.id) && !army.seaVoyage && army.status !== "routed" && fold(army.owner) === key
         && !["hold", "dig", "retreat", "advance", "seize"].includes(army.order)
-      ))
-      .sort((one, two) => String(one.id).localeCompare(String(two.id)));
+      ))        .sort((one, two) => String(one.id).localeCompare(String(two.id)));
     if (!staffArmies.length) return targets;
     const takenArmies = new Set();
     const takenPlaces = new Set();
@@ -367,6 +432,7 @@ export const runArmyField = ({
       let bestKm = Infinity;
       for (const army of staffArmies) {
         if (strikerFor.has(army.id)) continue;
+        if (!reachableFrom(army, goal)) continue;
         const km = distanceKm({ lng: army.lng, lat: army.lat }, goal);
         if (km < bestKm || (km === bestKm && String(army.id) < String(pick?.id ?? ""))) {
           bestKm = km;
@@ -383,6 +449,10 @@ export const runArmyField = ({
         if (!side.enemies.has(fold(siege.besieger))) continue;
         if (!ownLand.has(fold(siege.owner))) continue;
         const raider = byId.get(siege.armyId);
+        const raiderPoint = raider && !fallen.has(raider.id) && raider.status !== "routed"
+          ? { lng: raider.lng, lat: raider.lat }
+          : { lng: siege.lng, lat: siege.lat };
+        if (!reachableFrom(army, raiderPoint)) continue;
         if (raider && !fallen.has(raider.id) && raider.status !== "routed") {
           targets.set(army.id, { lng: raider.lng, lat: raider.lat, kind: "army" });
         } else {
@@ -413,6 +483,7 @@ export const runArmyField = ({
       for (const other of byId.values()) {
         if (other.id === army.id || fallen.has(other.id) || takenArmies.has(other.id)) continue;
         if (other.status === "routed" || !side.enemies.has(fold(other.owner))) continue;
+        if (!reachableFrom(army, { lng: other.lng, lat: other.lat })) continue;
         if (!(mineStrength > 0 && mineStrength >= enemySideStrength(other) * ARMY_ENGAGE_SHARE)) continue;
         const km = distanceKm(myPoint, { lng: other.lng, lat: other.lat });
         if (km < enemyKm || (km === enemyKm && String(other.id) < String(enemyTarget?.id ?? ""))) {
@@ -442,6 +513,7 @@ export const runArmyField = ({
         const owner = clean(ownership[regionId]) || clean(entry.country);
         if (!owner || !side.enemies.has(fold(owner))) continue;
         if (takenPlaces.has(`place:${regionId}`)) continue;
+        if (!reachableFrom(army, at)) continue;
         const km = distanceKm(myPoint, at);
         if (km < placeKm || (km === placeKm && regionId < String(placeTarget?.regionId ?? ""))) {
           placeKm = km;
@@ -460,6 +532,7 @@ export const runArmyField = ({
         const enemyName = side.enemyNames.get(enemyKey) ?? enemyKey;
         const goal = enemyCapitalGoal(enemyKey, enemyName);
         if (!goal || takenPlaces.has(`place:${goal.regionId}`)) continue;
+        if (!reachableFrom(army, goal)) continue;
         const km = distanceKm(myPoint, goal);
         if (km < fallbackKm) {
           fallbackKm = km;
@@ -470,6 +543,11 @@ export const runArmyField = ({
         takenPlaces.add(`place:${fallback.regionId}`);
         targets.set(army.id, fallback);
       }
+    }
+    // A target across open water is skipped in favour of a reachable one.
+    for (const [id, target] of [...targets]) {
+      const army = byId.get(id);
+      if (army && target && !reachableFrom(army, target)) targets.delete(id);
     }
     return targets;
   };
@@ -519,7 +597,7 @@ export const runArmyField = ({
       helpers.sort((a, b) => b - a);
       return armyStrength(army) + helpers.slice(0, ARMY_REINFORCEMENTS_MOST).reduce((sum, entry) => sum + entry, 0);
     })();
-    const strongEnough = (point) => !(enemyStrengthAt(point) > myStrength);
+    const strongEnough = (point) => reachableFrom(army, point) && !(enemyStrengthAt(point) > myStrength);
     // A friendly army already taking a place or a city: standing at it, or an
     // occupation of ours already there.
     const friendNear = (point, km) => {
@@ -581,7 +659,10 @@ export const runArmyField = ({
   // the nearby friendly armies of either side that join in.
   const fightPair = (army, enemy, day = 0, dateStr = toDate) => {
     if (!army || !enemy || fallen.has(army.id) || fallen.has(enemy.id) || fought.has(army.id) || fought.has(enemy.id)) return;
+    if (army.seaVoyage || enemy.seaVoyage) return;
     if (battles.length - battlesBefore >= mostBattles) return; // the skip's battle cap: the armies stand off
+    // One battle a day at most, spaced through the skip.
+    if (lastBattleDay >= 0 && day - lastBattleDay < gapDays) return;
     if (!canFight(army, day)) return;
     if (enemy.status !== "routed" && !canFight(enemy, day)) return;
     fought.add(army.id);
@@ -633,6 +714,7 @@ export const runArmyField = ({
     takenIds.add(id);
     battle.id = id;
     battles.push(battle);
+    lastBattleDay = day;
 
     // The winner's army occupies the ground where it won, until peace at the
     // earliest (as before): the region must be held by the loser or by the
@@ -658,6 +740,7 @@ export const runArmyField = ({
             army: winnerArmy,
             lng: midpoint.lng,
             lat: midpoint.lat,
+            since: dateStr,
           });
         }
       }
@@ -809,6 +892,7 @@ export const runArmyField = ({
             army,
             lng: city.lng,
             lat: city.lat,
+            since: dateStr,
           });
         }
       }
@@ -930,6 +1014,89 @@ export const runArmyField = ({
     const battlesAtStart = battles.length;
     const siegesAtStart = sieges.length;
     const occupationsAtStart = list(occupationsNow()).length;
+    const siegeProgressAtStart = sieges.map((entry) => `${entry.city}|${entry.progress}`).join(";");
+    // ---- at sea: a voyage goes on, lands, or is turned back ------------------------------
+    for (const original of armies) {
+      const army = byId.get(original.id);
+      if (!army || fallen.has(army.id) || !army.seaVoyage) continue;
+      const voyage = army.seaVoyage;
+      const own = ownSeaPower(army);
+      const enemy = enemySeaPower(army);
+      if (enemy > own * ARMY_SEA_TURNBACK_RATIO) {
+        // Turned back by a stronger enemy at sea: the army returns home and loses men.
+        const beforeMen = armyMen(army);
+        const after = applySharedLossToArmy({ ...army, seaVoyage: null }, ARMY_SEA_LOSS_SHARE, { date: dateStr });
+        const lost = beforeMen - (after ? armyMen(after) : 0);
+        if (lost > 0) loseMen(army.owner, lost);
+        if (!after || armyMen(after) <= 0) {
+          fallen.add(army.id);
+          byId.delete(army.id);
+          continue;
+        }
+        const back = onLand({ lng: voyage.fromLng, lat: voyage.fromLat });
+        const place = nearestPlace(places, back);
+        byId.set(army.id, {
+          ...after,
+          lng: back.lng,
+          lat: back.lat,
+          ...(place ? { regionId: place.regionId, regionName: place.regionName } : {}),
+          seaVoyage: null,
+          marchTo: null,
+          marchToName: "",
+          status: after.status === "routed" ? "routed" : "ready",
+          orderReply: "The enemy at sea turned the crossing back. The army has returned to its coast.",
+        });
+        continue;
+      }
+      const nextDay = (voyage.day || 0) + 1;
+      if (nextDay >= voyage.days) {
+        const landed = onLand({ lng: voyage.toLng, lat: voyage.toLat });
+        const place = nearestPlace(places, landed);
+        byId.set(army.id, {
+          ...army,
+          lng: landed.lng,
+          lat: landed.lat,
+          ...(place ? { regionId: place.regionId, regionName: place.regionName } : {}),
+          seaVoyage: null,
+          marchTo: null,
+          marchToName: "",
+          status: army.status === "routed" ? "routed" : "ready",
+          orderReply: "The army has landed.",
+        });
+      } else {
+        byId.set(army.id, { ...army, seaVoyage: { ...voyage, day: nextDay }, status: "marching" });
+      }
+    }
+    // ---- supply: an army far from its side's land loses men and marches slower --------
+    // A country under blockade is short on land too: its armies lose a share of
+    // their men each day, and its war weariness rises.
+    for (const original of armies) {
+      const army = byId.get(original.id);
+      if (!army || fallen.has(army.id) || army.seaVoyage) continue;
+      const ok = inSupply(army);
+      const lack = shortageOf(army.owner);
+      if (ok && !(lack > 0)) {
+        if (army.supply === "out") byId.set(army.id, { ...army, supply: "in" });
+        continue;
+      }
+      const share = (ok ? 0 : ARMY_OUT_OF_SUPPLY_SHARE) + ARMY_BLOCKADE_ATTRITION_SHARE * lack;
+      const beforeMen = armyMen(army);
+      const after = applySharedLossToArmy({ ...army, supply: ok ? "in" : "out" }, share, { date: dateStr });
+      const lost = beforeMen - (after ? armyMen(after) : 0);
+      if (lost > 0) loseMen(army.owner, lost);
+      if (!after || armyMen(after) <= 0) {
+        fallen.add(army.id);
+        byId.delete(army.id);
+        continue;
+      }
+      byId.set(army.id, { ...after, supply: ok ? "in" : "out", status: army.status === "routed" ? "routed" : after.status });
+    }
+    for (const side of sides.values()) {
+      const lack = shortageOf(side.name);
+      if (!(lack > 0)) continue;
+      const key = fold(side.name);
+      blockadeWeariness.set(key, (blockadeWeariness.get(key) ?? 0) + ARMY_BLOCKADE_WEARINESS_PER_DAY * lack);
+    }
     // The staff sets each side's targets for the day before anyone moves, so
     // no two friendly armies march on the same army, province or capital.
     const staffTargets = new Map();
@@ -939,10 +1106,11 @@ export const runArmyField = ({
     // march one day
     for (const original of armies) {
       const army = byId.get(original.id);
-      if (!army || fallen.has(army.id)) continue;
+      if (!army || fallen.has(army.id) || army.seaVoyage) continue;
       const side = atWar(army);
       if (!side) continue;
       const myPoint = { lng: army.lng, lat: army.lat };
+      const myStep = stepFor(army);
       const enemies = enemyArmiesOf(army);
       // A routed or retreating army falls back, even with a hold or dig order.
       if (army.status === "routed" || army.order === "retreat") {
@@ -972,7 +1140,19 @@ export const runArmyField = ({
           byId.set(army.id, { ...army, lng: destination.lng, lat: destination.lat, ...(at ? { regionId: at.regionId, regionName: at.regionName } : {}), marchTo: null, marchToName: "", route: [], order: "", orderTarget: null, status: "ready", orderReply: "The army has fallen back and holds here." });
           continue;
         }
-        const moved = onLand(moveToward(myPoint, destination, stepDay));
+        const blocked = Boolean(grid && crossesOpenWater(grid, myPoint, destination));
+        if (routed && blocked) {
+          // Cut off from its own land by the sea: the army cannot walk home, so
+          // it rests where it stands, recovers, and is ready again in time.
+          const restDays = (army.restDays || 0) + 1;
+          let next = recoverArmy({ ...army, restDays, marchTo: null, marchToName: "" }, 1);
+          if (restDays >= ARMY_REST_DAYS) {
+            next = { ...next, status: "ready", restDays: 0, order: "", orderTarget: null, route: [], marchTo: null, marchToName: "", orderReply: "The army has rested and is ready again." };
+          }
+          byId.set(army.id, next);
+          continue;
+        }
+        const moved = blocked ? onLand(myPoint) : onLand(moveToward(myPoint, destination, myStep));
         const at = nearestPlace(places, moved);
         const to = nearestPlace(places, destination);
         byId.set(army.id, {
@@ -1001,16 +1181,18 @@ export const runArmyField = ({
           byId.set(army.id, { ...army, marchTo: null, marchToName: "", status: army.status === "marching" ? "ready" : army.status });
           continue;
         }
-        const moved = onLand(moveToward(myPoint, target, stepDay));
+        const stepped = stepTo(army, myPoint, target, myStep, target.name);
+        const moved = stepped.point;
         const place = nearestPlace(places, moved);
         byId.set(army.id, {
           ...army,
           lng: moved.lng,
           lat: moved.lat,
-          marchTo: { lng: target.lng, lat: target.lat },
+          marchTo: stepped.voyage ? null : { lng: target.lng, lat: target.lat },
           marchToName: clean(target.name) || clean(army.marchToName),
           status: "marching",
-          ...(place ? { regionId: place.regionId, regionName: place.regionName } : {}),
+          ...(stepped.voyage ? { seaVoyage: stepped.voyage } : {}),
+          ...(place && !stepped.voyage ? { regionId: place.regionId, regionName: place.regionName } : {}),
         });
         continue;
       }
@@ -1022,7 +1204,14 @@ export const runArmyField = ({
           byId.set(army.id, { ...army, order: "hold", status: "ready", marchTo: null, route: [] });
           continue;
         }
-        let remaining = stepDay;
+        // A waypoint across open water is reached by sea, if the army can sail.
+        if (grid && crossesOpenWater(grid, myPoint, route[0])) {
+          const last = route[route.length - 1];
+          const voyage = canSail(army) && reachableFrom(army, last) ? voyageTo(myPoint, last, army.marchToName) : null;
+          byId.set(army.id, { ...army, ...(voyage ? { seaVoyage: voyage, status: "marching" } : { status: "ready" }) });
+          continue;
+        }
+        let remaining = myStep;
         let position = myPoint;
         let index = 0;
         let arrived = false;
@@ -1061,15 +1250,17 @@ export const runArmyField = ({
       }
       if (!target) target = staffTargets.get(army.id) || null;
       if (!target) continue;
-      const moved = onLand(moveToward(myPoint, target, stepDay));
+      const stepped = stepTo(army, myPoint, target, myStep, target.name || target.regionName);
+      const moved = stepped.point;
       const place = nearestPlace(places, moved);
       byId.set(army.id, {
         ...army,
         lng: moved.lng,
         lat: moved.lat,
-        marchTo: { lng: target.lng, lat: target.lat },
+        marchTo: stepped.voyage ? null : { lng: target.lng, lat: target.lat },
         status: "marching",
-        ...(place ? { regionId: place.regionId, regionName: place.regionName } : {}),
+        ...(stepped.voyage ? { seaVoyage: stepped.voyage } : {}),
+        ...(place && !stepped.voyage ? { regionId: place.regionId, regionName: place.regionName } : {}),
       });
     }
 
@@ -1117,10 +1308,16 @@ export const runArmyField = ({
     stepSieges(day, dateStr);
     const dayChanged = battles.length !== battlesAtStart
       || sieges.length !== siegesAtStart
-      || list(occupationsNow()).length !== occupationsAtStart;
+      || list(occupationsNow()).length !== occupationsAtStart
+      || siegeProgressAtStart !== sieges.map((entry) => `${entry.city}|${entry.progress}`).join(";");
     if (day === days - 1 || (day + 1) % stride === 0 || timelineDays.has(day) || dayChanged) {
       recordFrame(day, dateStr);
     }
+  }
+
+  for (const side of sides.values()) {
+    const points = blockadeWeariness.get(fold(side.name)) ?? 0;
+    if (points > 0) addWeariness(side.name, points);
   }
 
   return {

@@ -3707,7 +3707,7 @@ const DateWidget = ({
                 if (!battle?.id) return;
                 // The battle plays in its own full-screen view: the map, its
                 // camera and this panel are left untouched.
-                watchBattleFx(battle.id);
+                watchBattleFx(battle.id, battle);
             },
         };
     }, [lookups, currentFocusContext, mapRef, documentReports, documentPlayer, worldStrikes, worldArmyBattles]);

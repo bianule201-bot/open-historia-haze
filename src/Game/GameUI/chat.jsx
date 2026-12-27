@@ -1706,11 +1706,13 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         .then((events) => appendThreadEvents(events))
                         .catch((error) => logDebugEvent("diplomacy", `Demand check on ${country.name}'s reply failed; nothing recorded.`, error));
                 }
-                // What the leader decided of peace with the player, its reply's
-                // hidden PEACE line: carried out by the game, its offer shown on
-                // this reply. No request: the line came with the reply.
-                if (peace && !isGroup) {
-                    void answerPeaceInChat({ speaker: country.name, line: peace, chatId: chat.id, messageId: leaderMessage.id })
+                // What the leader decided of peace with the player: its reply's
+                // hidden PEACE line, or clear acceptance in its visible words
+                // when it answers the player's open offer. The game carries it
+                // out; its offer shows on this reply. No request.
+                const peaceReply = !isGroup && (peace || (peaceCounterpart && countryMatchesIdentity(country, peaceCounterpart?.name)));
+                if (peaceReply) {
+                    void answerPeaceInChat({ speaker: country.name, line: peace, replyText: reply, chatId: chat.id, messageId: leaderMessage.id })
                         .catch((error) => logDebugEvent("diplomacy", `${country.name}'s word on peace could not be carried out.`, error));
                 }
             } catch (err) {
@@ -5401,10 +5403,64 @@ const DiplomacyDockIcon = () => (
     </svg>
 );
 
-const Toolbar = memo(({ onOpenAdvisor, activePanel, onTogglePanel, mapRef, actionsTab = null }) => {
+// War overview: a shield with crossed swords, in the launchers' stroke family.
+const WarDockIcon = () => (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M12 3l7 3v5c0 4.2-2.8 7.6-7 9-4.2-1.4-7-4.8-7-9V6Z" />
+        <path d="M8.5 9.5l7 7" />
+        <path d="M15.5 9.5l-7 7" />
+    </svg>
+);
+
+// The War launcher: opens the war overview panel. A small dot shows while the
+// country is at war and the panel is closed, so the player knows there is a
+// war to read about.
+const War = ({ hovered, isOpen, onToggle, setHovered, atWar = false }) => (
+    <button
+        type="button"
+        title="War"
+        aria-label={atWar && !isOpen ? "War, your country is at war" : "War"}
+        aria-pressed={isOpen}
+        style={{
+            alignItems: "center",
+            background: isOpen
+                ? "var(--oh-ui-glass-active, rgba(59,130,246,0.16))"
+                : hovered
+                    ? "var(--oh-ui-glass-hover, rgba(255,255,255,0.08))"
+                    : "var(--oh-ui-glass-chip, rgba(255,255,255,0.04))",
+            border: isOpen ? "1px solid var(--oh-ui-glass-active-line, rgba(96,165,250,0.34))" : "1px solid var(--oh-ui-glass-line, rgba(255,255,255,0.1))",
+            borderRadius: "10px",
+            boxShadow: "inset 0 1px 0 rgba(255,255,255,0.05)",
+            color: "white",
+            cursor: "pointer",
+            display: "flex",
+            fontFamily: "inherit",
+            fontSize: "1.2rem",
+            height: "3.3rem",
+            justifyContent: "center",
+            outline: "none",
+            transform: hovered ? "translateY(-1px)" : "translateY(0)",
+            transition: "all 0.12s ease",
+            width: "3.3rem",
+        }}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+        onClick={onToggle}
+    >
+        <span style={{ display: "inline-flex", position: "relative" }}>
+            <WarDockIcon />
+            {atWar && !isOpen ? (
+                <span aria-hidden="true" style={{ background: "#dc2626", border: "1px solid rgba(255,255,255,0.35)", borderRadius: "999px", boxShadow: "0 1px 4px rgba(0,0,0,0.5)", height: "0.5rem", position: "absolute", right: "-0.28rem", top: "-0.22rem", width: "0.5rem" }} />
+            ) : null}
+        </span>
+    </button>
+);
+
+const Toolbar = memo(({ onOpenAdvisor, activePanel, onTogglePanel, mapRef, actionsTab = null, atWar = false }) => {
     const [hoveredChat, setHoveredChat]       = useState(false);
     const [hoveredActions, setHoveredActions] = useState(false);
     const [hoveredSocial, setHoveredSocial] = useState(false);
+    const [hoveredWar, setHoveredWar] = useState(false);
     // A tap fires mouseenter, and on a touch screen nothing fires mouseleave
     // after it, so a launcher tapped once stayed lit and raised as if the
     // pointer were still over it. There the hover look is left out.
@@ -5425,6 +5481,7 @@ const Toolbar = memo(({ onOpenAdvisor, activePanel, onTogglePanel, mapRef, actio
         <Actions onOpenAdvisor={onOpenAdvisor} mapRef={mapRef} requestedTab={actionsTab} hovered={canHover && hoveredActions} setHovered={setHoveredActions} isOpen={activePanel === "actions"} onToggle={() => onTogglePanel("actions")} />
         {/* Rostra, the social network (social.jsx), in the slot Projects had. */}
         {dock.launchers.includes("social") && <Social hovered={canHover && hoveredSocial} setHovered={setHoveredSocial} isOpen={activePanel === "social"} onToggle={() => onTogglePanel("social")} />}
+        {dock.launchers.includes("war") && <War hovered={canHover && hoveredWar} setHovered={setHoveredWar} isOpen={activePanel === "war"} onToggle={() => onTogglePanel("war")} atWar={atWar} />}
         </div>
     );
 });

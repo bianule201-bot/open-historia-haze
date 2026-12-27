@@ -243,7 +243,7 @@ import { chatMessageTags } from "./chatTags.js";
 import { PEACE_BLOCK_HEADING, buildPeaceBlock } from "./peacePrompt.js";
 import { WAR_FIGURES_WANTED_MOST, buildWarFiguresBlock, readWarFigures } from "./warFiguresPrompt.js";
 import { reshelveJumpAnswer } from "./jumpAnswerShelves.js";
-import { readPeaceVerdict, readTreatyLines, termsOfLetter } from "../../runtime/peaceTerms.js";
+import { peaceTimelineEvent, readPeaceVerdict, readTreatyLines, readVisiblePeaceAcceptance, termsOfLetter } from "../../runtime/peaceTerms.js";
 import { PEACE_ANSWERS_FIELD, buildWarStatsBlock, describePeaceTalk, warsOf } from "./warStatsPrompt.js";
 import { readWarRoomAnswer, warRoomRequest, warRoomStanding, warRoomVariables } from "./warRoomContext.js";
 import { bindFrontOrdersToEvents, decodeEventStrikes, describeDroppedFrontOrders, frontOrderProseLines, screenFrontOrders } from "./nativeFrontLedger.js";
@@ -261,6 +261,7 @@ import { normalizeEventPlaces } from "../../runtime/eventPlaces.js";
 import { describeTravelPace, eraOf, kmOnMap, seaShareOf } from "../../runtime/unitMotion.js";
 import { eraSettingOf, warfareOf } from "../../runtime/warSettings.js";
 import { armiesPromptBlock, armyTurnEvents, armyTurnRng, runArmyTurn } from "./armyTurn.js";
+import { armyForecastBlock, forecastArmyPeriod } from "./armyForecast.js";
 import { applyBattleVerdict } from "../../runtime/armies.js";
 import { PLACEMENT_DIRECTIVE, describeApproximatePlacement, describeOtherKind, distanceKm as placementDistanceKm, hashText as placementHash, homeWaters, isOpenSea, nearestInteriorPoint, nearestSea, pointInGeometry, regionWithinContainer, resolvePlacement, resolveRegionPlacement, seasForMap } from "./placement.js";
 import { loadWorldCities } from "./worldCities.js";
@@ -421,6 +422,7 @@ import {
 import { advancePoliticalBackgroundSimulation, describePoliticalBackgroundResult } from "../../runtime/politicalBackground.js";
 import { refreshPowerStatusForTurn } from "../../runtime/powerStatus.js";
 import { dedupeGeneratedEvents, eventCanonicalKey } from "../../runtime/eventDedup.js";
+import { linkEventToTurnHistory } from "../../runtime/manualEventTimeline.js";
 import { validateQueuedActionIds } from "./actionOutcomeAssociations.js";
 import { allocateCanonicalTurnEventIds, remapLedgerEventIds } from "../../runtime/eventIdentity.js";
 import { sortTimelineEventsChronologically } from "../../runtime/timelineOrder.js";
@@ -3167,6 +3169,11 @@ ${brief}`);
   // The named armies of the "army" war style (armyTurn.js): "" in every other style.
   const armiesBlock = armiesPromptBlock(world, game);
   if (armiesBlock) blocks.push(armiesBlock);
+  // The period's fighting in the "army" war style, fought before this was
+  // asked for (armyForecast.js): the battles, sieges and ground taken as they
+  // happened, so the events tell them and do not invent other ground battles.
+  const armiesFought = armyForecastBlock(variables.armyForecast ?? null);
+  if (armiesFought) blocks.push(armiesFought);
   // What its wars are fought without (the Wars feature): "" when the scenario has air units and navies.
   const warParts = warPartsOffBlock();
   if (warParts) blocks.push(warParts);
@@ -10627,6 +10634,19 @@ const applySimulationResult = async ({
       if (armyEventIds.length) {
         nextWorld = withLatestTurnEventIds(nextWorld, (ids) => [...ids, ...armyEventIds]);
       }
+      // The army events were added after the story's own events, dated on the
+      // days their battles and captures happened. Put the whole turn in date
+      // order, so the map (which follows each event's date) never jumps back.
+      const orderedEvents = { events: [...nextEvents] };
+      if (sortTimelineEventsChronologically(orderedEvents)) {
+        nextEvents.length = 0;
+        nextEvents.push(...orderedEvents.events);
+      }
+      const orderedFresh = { events: [...freshEvents] };
+      if (sortTimelineEventsChronologically(orderedFresh)) {
+        freshEvents.length = 0;
+        freshEvents.push(...orderedFresh.events);
+      }
     } catch (error) {
       console.warn("[armies] the army turn could not be run; the finished turn is kept.", error);
     }
@@ -16142,6 +16162,34 @@ export const declineInteractiveOffer = async () => {
 // name (warAndPeace.js makePeace): [] when the catalog cannot be read.
 const peaceRegionCatalog = () => loadRegionCatalog().catch(() => []);
 
+// Puts a peace signed between turns on the Events timeline, once. A failure
+// never undoes the peace itself.
+const addPeaceTimelineEntry = async (treaty) => {
+  const event = peaceTimelineEvent(treaty);
+  if (!event) return;
+  try {
+    await mutateEventsState((events) => {
+      const kept = normalizeEvents(events);
+      if (kept.some((entry) => entry.id === event.id)) return null;
+      return normalizeEvents([...kept, event]);
+    });
+    // The Events panel reads the turn records, not the ledger alone: link the
+    // event to the turn it belongs to so it shows on the timeline at once.
+    await mutateWorldState((world) => {
+      const linked = linkEventToTurnHistory(world, event);
+      return linked.changed ? linked.world : null;
+    });
+  } catch (error) {
+    logDebugEvent("turn", `The peace event could not be written: ${normalizeString(error?.message || error)}.`);
+  }
+};
+
+// The treaty a world change just added, or null when none was added.
+const newPeaceTreaty = (before, after) => {
+  const known = new Set(normalizeArray(before?.peaceTreaties).map((entry) => normalizeString(entry?.id)));
+  return normalizeArray(after?.peaceTreaties).find((entry) => entry && normalizeString(entry.id) && !known.has(normalizeString(entry.id))) ?? null;
+};
+
 // War and peace between turns (warAndPeace.js playerDiplomacy): the player's
 // answer to an offer of peace or to a call to arms, or terms of their own put
 // to an enemy nobody plays, which its leader answers in the chat
@@ -16156,6 +16204,7 @@ export const answerDiplomacy = async ({ op = "", ref = "", terms = null, chatId 
   // (A peace taken may annex a country or cede regions by name: they are found on the map.)
   const regions = op === "accept" ? await peaceRegionCatalog() : [];
   let outcome = { error: "unknown", accepted: false, to: "" };
+  let signed = null;
   await mutateWorldState((world) => {
     outcome = playerDiplomacy(world, {
       op,
@@ -16169,9 +16218,11 @@ export const answerDiplomacy = async ({ op = "", ref = "", terms = null, chatId 
       messageId,
       regions: filterToRenderedRegions(regions, world),
     });
+    if (!outcome.error) signed = newPeaceTreaty(world, outcome.world);
     return outcome.error ? null : outcome.world;
   });
   if (!outcome.error) logDebugEvent("turn", `War and peace: ${op} ${ref}.`);
+  if (signed) await addPeaceTimelineEntry(signed);
   return { ok: !outcome.error, error: outcome.error || "", accepted: outcome.accepted === true, to: outcome.to || "", offerId: outcome.offerId || "" };
 };
 
@@ -16186,16 +16237,20 @@ export const answerDiplomacy = async ({ op = "", ref = "", terms = null, chatId 
 //   player      the person it answered (the game's own country when blank)
 //   chatId, messageId   the thread and the leader's message, where its offer is shown
 // Resolves { outcome, reason } (warAndPeace.js answerPeaceProposal).
-export const answerPeaceInChat = async ({ speaker = "", line = "", player = "", chatId = "", messageId = "" } = {}) => {
+export const answerPeaceInChat = async ({ speaker = "", line = "", replyText = "", player = "", chatId = "", messageId = "" } = {}) => {
   const game = await readGameData();
   const person = normalizeString(player) || normalizeString(game?.country);
-  const verdict = readPeaceVerdict(line, { from: speaker, to: person });
+  const saidBy = normalizeString(speaker);
+  // The hidden PEACE line first; else a clear acceptance in the visible reply.
+  const verdict = readPeaceVerdict(line, { from: saidBy, to: person })
+    || (replyText ? readVisiblePeaceAcceptance(replyText, { from: saidBy, to: person }) : null);
   if (!verdict) return { outcome: "", reason: "unread" };
   const regions = verdict.verdict === "accept" ? await peaceRegionCatalog() : [];
   let answer = { outcome: "", reason: "" };
+  let signed = null;
   await mutateWorldState((world) => {
     answer = answerPeaceProposal(world, {
-      from: normalizeString(speaker),
+      from: saidBy,
       to: person,
       verdict,
       players: humanCountriesOf(game),
@@ -16205,11 +16260,13 @@ export const answerPeaceInChat = async ({ speaker = "", line = "", player = "", 
       messageId,
       regions: filterToRenderedRegions(regions, world),
     });
+    if (answer.outcome === "peace") signed = newPeaceTreaty(world, answer.world);
     return answer.outcome ? answer.world : null;
   });
   logDebugEvent("diplomacy", answer.outcome
     ? `${speaker} on peace with ${person}: ${verdict.verdict} (${answer.outcome}).`
-    : `${speaker} said "${normalizeString(line)}" of peace with ${person}; nothing was done: ${answer.reason}.`);
+    : `${speaker} said "${normalizeString(line || replyText)}" of peace with ${person}; nothing was done: ${answer.reason}.`);
+  if (answer.outcome === "peace" && signed) await addPeaceTimelineEntry(signed);
   return answer;
 };
 
@@ -18517,6 +18574,27 @@ export const simulateTimelineJump = async ({ days, mode = "jump", onEvents, onPr
   // (For the map, which plays it at each event while the story is written: foreseenFronts.js.)
   foreseeFronts(foughtBefore);
   const frontsForecast = foughtBefore ? { ...foughtBefore } : null;
+  // The named armies of the "army" war style fight their period here too, before
+  // the story is asked for (armyForecast.js), so the events tell the battles,
+  // sieges and captures the map will show, and not other ones.
+  let armyForecast = null;
+  try {
+    const armyPlaces = await loadRegionCatalog().catch(() => []);
+    const armyCities = await readFrontCities(bundle.world, bundle.game).catch(() => []);
+    const armyGrid = await import("../../runtime/armyLand.js").then((module) => module.loadLandGrid()).catch(() => null);
+    armyForecast = forecastArmyPeriod({
+      world: bundle.world,
+      game: bundle.game,
+      campaignId: activeCampaignId(),
+      places: armyPlaces,
+      cities: armyCities,
+      landGrid: armyGrid,
+      toDate: targetDate,
+    });
+  } catch {
+    armyForecast = null;
+  }
+  if (armyForecast) variables.armyForecast = armyForecast;
   // Guarantee at least one event per queued action, so each planned action has a
   // slot to resolve into (bounded so a huge queue can't demand absurd counts).
   const plannedActionCount = normalizeActions(bundle.actions).filter((action) => action.status === "planned").length;

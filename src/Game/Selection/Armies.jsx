@@ -299,6 +299,7 @@ export const ArmyPopup = () => {
 
   const army = liveArmy;
   const status = statusMeta(army.status);
+  const routed = army.status === "routed";
   const total = armyMen(army);
   const summary = armyDivisionSummary(army);
   // The siege this army is pressing or helping (Game/AI/armyField.js): live
@@ -473,6 +474,11 @@ export const ArmyPopup = () => {
           {army.authorizedMen > total ? (
             <DetailRow label="Mustering" value={`${menText(total)} of ${menText(army.authorizedMen)} (${Math.round((total / Math.max(1, army.authorizedMen)) * 100)}%)`} />
           ) : null}
+          {army.seaVoyage ? (
+            <DetailRow label="At sea" value={`Crossing to ${army.seaVoyage.name || "the far coast"} · day ${army.seaVoyage.day + 1} of ${army.seaVoyage.days}`} />
+          ) : (
+            <DetailRow label="Supply" value={army.supply === "out" ? <span style={{ color: "#fca5a5" }}>Out of supply · loses men each day</span> : "In supply"} />
+          )}
           {army.status === "routed" ? (
             <DetailRow label="Resting" value={`${army.restDays || 0} of ${ARMY_REST_DAYS} days`} />
           ) : null}
@@ -519,12 +525,17 @@ export const ArmyPopup = () => {
                 Orders
               </div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "4px", marginTop: "5px" }}>
-                <button className="oh-tap" onClick={startAdvance} style={army.order === "advance" ? orderButtonActive : orderButtonStyle} type="button">→ Advance to spot</button>
-                <button className="oh-tap" onClick={() => issueOrder("seize")} style={army.order === "seize" ? orderButtonActive : orderButtonStyle} type="button">⚑ Seize towns and provinces</button>
-                <button className="oh-tap" onClick={() => issueOrder("hold")} style={army.order === "hold" ? orderButtonActive : orderButtonStyle} type="button">■ Hold position</button>
-                <button className="oh-tap" onClick={() => issueOrder("dig")} style={army.order === "dig" ? orderButtonActive : orderButtonStyle} type="button">⛏ Dig in</button>
-                <button className="oh-tap" onClick={() => issueOrder("retreat")} style={army.order === "retreat" ? orderButtonActive : orderButtonStyle} type="button">← Retreat</button>
+                <button className="oh-tap" disabled={routed} onClick={startAdvance} style={{ ...(army.order === "advance" ? orderButtonActive : orderButtonStyle), ...(routed ? { cursor: "default", opacity: 0.45 } : {}) }} type="button">→ Advance to spot</button>
+                <button className="oh-tap" disabled={routed} onClick={() => issueOrder("seize")} style={{ ...(army.order === "seize" ? orderButtonActive : orderButtonStyle), ...(routed ? { cursor: "default", opacity: 0.45 } : {}) }} type="button">⚑ Seize towns and provinces</button>
+                <button className="oh-tap" disabled={routed} onClick={() => issueOrder("hold")} style={{ ...(army.order === "hold" ? orderButtonActive : orderButtonStyle), ...(routed ? { cursor: "default", opacity: 0.45 } : {}) }} type="button">■ Hold position</button>
+                <button className="oh-tap" disabled={routed} onClick={() => issueOrder("dig")} style={{ ...(army.order === "dig" ? orderButtonActive : orderButtonStyle), ...(routed ? { cursor: "default", opacity: 0.45 } : {}) }} type="button">⛏ Dig in</button>
+                <button className="oh-tap" disabled={routed} onClick={() => issueOrder("retreat")} style={{ ...(army.order === "retreat" ? orderButtonActive : orderButtonStyle), ...(routed ? { cursor: "default", opacity: 0.45 } : {}) }} type="button">← Retreat</button>
               </div>
+              {routed ? (
+                <div style={{ fontSize: "10px", color: "#fdba74", marginTop: "4px" }}>
+                  This army is routed. Wait for it to rest and recover before you give it an order.
+                </div>
+              ) : null}
               <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.5)", marginTop: "4px" }}>
                 Advance: click the map to send it there. Click again to add a waypoint.
               </div>
@@ -554,8 +565,9 @@ export const ArmyPopup = () => {
                       <button
                         key={other.id}
                         className="oh-tap"
+                        disabled={routed}
                         onClick={() => issueOrder("attack", { targetArmyId: other.id, targetName: other.name, targetLng: other.lng, targetLat: other.lat })}
-                        style={army.order === "attack" && army.orderTargetArmyId === other.id ? orderButtonActive : orderButtonStyle}
+                        style={{ ...(army.order === "attack" && army.orderTargetArmyId === other.id ? orderButtonActive : orderButtonStyle), ...(routed ? { cursor: "default", opacity: 0.45 } : {}) }}
                         type="button"
                       >
                         ⚔ {other.name}
@@ -781,14 +793,24 @@ export const ArmyBattleScreen = () => {
   const seeBattle = () => {
     const id = battle.id;
     close();
-    watchBattleFx(id);
+    watchBattleFx(id, battle);
   };
 
   const attacker = battle.sides.attacker;
   const defender = battle.sides.defender;
   const winner = battle.winner === "attacker" ? attacker : defender;
   const loser = battle.winner === "attacker" ? defender : attacker;
-  const stampColor = battle.verdict && battle.verdict.label === "Decisive victory" ? "#fcd34d" : battle.verdict && battle.verdict.label === "Pyrrhic victory" ? "#d6b28a" : battle.verdict && battle.verdict.label === "Stalemate" ? "#cbd5e1" : "#e5e7eb";
+  // The stamp shows the player's own result when the player's country fought:
+  // a winner's label for a win, a loser's label for a loss. Otherwise it shows
+  // the winner's verdict.
+  const playerCode = getPlayerCode();
+  const playerFought = Boolean(playerCode) && [attacker.country, defender.country].some((name) => foldName(name) === foldName(playerCode));
+  const playerSide = playerFought ? (foldName(attacker.country) === foldName(playerCode) ? attacker : defender) : null;
+  const stampLabel = playerSide
+    ? (playerSide.outcome === "victory" ? (battle.verdict?.label || "Victory") : (battle.verdict?.loserLabel || "Defeat"))
+    : (battle.verdict?.label || "");
+  const stampLoss = Boolean(playerSide && playerSide.outcome !== "victory");
+  const stampColor = stampLabel === "Decisive victory" ? "#fcd34d" : stampLabel === "Pyrrhic victory" ? "#d6b28a" : stampLabel === "Stalemate" ? "#cbd5e1" : stampLoss ? "#f87171" : "#e5e7eb";
   const sideColor = (country) => ownerDisplayCss(resolveOwnerRgb, country, "#52525b");
 
   const dateText = battle.date ? battleDateText(battle.date) : "";
@@ -831,7 +853,7 @@ export const ArmyBattleScreen = () => {
               {[dateText, battle.location?.regionName].filter(Boolean).join(" · ") || "A battle"}
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.5rem", marginTop: "0.55rem" }}>
-              {battle.verdict ? (
+              {stampLabel ? (
                 <span
                   className="army-stamp"
                   style={{
@@ -848,7 +870,7 @@ export const ArmyBattleScreen = () => {
                     whiteSpace: "nowrap",
                   }}
                 >
-                  {battle.verdict.label}
+                  {stampLabel}
                 </span>
               ) : null}
               {battle.verdict?.line ? (

@@ -31,7 +31,7 @@ import { useWorldState } from "./useWorldState.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { getNationColors } from "../../runtime/assets.js";
 import { battleFxFrame, planBattleFx } from "../../runtime/armyFxScene.js";
-import { getBattleFxRequest, subscribeBattleFxRequests } from "./battleFxStore.js";
+import { battleForRequest, getBattleFxRequest, subscribeBattleFxRequests } from "./battleFxStore.js";
 import { eraOf } from "../../runtime/unitMotion.js";
 import { eraSettingOf } from "../../runtime/warSettings.js";
 import { createOwnerRgbResolver, ownerDisplayCss } from "./ownerColors.js";
@@ -705,6 +705,9 @@ const BattleWatch = () => {
   const [bgVersion, setBgVersion] = useState(0);
   const battlesRef = useRef(armyBattles);
   battlesRef.current = armyBattles;
+  // A battle the request itself carried (the map's staged world while a turn's
+  // events are read may not hold it yet): kept as the fallback record.
+  const requestedRef = useRef(null);
   const canvasRef = useRef(null);
   const imagesRef = useRef({ tokenA: null, tokenD: null, cannonA: null, cannonD: null });
   const backgroundRef = useRef(null);
@@ -736,7 +739,9 @@ const BattleWatch = () => {
     const request = getBattleFxRequest();
     if (!request?.battleId) return;
     const list = Array.isArray(battlesRef.current) ? battlesRef.current : [];
-    if (!list.some((battle) => battle?.id === request.battleId)) return;
+    const found = battleForRequest(request, list);
+    if (!found) return;
+    requestedRef.current = request.battle ?? null;
     setSize({
       width: typeof window !== "undefined" ? window.innerWidth : 1280,
       height: typeof window !== "undefined" ? window.innerHeight : 720,
@@ -762,8 +767,11 @@ const BattleWatch = () => {
     };
   }, [openId]);
 
-  const battle = openId ? (Array.isArray(armyBattles) ? armyBattles : []).find((entry) => entry?.id === openId) ?? null : null;
-  // The record can be gone (a game switched under it): close the view.
+  const listed = openId ? (Array.isArray(armyBattles) ? armyBattles : []).find((entry) => entry?.id === openId) ?? null : null;
+  const carried = openId && requestedRef.current?.id === openId ? requestedRef.current : null;
+  const battle = listed ?? carried;
+  // The record can be gone (a game switched under it): close the view. A battle
+  // the request itself carried stays open until the map's world holds it.
   useEffect(() => {
     if (openId && !battle) setOpenId(null);
   }, [openId, battle]);

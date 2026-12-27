@@ -40,6 +40,10 @@ import { resolveStockCountryCode } from "../../runtime/polityIdentity.js";
 import { regionBaseOwner } from "../../runtime/ownerNames.js";
 import { eraSettingOf, warSettingsOf, warfareOf } from "../../runtime/warSettings.js";
 import { runArmyField } from "./armyField.js";
+import { ARMY_BLOCKADE_SUPPLY_SHARE, ARMY_SUPPLY_KM, seaPowerFor, suppliedAt } from "../../runtime/armyManoeuvre.js";
+import { runArmyBlockade } from "../../runtime/naval/armyBlockade.js";
+import { normalizeBlockades } from "../../runtime/naval/blockade.js";
+import { withWarLedgersTurn } from "../../runtime/warLedgers.js";
 import {
   ARMY_REST_DAYS,
   ARMY_VICTOR_REST_DAYS,
@@ -552,7 +556,7 @@ const objectiveFor = (side, home, enemyNames) => {
 // Runs the armies of one time skip over `world`. Touches nothing unless the
 // war style is "army". `landGrid` (runtime/armyLand.js) keeps every army and
 // every battle on land: a place in the sea moves to the nearest land.
-export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], cities = [], eventDates = [], rng = Math.random, landGrid = null } = {}) => {
+export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], cities = [], eventDates = [], rng = Math.random, landGrid = null, playerCountry = "" } = {}) => {
   if (!world || typeof world !== "object") return world;
   if (warfareOf(world, toDate) !== "army") return world;
   const random = typeof rng === "function" ? rng : Math.random;
@@ -652,7 +656,7 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], ci
   // ground, a claim stripe keeps the lawful owner's colour until peace, and an
   // armyOccupations record names the army. Replaces any earlier record of the
   // same province.
-  const holdProvince = ({ regionId, regionName, occupier, previousOwner, army, lng, lat }) => {
+  const holdProvince = ({ regionId, regionName, occupier, previousOwner, army, lng, lat, since }) => {
     ownership[regionId] = occupier;
     sovereignty[regionId] = previousOwner;
     addClaimant(regionId, previousOwner, occupier);
@@ -664,7 +668,7 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], ci
       previousOwner,
       armyId: army.id,
       armyName: army.name,
-      since: toDate,
+      since: clean(since) || toDate,
       lng,
       lat,
     });
@@ -730,7 +734,13 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], ci
       const force = fieldForceFor(world, side.name, places, toDate);
       const mine = armies.filter((army) => fold(army.owner) === key);
       const have = mine.reduce((sum, army) => sum + armyMen(army), 0);
-      const wantedCount = clamp(Math.round(force.men / limits.targetMen) || 1, 1, limits.armiesMost);
+      // The number of armies follows the country's own strength, not one flat
+      // number for every nation: its share of the age's great-power force sets
+      // how near it comes to the age's limit (a great power near the top, a
+      // medium power about half, a small state 1 or 2).
+      const powerCeiling = Math.max(1, limits.fieldMost * (Number(force.reform) > 0 ? Number(force.reform) : 1));
+      const forceShare = clamp(Number(force.men) / powerCeiling, 0, 1);
+      const wantedCount = clamp(Math.max(1, Math.round(1 + forceShare * (limits.armiesMost - 1))), 1, limits.armiesMost);
       const home = homeOf(world, side.name, places);
       if (!home) continue;
       const fit = force.fitMen || fitMenFor(world, side.name);
@@ -815,6 +825,38 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], ci
   const onManpowerLost = (country, men) => {
     manpowerLedger = armyManpowerAfterLoss({ armyManpower: manpowerLedger }, country, men);
   };
+  // Sea power and supply (runtime/armyManoeuvre.js): one sea-power figure for
+  // each country at war, and an army is in supply when land its side holds or
+  // occupies lies within ARMY_SUPPLY_KM of it.
+  const seaPowerCache = new Map();
+  const seaPowerOf = (country) => {
+    const k = fold(country);
+    if (!seaPowerCache.has(k)) seaPowerCache.set(k, seaPowerFor(world, country));
+    return seaPowerCache.get(k);
+  };
+  const ownSeaPower = (army) => seaPowerOf(army.owner);
+  const enemySeaPower = (army) => {
+    const side = sides.get(fold(army.owner));
+    if (!side) return 0;
+    let most = 0;
+    for (const [enemyKey, enemyName] of side.enemyNames) {
+      const value = seaPowerOf(enemyName || enemyKey);
+      if (value > most) most = value;
+    }
+    return most;
+  };
+  // The war at sea (runtime/naval/armyBlockade.js): fleets are commissioned and
+  // sail, fleets in the blockade posture close the enemy coast, the blockade
+  // takes its cost off the enemy's economy and leaves it short on land.
+  const seaBlockade = runArmyBlockade(world, { fromDate, toDate, days, places, landGrid, playerCountry });
+  const blockadeShortage = seaBlockade.shortageOf;
+  const inSupply = (army) => suppliedAt({
+    places,
+    ownership,
+    allowed: retreatCountriesOf(world, army.owner),
+    point: { lng: army.lng, lat: army.lat },
+    reachKm: ARMY_SUPPLY_KM * (1 - ARMY_BLOCKADE_SUPPLY_SHARE * Math.min(1, Math.max(0, blockadeShortage(army.owner)))),
+  });
   const field = runArmyField({
     onManpowerLost,
     world,
@@ -850,6 +892,11 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], ci
       retreatCountriesOf,
       meetingKm: ARMY_MEETING_KM,
       stepKm: ARMY_MARCH_KM_PER_DAY,
+      grid: landGrid,
+      inSupply,
+      ownSeaPower,
+      enemySeaPower,
+      blockadeShortage,
     },
   });
   const battles = field.battles;
@@ -922,7 +969,7 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], ci
         ? { ...army, regionId: near.regionId, regionName: near.regionName }
         : army;
     });
-  return {
+  const result = {
     ...world,
     armies: surviving,
     armyBattles: battles.slice(-MAX_ARMY_BATTLES),
@@ -932,7 +979,15 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], ci
     ...(JSON.stringify(manpowerLedger) !== manpowerBefore ? { armyManpower: manpowerLedger } : {}),
     ...(landChanged ? { regionOwnershipOverrides: ownership, regionSovereigntyOverrides: sovereignty, regionClaimants: claimants } : {}),
     ...(occupations.length || (world.armyOccupations || []).length ? { armyOccupations: occupations } : {}),
+    ...(seaBlockade.units !== undefined && seaBlockade.units !== world.units ? { units: seaBlockade.units } : {}),
+    ...(seaBlockade.naviesRaised !== undefined && seaBlockade.naviesRaised !== world.naviesRaised ? { naviesRaised: seaBlockade.naviesRaised } : {}),
+    ...(seaBlockade.blockades !== undefined ? { blockades: seaBlockade.blockades } : {}),
+    ...(seaBlockade.countryStats !== undefined ? { countryStats: seaBlockade.countryStats } : {}),
   };
+  // Fold this turn's battles, captures and sieges into each war's running
+  // record, so the war summary keeps every general's record past the newest 60
+  // battles (runtime/warLedgers.js).
+  return withWarLedgersTurn(world, world, result, { date: toDate });
 };
 
 // A small seeded generator (mulberry32), so the same turn fights the same
@@ -977,7 +1032,6 @@ export const armyTurnEvents = (before, after, { date = "", playerCountry = "" } 
   const day = clean(date);
   const previousBattleIds = new Set(normalizeArmyBattles(before.armyBattles).map((battle) => battle.id));
   const previousOccupations = new Map(normalizeArmyOccupations(before.armyOccupations).map((entry) => [entry.regionId, entry]));
-  const previousArmyIds = new Set(normalizeArmies(before.armies).map((army) => army.id));
   const newOccupations = normalizeArmyOccupations(after.armyOccupations).filter((occupation) => {
     const old = previousOccupations.get(occupation.regionId);
     return !old || fold(old.occupier) !== fold(occupation.occupier);
@@ -1053,148 +1107,10 @@ export const armyTurnEvents = (before, after, { date = "", playerCountry = "" } 
     });
   }
 
-  // A routed army falling back to regroup: said on the timeline so the turns
-  // and the player know it is retreating and where to.
-  const beforeById = new Map(normalizeArmies(before.armies).map((army) => [army.id, army]));
-  for (const army of normalizeArmies(after.armies)) {
-    if (army.status !== "routed") continue;
-    const was = beforeById.get(army.id);
-    if (was && was.status !== "routed") continue; // just routed: the battle event says so
-    const moved = !was || distanceKm({ lng: was.lng, lat: was.lat }, { lng: army.lng, lat: army.lat }) > 0.5;
-    if (!moved && was?.regionId === army.regionId) continue;
-    const toward = clean(army.marchToName) ? ` toward ${clean(army.marchToName)}` : "";
-    events.push({
-      id: `army-routed-${army.id}-${day.replace(/[^0-9a-z]+/gi, "")}`,
-      date: clean(army.lastBattleDate) || day,
-      title: `${army.name} falls back`,
-      description: `The ${army.name} of ${army.owner} is routed and falls back${toward} to regroup. It does not fight or take ground until it recovers.`,
-      kind: "military",
-      importance: "minor",
-      source: "army",
-      notable: false,
-      playerRelated: involved(army.owner),
-      combatants: [army.owner],
-      places: regionPlace(army.regionId, army.regionName, army.lng, army.lat),
-      impacts: {},
-    });
-  }
-
-  const raised = new Map();
-  for (const army of normalizeArmies(after.armies)) {
-    if (previousArmyIds.has(army.id)) continue;
-    const key = fold(army.owner);
-    if (!key) continue;
-    if (!raised.has(key)) raised.set(key, { owner: clean(army.owner), names: [], men: 0, full: 0 });
-    const entry = raised.get(key);
-    entry.names.push(army.name);
-    entry.men += armyMen(army);
-    entry.full += Math.max(armyMen(army), army.authorizedMen || 0);
-  }
-  for (const entry of raised.values()) {
-    events.push({
-      id: `army-raised-${fold(entry.owner).replace(/[^a-z0-9]+/g, "-")}-${day.replace(/[^0-9a-z]+/gi, "")}`,
-      date: day,
-      title: `${entry.owner} raises ${entry.names.join(", ")}`,
-      description: `${entry.names.length === 1 ? "A new army forms" : `${entry.names.length} new armies form`} for ${entry.owner}, with ${entry.men} men now${entry.full > entry.men ? `; it musters toward a full strength of ${entry.full} men` : ` in all`}.`,
-      kind: "military",
-      importance: "minor",
-      source: "army",
-      notable: false,
-      playerRelated: involved(entry.owner),
-      combatants: [entry.owner],
-      impacts: {},
-    });
-  }
-
-  // Armies disbanded after their country's wars ended (demobilisation).
-  const afterArmyIds = new Set(normalizeArmies(after.armies).map((army) => army.id));
-  const sidesAfter = warSidesOf(after);
-  const disbanded = new Map();
-  for (const army of normalizeArmies(before.armies)) {
-    if (afterArmyIds.has(army.id)) continue;
-    const key = fold(army.owner);
-    if (!key || sidesAfter.has(key)) continue;
-    if (!disbanded.has(key)) disbanded.set(key, { owner: clean(army.owner), names: [] });
-    disbanded.get(key).names.push(army.name);
-  }
-  for (const entry of disbanded.values()) {
-    events.push({
-      id: `army-disbanded-${fold(entry.owner).replace(/[^a-z0-9]+/g, "-")}-${day.replace(/[^0-9a-z]+/gi, "")}`,
-      date: day,
-      title: `${entry.owner} disbands its armies`,
-      description: `With no war left to fight, ${entry.owner} sends its field armies home: ${entry.names.join(", ")}.`,
-      kind: "military",
-      importance: "minor",
-      source: "army",
-      notable: false,
-      playerRelated: involved(entry.owner),
-      combatants: [entry.owner],
-      impacts: {},
-    });
-  }
-
-  // Armies destroyed in battle: gone from the world while their country still fights on.
-  for (const army of normalizeArmies(before.armies)) {
-    if (afterArmyIds.has(army.id) || !sidesAfter.has(fold(army.owner))) continue;
-    events.push({
-      id: `army-destroyed-${army.id}-${day.replace(/[^0-9a-z]+/gi, "")}`,
-      date: day,
-      title: `${army.name} is destroyed`,
-      description: `The ${army.name} of ${army.owner} is destroyed in battle.`,
-      kind: "military",
-      importance: "minor",
-      source: "army",
-      notable: false,
-      playerRelated: involved(army.owner),
-      combatants: [army.owner],
-      places: regionPlace(army.regionId, army.regionName, army.lng, army.lat),
-      impacts: {},
-    });
-  }
-
-  // A routed army that has rested at its rally point: ready again.
-  for (const army of normalizeArmies(after.armies)) {
-    if (army.status !== "routed") continue;
-    const was = beforeById.get(army.id);
-    if (!was || was.status !== "routed") continue;
-    if (!sidesAfter.has(fold(army.owner))) continue;
-    if (!((army.restDays || 0) > (was.restDays || 0))) continue;
-    const where = clean(army.regionName) || "its rally point";
-    events.push({
-      id: `army-resting-${army.id}-${day.replace(/[^0-9a-z]+/gi, "")}`,
-      date: day,
-      title: `${army.name} rests at ${where}`,
-      description: `The ${army.name} of ${army.owner} rests at its rally point at ${where} and recovers: ${army.restDays} of ${ARMY_REST_DAYS} days.`,
-      kind: "military",
-      importance: "minor",
-      source: "army",
-      notable: false,
-      playerRelated: involved(army.owner),
-      combatants: [army.owner],
-      places: regionPlace(army.regionId, army.regionName, army.lng, army.lat),
-      impacts: {},
-    });
-  }
-  for (const army of normalizeArmies(after.armies)) {
-    if (army.status === "routed") continue;
-    const was = beforeById.get(army.id);
-    if (!was || was.status !== "routed") continue;
-    if (!sidesAfter.has(fold(army.owner))) continue;
-    events.push({
-      id: `army-recovered-${army.id}-${day.replace(/[^0-9a-z]+/gi, "")}`,
-      date: day,
-      title: `${army.name} is ready again`,
-      description: `The ${army.name} of ${army.owner} has rested and recovered at its rally point. It can fight and take ground again.`,
-      kind: "military",
-      importance: "minor",
-      source: "army",
-      notable: false,
-      playerRelated: involved(army.owner),
-      combatants: [army.owner],
-      places: regionPlace(army.regionId, army.regionName, army.lng, army.lat),
-      impacts: {},
-    });
-  }
+  // The short army life-cycle events (routed, resting, recovered, raised,
+  // destroyed and disbanded) are not written to the timeline: the battle and
+  // siege events already tell what happened to an army, and the army card
+  // shows its state. This keeps the turn's Events list to real happenings.
 
   // Sieges: one event when a siege begins, one when it breaks, one when a city falls.
   const siegeKey = (entry) => `${fold(entry.city)}|${fold(entry.besieger)}`;
@@ -1259,6 +1175,44 @@ export const armyTurnEvents = (before, after, { date = "", playerCountry = "" } 
       impacts: {},
     });
   }
+
+  // Blockades laid or lifted this turn: on the timeline like a siege, so the
+  // player sees the war at sea in the story of the turn.
+  const beforeBlockades = new Map(normalizeBlockades(before.blockades).map((entry) => [fold(entry.country), entry]));
+  const afterBlockades = new Map(normalizeBlockades(after.blockades).map((entry) => [fold(entry.country), entry]));
+  for (const [key, blockade] of afterBlockades) {
+    if (beforeBlockades.has(key)) continue;
+    const by = blockade.by.join(", ") || "its enemies";
+    events.push({
+      id: `army-blockade-${key.replace(/[^a-z0-9]+/g, "-")}-${day.replace(/[^0-9a-z]+/gi, "")}`,
+      date: clean(blockade.since) || day,
+      title: `${by} blockades ${blockade.country}`,
+      description: `${blockade.country} is blockaded by ${by}: about ${Math.round(blockade.pressure * 100)}% of its sea trade is cut. Its economy suffers, and its armies lose men and draw supplies from a shorter reach while the blockade stands.`,
+      kind: "military",
+      importance: "major",
+      source: "army",
+      notable: true,
+      playerRelated: involved(blockade.country, ...blockade.by),
+      combatants: [blockade.country, ...blockade.by],
+      impacts: {},
+    });
+  }
+  for (const [key, blockade] of beforeBlockades) {
+    if (afterBlockades.has(key)) continue;
+    events.push({
+      id: `army-blockade-lifted-${key.replace(/[^a-z0-9]+/g, "-")}-${day.replace(/[^0-9a-z]+/gi, "")}`,
+      date: day,
+      title: `The blockade of ${blockade.country} is lifted`,
+      description: `No fleet closes the coast of ${blockade.country} any more. Its trade and its armies recover.`,
+      kind: "military",
+      importance: "minor",
+      source: "army",
+      notable: false,
+      playerRelated: involved(blockade.country, ...blockade.by),
+      combatants: [blockade.country],
+      impacts: {},
+    });
+  }
   return events;
 };
 
@@ -1315,7 +1269,8 @@ export const armiesPromptBlock = (world, game = {}) => {
   if (warfareOf(world, date) !== "army") return "";
   const lines = [
     "[Armies]",
-    "This world's wars are fought by named armies. After this answer the game itself moves these armies each turn, fights their battles and marks the ground they occupy: do not move them with unitOps, and do not invent other named armies. Name these armies in your events when they march or fight.",
+    "This world's wars are fought by named armies. After this answer the game itself moves these armies each turn, fights their battles, lays their sieges, takes and occupies ground and writes the events for all of it: do not move them with unitOps, and do not invent other named armies.",
+    "Do not write events that narrate battles, sieges, city captures, blockades or the marching and fighting of these named armies. The game writes those events itself, in its own set form, after this answer. Write the wider story instead: politics, orders and reactions, the home front, other countries and events elsewhere. You may mention one of these armies in that wider story, but never as a battle report.",
     "Each army is exactly where its line below says it is right now. Never write that a named army is stationed, based, training or fighting anywhere else, and never give a named army another place through unitOps (do not move a map unit as a stand-in for it).",
     "An army marked routed has just lost a battle. It is falling back to regroup inside its own country or an ally's, and it does not fight or take ground while routed. When an event tells of a routed army, say that it was routed and is falling back; do not write it as attacking or holding ground.",
     `A routed army falls back to its rally point in its own country or an ally's, rests there ${ARMY_REST_DAYS} days and recovers. An enemy army on the march that catches a routed army fights it again. An army that fought waits ${ARMY_VICTOR_REST_DAYS} days before it can fight again. Nearby armies of either side join a battle (at most two a side). An army within reach of an enemy capital or major city besieges it: the events tell of each siege, and a captured capital pushes its country hard toward peace.`,
@@ -1366,6 +1321,9 @@ export const armiesPromptBlock = (world, game = {}) => {
   }
   for (const siege of sieges.filter((entry) => entry.captured && entry.capital)) {
     lines.push(`- ${siege.city}, the capital of ${siege.owner}, has fallen to ${siege.besieger}: ${siege.owner} is pushed hard toward peace.`);
+  }
+  for (const blockade of normalizeBlockades(world?.blockades)) {
+    lines.push(`- ${blockade.country} is blockaded by ${blockade.by.join(", ") || "its enemies"}: about ${Math.round(blockade.pressure * 100)}% of its sea trade is cut (day ${blockade.days} of the blockade); its armies lose men and its economy suffers. Do not invent or lift blockades yourself.`);
   }
   return lines.join("\n");
 };

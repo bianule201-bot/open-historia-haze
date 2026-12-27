@@ -13,6 +13,7 @@ import { normalizeWarResources } from "./warResources.js";
 import { normalizeArmies, normalizeArmyBattles, normalizeArmyOccupations, normalizeArmySieges } from "./armies.js";
 import { armyManpowerAfterRecovery, normalizeArmyManpower } from "./armyManpower.js";
 import { normalizeArmyTimeline } from "./armyTimeline.js";
+import { normalizeWarLedgers } from "./warLedgers.js";
 import { normalizeWarSummaries } from "./warSummary.js";
 import { normalizeAttrition } from "./attrition.js";
 import { eraSettingOf, normalizeWarSettings } from "./warSettings.js";
@@ -4639,6 +4640,9 @@ export const normalizeWorldState = (world) => {
     // map can move with its events (runtime/armyTimeline.js).
     armyTimeline: normalizeArmyTimeline(nextWorld.armyTimeline),
     warSummaries: normalizeWarSummaries(nextWorld.warSummaries),
+    // The running record of each war, kept turn by turn for its summary
+    // (runtime/warLedgers.js).
+    warLedgers: normalizeWarLedgers(nextWorld.warLedgers),
     reports: normalizeReports(nextWorld.reports),
     chatKnowledgeCursors: (() => {
       const source = nextWorld.chatKnowledgeCursors;

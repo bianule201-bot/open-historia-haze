@@ -246,6 +246,23 @@ export const normalizeArmy = (value) => {
     // routed army, the name of the place it falls back to.
     marchTo: marchLng !== null && marchLat !== null ? { lng: marchLng, lat: marchLat } : null,
     marchToName: text(value.marchToName, 120),
+    // Supply: "in" when friendly land lies within reach (runtime/armyManoeuvre.js),
+    // "out" when the army is cut off and loses men each day.
+    supply: text(value.supply).toLowerCase() === "out" ? "out" : "in",
+    // A sea voyage while the army crosses open water by transport: where it
+    // set out from and where it lands, and how many days it has been at sea.
+    seaVoyage: (() => {
+      const voyage = value.seaVoyage;
+      if (!voyage || typeof voyage !== "object") return null;
+      const fromLng = lngOf(voyage.fromLng);
+      const fromLat = latOf(voyage.fromLat);
+      const toLng = lngOf(voyage.toLng);
+      const toLat = latOf(voyage.toLat);
+      const total = Math.round(Number(voyage.days) || 0);
+      if (fromLng === null || fromLat === null || toLng === null || toLat === null || !(total > 0)) return null;
+      const day = Math.min(total, Math.max(0, Math.round(Number(voyage.day) || 0)));
+      return { fromLng, fromLat, toLng, toLat, day, days: total, name: text(voyage.name, 120) };
+    })(),
     // Days spent resting at its rally point since it was routed; at
     // ARMY_REST_DAYS the army is ready again.
     restDays: (() => {
@@ -340,6 +357,8 @@ export const createArmy = (armies, input = {}) => {
     orderDate: input.orderDate,
     marchTo: input.marchTo,
     marchToName: input.marchToName,
+    supply: input.supply,
+    seaVoyage: input.seaVoyage,
     restDays: input.restDays,
     lastBattleDate: input.lastBattleDate,
     route: input.route,
@@ -620,12 +639,10 @@ export const setArmyOrder = (army, orderType, context = {}) => {
     : type === "attack" && attackLng !== null && attackLat !== null
       ? { lng: attackLng, lat: attackLat }
       : null;
-  // A player's order rouses a routed army: it stops resting and obeys, still
-  // weak from its defeat, unless the order is to fall back.
-  const roused = kept.status === "routed" && type !== "retreat" ? { status: "ready", restDays: 0 } : {};
+  // A routed army stays routed when it is given an order: it rests at its
+  // rally point until it is ready again, and the order waits on its card.
   return normalizeArmy({
     ...kept,
-    ...roused,
     order: type,
     route,
     orderTarget: destination,

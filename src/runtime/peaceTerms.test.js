@@ -25,8 +25,10 @@ import {
   offerFromAi,
   openOfferBetween,
   openOffersFor,
+  peaceTimelineEvent,
   readPeaceVerdict,
   readTermsLine,
+  readVisiblePeaceAcceptance,
   readTreatyLines,
   reparationsDue,
   reparationsOf,
@@ -153,6 +155,10 @@ test("the AI writes terms and answers in words, and the game reads them", () => 
   assert.deepEqual(readPeaceVerdict("counter: restored; none", parties), { verdict: "counter", terms: { territory: TERRITORY_RESTORED, reparations: null } });
   assert.deepEqual(readPeaceVerdict("offer as held; Borduria pays 1% for 4 years", parties).terms.reparations.years, 4);
   assert.equal(readPeaceVerdict("we will think about it", parties), null, "nothing it can read is nothing done");
+  // A leader may put itself before the verb, as in "We accept your terms".
+  assert.deepEqual(readPeaceVerdict("We accept your terms", parties), { verdict: "accept" });
+  assert.deepEqual(readPeaceVerdict("The government declines", parties), { verdict: "decline" });
+  assert.equal(readPeaceVerdict("We will never accept", parties), null, "a refusal is not an acceptance");
   // The skip's peaceTreaties lines.
   assert.deepEqual(readTreatyLines("Borduria | Aland | as held; Borduria pays 2% for 5 years\n- Eland | Fenland | restored\nnonsense"), [
     { from: "Borduria", to: "Aland", terms: { territory: TERRITORY_AS_HELD, reparations: { payer: "Borduria", receiver: "Aland", share: 0.02, years: 5 } } },
@@ -160,6 +166,33 @@ test("the AI writes terms and answers in words, and the game reads them", () => 
   ]);
   assert.deepEqual(readTreatyLines(""), []);
   assert.deepEqual(readTreatyLines(undefined), []);
+});
+
+test("a leader's visible reply signs a peace only when it clearly accepts, and a peace has a timeline event", () => {
+  const accepted = [
+    "We note your commitment. Since all territories, including Paris, return to pre-war borders, we accept.",
+    "We accept your terms. Let the pre-war borders be restored and hostilities cease immediately.",
+    "The terms are accepted.",
+  ];
+  for (const reply of accepted) assert.deepEqual(readVisiblePeaceAcceptance(reply, { from: "France", to: "United Kingdom" }), { verdict: "accept" }, reply);
+  const refused = [
+    "We reject your terms. You occupy Paris, but we will not accept a return to old borders while our soil remains held.",
+    "We have already answered. We will never accept peace while Paris remains under your illegal occupation.",
+    "If you truly return Paris and restore all borders to the status quo ante, we accept your peace.",
+    "We decline.",
+    "",
+  ];
+  for (const reply of refused) assert.equal(readVisiblePeaceAcceptance(reply, { from: "France", to: "United Kingdom" }), null, reply);
+  const event = peaceTimelineEvent({ warId: "war-1", from: "United Kingdom", to: "France", terms: { territory: TERRITORY_RESTORED }, date: "2016-03-31" });
+  assert.equal(event.id, "peace-war-1-2016-03-31");
+  assert.equal(event.date, "2016-03-31");
+  assert.equal(event.title, "United Kingdom and France make peace");
+  assert.match(event.description, /on 31 March 2016/);
+  assert.match(event.description, /every region goes back to whose it was before the war; nobody pays reparations/);
+  assert.equal(event.kind, "diplomatic");
+  assert.equal(event.importance, "major");
+  assert.deepEqual(event.combatants, ["United Kingdom", "France"]);
+  assert.equal(peaceTimelineEvent({ from: "", to: "France" }), null);
 });
 
 test("two countries nobody plays make peace only when the skip says so, and never in a war a person is in", () => {
