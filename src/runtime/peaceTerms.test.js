@@ -25,8 +25,10 @@ import {
   offerFromAi,
   openOfferBetween,
   openOffersFor,
+  peaceTimelineEvent,
   readPeaceVerdict,
   readTermsLine,
+  readVisiblePeaceAcceptance,
   readTreatyLines,
   reparationsDue,
   reparationsOf,
@@ -190,6 +192,33 @@ test("terms written by a model playing in French are read exactly as their Engli
   // A French acceptance is the game's word, as an English one is.
   assert.deepEqual(readPeaceVerdict("accept", two), readPeaceVerdict("ACCEPT.", two));
   assert.deepEqual(readPeaceVerdict("counter as held; condition~les ponts sont rendus", two).terms, { territory: TERRITORY_AS_HELD, reparations: null, conditions: ["les ponts sont rendus"] });
+});
+
+test("a leader's visible reply signs a peace only when it clearly accepts, and a peace has a timeline event", () => {
+  const accepted = [
+    "We note your commitment. Since all territories, including Paris, return to pre-war borders, we accept.",
+    "We accept your terms. Let the pre-war borders be restored and hostilities cease immediately.",
+    "The terms are accepted.",
+  ];
+  for (const reply of accepted) assert.deepEqual(readVisiblePeaceAcceptance(reply, { from: "France", to: "United Kingdom" }), { verdict: "accept" }, reply);
+  const refused = [
+    "We reject your terms. You occupy Paris, but we will not accept a return to old borders while our soil remains held.",
+    "We have already answered. We will never accept peace while Paris remains under your illegal occupation.",
+    "If you truly return Paris and restore all borders to the status quo ante, we accept your peace.",
+    "We decline.",
+    "",
+  ];
+  for (const reply of refused) assert.equal(readVisiblePeaceAcceptance(reply, { from: "France", to: "United Kingdom" }), null, reply);
+  const event = peaceTimelineEvent({ warId: "war-1", from: "United Kingdom", to: "France", terms: { territory: TERRITORY_RESTORED }, date: "2016-03-31" });
+  assert.equal(event.id, "peace-war-1-2016-03-31");
+  assert.equal(event.date, "2016-03-31");
+  assert.equal(event.title, "United Kingdom and France make peace");
+  assert.match(event.description, /on 31 March 2016/);
+  assert.match(event.description, /every region goes back to whose it was before the war; nobody pays reparations/);
+  assert.equal(event.kind, "diplomatic");
+  assert.equal(event.importance, "major");
+  assert.deepEqual(event.combatants, ["United Kingdom", "France"]);
+  assert.equal(peaceTimelineEvent({ from: "", to: "France" }), null);
 });
 
 test("two countries nobody plays make peace only when the skip says so, and never in a war a person is in", () => {

@@ -19,6 +19,11 @@ import { normalizeTreatyOffers } from "./treatyOffers.js";
 import { normalizeWarWeariness } from "./warWeariness.js";
 import { MAX_WAR_SIDE_MEMBERS, normalizeWarRecord, normalizeWarRecords, referencedWarIds } from "./warRecord.js";
 import { normalizeWarResources } from "./warResources.js";
+import { normalizeArmies, normalizeArmyBattles, normalizeArmyOccupations, normalizeArmySieges } from "./armies.js";
+import { armyManpowerAfterRecovery, normalizeArmyManpower } from "./armyManpower.js";
+import { normalizeArmyTimeline } from "./armyTimeline.js";
+import { normalizeWarLedgers } from "./warLedgers.js";
+import { normalizeWarSummaries } from "./warSummary.js";
 import { normalizeAttrition } from "./attrition.js";
 import { eraSettingOf, normalizeWarSettings } from "./warSettings.js";
 import { UNIT_TYPES, findUnitType, mayFieldUnitType, normalizeUnitTypes, unitFigures, unitTypeRef, withUnitTypesApplied } from "./unitTypes.js";
@@ -265,6 +270,25 @@ export const WORLD_DEFAULTS = {
   // and rendered as map markers beside the stock cities. Stored here so they
   // share every existing read/write/poll/normalize path, exactly like units.
   markers: [],
+  // Named field armies (runtime/armies.js) for the "army" war style: each one
+  // feature on the map — the 1st Prussian Army, the 4th Prussian Army — with a
+  // commander, an objective and its divisions. And the battles they fought
+  // (world.armyBattles[]), each with its name and its losses division by division.
+  armies: [],
+  armyBattles: [],
+  // Provinces held by the winner of an army battle (runtime/armies.js),
+  // occupied only until a peace ends that war.
+  armyOccupations: [],
+  // Sieges of capitals and major cities by named armies (runtime/armies.js
+  // normalizeArmySieges, Game/AI/armyField.js): progress 0 to 100, and a row
+  // kept with captured: true once the city falls.
+  armySieges: [],
+  // The men each country has lost in battle and not yet replaced
+  // (runtime/armyManpower.js): the named armies' manpower ledger.
+  armyManpower: [],
+  // The record of each war as it ends (runtime/warSummary.js): mobilised men,
+  // losses and places taken, for the war summary the screen shows.
+  warSummaries: [],
   // Documents held by the governments they were addressed to (runtime/reports.js):
   // a secret pact, a letter, an intelligence assessment. Written by events
   // (impacts.reports); read by an audience through visibleTo. Listed in the
@@ -4746,6 +4770,18 @@ export const normalizeWorldState = (world) => {
       .filter(Boolean);
     })(),
     markers: normalizeMarkers(nextWorld.markers),
+    armies: normalizeArmies(nextWorld.armies),
+    armyBattles: normalizeArmyBattles(nextWorld.armyBattles),
+    armyOccupations: normalizeArmyOccupations(nextWorld.armyOccupations),
+    armySieges: normalizeArmySieges(nextWorld.armySieges),
+    armyManpower: normalizeArmyManpower(nextWorld.armyManpower),
+    // Where the named armies stood on chosen days of the newest skip, so the
+    // map can move with its events (runtime/armyTimeline.js).
+    armyTimeline: normalizeArmyTimeline(nextWorld.armyTimeline),
+    warSummaries: normalizeWarSummaries(nextWorld.warSummaries),
+    // The running record of each war, kept turn by turn for its summary
+    // (runtime/warLedgers.js).
+    warLedgers: normalizeWarLedgers(nextWorld.warLedgers),
     reports: normalizeReports(nextWorld.reports),
     chatKnowledgeCursors: (() => {
       const source = nextWorld.chatKnowledgeCursors;
@@ -6368,6 +6404,12 @@ const applyPolityAndTerritoryImpacts = ({
     if (change.military) {
       const readinessIssue = readinessEventShiftIssue(world, { ...change, code });
       if (readinessIssue) throw new Error(readinessIssue);
+      // Men recovered this period through a real measure (a recruiting drive,
+      // conscription, calling up reservists): never more than the country's
+      // unrecovered losses and its reform-based recovery cap for one period.
+      if (Number.isFinite(change.military.manpowerRecovered) && change.military.manpowerRecovered > 0) {
+        world.armyManpower = armyManpowerAfterRecovery(world, code, change.military.manpowerRecovered);
+      }
       const military = shiftedMilitary(world, code, change.military);
       if (military) applyCountryStatPatchToWorld(world, code, { military });
     }

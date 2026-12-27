@@ -128,7 +128,9 @@ test("a leader at war with the player is told what is on the table, and how to s
   assert.equal(accepted.world.wars[0].status, "ended");
   const chat = read("../GameUI/chat.jsx");
   assert.ok(chat.includes("const { reply, reaction, memorySummary, peace, treaty } = await sendDiplomaticMessage("));
-  assert.ok(chat.includes("void answerPeaceInChat({ speaker: country.name, line: peace, chatId: chat.id, messageId: leaderMessage.id })"));
+  assert.ok(chat.includes("void answerPeaceInChat({ speaker: country.name, line: peace, replyText: reply, chatId: chat.id, messageId: leaderMessage.id })"));
+  assert.ok(read("gameplay.js").includes("readVisiblePeaceAcceptance(replyText"), "a clear acceptance in the leader's visible reply is read when no hidden line came");
+  assert.ok(read("../GameUI/chat.jsx").includes("replyText: reply"), "the chat passes the visible reply to the peace reader");
 });
 
 // "accepte" from a leader writing in French made no peace: the verdict was read

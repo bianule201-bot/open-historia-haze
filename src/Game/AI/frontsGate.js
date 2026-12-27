@@ -12,6 +12,7 @@
 // whose FEATURE_DEFINITIONS has no "fronts", fronts are off.
 
 import { FRONT_PACE_SHARE } from "../../runtime/fronts/constants.js";
+import { warSettingsOf } from "../../runtime/warSettings.js";
 import { FEATURE_KEYS, activeTransportMedia, activeWars, getActiveFeatures } from "../../runtime/gameFeatures.js";
 
 export const FRONTS_FEATURE = "fronts";
@@ -45,7 +46,9 @@ const forcesSwitch = () => {
 };
 export const forcesAllowed = () => frontsOn() && forcesSwitch();
 export const onOldBattlefields = (world) => Array.isArray(world?.battlefields) && world.battlefields.length > 0 && !(Array.isArray(world?.forces?.formations) && world.forces.formations.length > 0);
-export const forcesOn = (world = null) => forcesAllowed() && !onOldBattlefields(world);
+// A scenario whose warfare is "army" (runtime/warSettings.js) fights its land war with named armies
+// (runtime/armies.js through AI/armyTurn.js): not with the forces engine.
+export const forcesOn = (world = null) => forcesAllowed() && !onOldBattlefields(world) && warSettingsOf(world).warfare !== "army";
 // Air units: raised, flown over battlefields and sent to strike. Off, none is.
 export const airOn = () => !FEATURE_KEYS.includes(FRONTS_FEATURE) || activeWars().air;
 // Navies: fleets raised, fighting, blockading and carrying troops by sea. Off, none is.

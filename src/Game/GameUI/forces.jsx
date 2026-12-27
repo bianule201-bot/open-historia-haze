@@ -23,6 +23,9 @@ import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { TURN_RUNNING_NOTE } from "../AI/simulationStatus.js";
 import { useTurnRunning } from "./useTurnRunning.js";
+import { manpowerStateFor } from "../AI/armyTurn.js";
+import { loadRegionCatalog } from "../../runtime/assets.js";
+import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 
 const TYPE_LABEL = {
   infantry: "Infantry",
@@ -62,12 +65,16 @@ export const POSTURE_LABEL = {
 
 const MODE_HINT = {
   deploy: "Click the map to place your unit",
+  "army-place": "Click the map to muster your army there",
+  "army-order-place": "Click the map to send this army there",
   "admin-place": "Click the map to move this unit",
   "structure-place": "Click the map where this structure really is",
 };
 // The same instruction where there is no mouse to click with.
 const TOUCH_MODE_HINT = {
   deploy: "Tap the map to place your unit",
+  "army-place": "Tap the map to muster your army there",
+  "army-order-place": "Tap the map to send this army there",
   "admin-place": "Tap the map to move this unit",
   "structure-place": "Tap the map where this structure really is",
 };
@@ -267,6 +274,14 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
   const [deployStrength, setDeployStrength] = useState(100);
   const [deployComposition, setDeployComposition] = useState("");
   const [deployName, setDeployName] = useState("");
+  // Mustering a named army (runtime/armies.js): its shape, its commander, what
+  // it is meant to do, and its first divisions. The place is clicked on the map.
+  const [armyName, setArmyName] = useState("");
+  const [armyCommander, setArmyCommander] = useState("");
+  const [armyObjective, setArmyObjective] = useState("");
+  const [armyInfantry, setArmyInfantry] = useState(12000);
+  const [armyCavalry, setArmyCavalry] = useState(2000);
+  const [armyArtillery, setArmyArtillery] = useState(1000);
   const isMobile = useIsMobile();
   const isTouch = useTouchPrimary();
   // The workspace hosts both the deploy form and the scrollable unit list.
@@ -313,6 +328,31 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
   const myUnits = units.filter((u) => u.ownerCode && u.ownerCode === playerCode);
   const otherUnits = units.filter((u) => !playerCode || u.ownerCode !== playerCode);
 
+  // The player's manpower, for the muster form: men fit to fight, in armies, in
+  // reserve and lost, and how many more the country may still put in the field.
+  const worldForManpower = useRuntimeState("world");
+  const gameDate = useRuntimeState("game", (game) => String(game?.gameDate || game?.startDate || ""));
+  const [regionPlaces, setRegionPlaces] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    loadRegionCatalog()
+      .then((catalog) => { if (!cancelled && Array.isArray(catalog)) setRegionPlaces(catalog); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+  let manpower = null;
+  if (worldForManpower && playerCode) {
+    try {
+      manpower = manpowerStateFor(worldForManpower, playerCode, regionPlaces || [], gameDate);
+    } catch {
+      manpower = null;
+    }
+  }
+  const raiseAvailable = manpower ? Math.max(0, Math.round(Number(manpower.canRaise) || 0)) : null;
+  const armyRequested = [armyInfantry, armyCavalry, armyArtillery]
+    .reduce((sum, value) => sum + Math.max(0, Math.floor(Number(value) || 0)), 0);
+  const armyOverBudget = raiseAvailable !== null && armyRequested > raiseAvailable;
+
   const flyTo = useCallback(
     (unit) => {
       const map = mapRef?.current?.getMap?.() ?? mapRef?.current;
@@ -332,6 +372,28 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
         strength: Math.max(1, Math.min(100, Number(deployStrength) || 100)),
         name,
         composition: deployComposition.trim(),
+      },
+    });
+  };
+
+  const startArmyDeploy = () => {
+    if (turnRunning || !playerCode) return;
+    if (armyOverBudget || armyRequested <= 0) return;
+    const divisions = [
+      { type: "infantry", men: Number(armyInfantry) },
+      { type: "cavalry", men: Number(armyCavalry) },
+      { type: "artillery", men: Number(armyArtillery) },
+    ].filter((division) => Number.isFinite(division.men) && division.men > 0);
+    if (!divisions.length) return;
+    setInteractionMode({
+      kind: "army-place",
+      params: {
+        owner: playerCode,
+        countryName: polityDisplayName(playerCode),
+        name: armyName.trim(),
+        commander: armyCommander.trim(),
+        objective: armyObjective.trim(),
+        divisions,
       },
     });
   };
@@ -473,6 +535,84 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
                 {TURN_RUNNING_NOTE}
               </div>
             )}
+          </div>
+
+          {/* Named army muster (the "army" war style): one block on the map with
+              its divisions, commander and objective. */}
+          <div style={{ background: "rgba(255,255,255,0.05)", borderRadius: "8px", padding: "8px", marginBottom: "10px" }}>
+            <div style={{ fontSize: "11px", color: "rgba(255,255,255,0.6)", marginBottom: "6px" }}>Muster an army</div>
+            {/* The player's manpower: what the country has to fight with, what
+                stands in its armies, what waits in reserve and what is lost. */}
+            {manpower ? (
+              <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.6)", marginBottom: "6px", lineHeight: 1.5 }}>
+                {[["Men fit to fight", manpower.fit], ["In armies", manpower.inArmies], ["In reserve", manpower.reserve], ["Lost", manpower.lost]].map(([label, value]) => (
+                  <div key={label} style={{ display: "flex", justifyContent: "space-between", gap: "6px" }}>
+                    <span>{label}</span>
+                    <span style={{ color: label === "Lost" ? "#fca5a5" : "rgba(255,255,255,0.9)", fontVariantNumeric: "tabular-nums" }}>
+                      {Math.max(0, Math.round(Number(value) || 0)).toLocaleString()}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.65)", marginBottom: "6px" }}>
+              Available to raise: {raiseAvailable === null ? "—" : `${raiseAvailable.toLocaleString()} men`}
+            </div>
+            {armyOverBudget ? (
+              <div role="alert" style={{ color: "#fca5a5", fontSize: "10px", marginBottom: "6px" }}>
+                Too many men: you can raise at most {raiseAvailable.toLocaleString()} men.
+              </div>
+            ) : null}
+            <input
+              type="text"
+              className="oh-tap-row"
+              value={armyName}
+              placeholder="Army name, e.g. 1st Army (optional)"
+              onChange={(e) => setArmyName(e.target.value)}
+              style={{ width: "100%", boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "12px", marginBottom: "6px" }}
+            />
+            <input
+              type="text"
+              className="oh-tap-row"
+              value={armyCommander}
+              placeholder="Commander (optional)"
+              onChange={(e) => setArmyCommander(e.target.value)}
+              style={{ width: "100%", boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "12px", marginBottom: "6px" }}
+            />
+            <input
+              type="text"
+              className="oh-tap-row"
+              value={armyObjective}
+              placeholder="Objective (optional)"
+              onChange={(e) => setArmyObjective(e.target.value)}
+              style={{ width: "100%", boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "12px", marginBottom: "6px" }}
+            />
+            <div style={{ display: "flex", gap: "4px", marginBottom: "6px" }}>
+              {[["Infantry", armyInfantry, setArmyInfantry], ["Cavalry", armyCavalry, setArmyCavalry], ["Artillery", armyArtillery, setArmyArtillery]].map(([label, value, setter]) => (
+                <label key={label} style={{ flex: 1, fontSize: "10px", color: "rgba(255,255,255,0.55)" }}>
+                  {label}
+                  <input
+                    type="number"
+                    className="oh-tap-row"
+                    min={0}
+                    value={value}
+                    onChange={(e) => setter(String(Math.max(0, Math.floor(Number(e.target.value) || 0))))}
+                    style={{ width: "100%", boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "3px", fontSize: "11px", marginTop: "2px" }}
+                  />
+                </label>
+              ))}
+            </div>
+            <button
+              className="oh-tap-row"
+              onClick={startArmyDeploy}
+              disabled={turnRunning || armyOverBudget || armyRequested <= 0}
+              style={{ width: "100%", background: "rgba(192,57,43,0.4)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", color: turnRunning || armyOverBudget || armyRequested <= 0 ? "rgba(255,255,255,0.4)" : "white", cursor: turnRunning || armyOverBudget || armyRequested <= 0 ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: 600, padding: "6px 0" }}
+            >
+              Muster on map →
+            </button>
+            <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.45)", marginTop: "5px" }}>
+              A new army starts at 35% of its strength and fills up each day.
+            </div>
           </div>
 
           <div data-oh-part="forces.unitList" className="oh-cheats-force-list">

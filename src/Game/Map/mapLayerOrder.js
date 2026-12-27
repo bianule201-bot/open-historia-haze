@@ -36,6 +36,9 @@ export const MAP_LAYER_ORDER = [
   // The diplomatic map's hatching (DiplomaticLayers.jsx): over the fills and a
   // dispute's stripes, which it may lie across.
   "diplomatic-hatch",
+  // A thin edge in the occupier's colour over an occupied province's stripes
+  // (Nations.jsx), under the borders.
+  "custom-regions-claimed-edge",
   // Over every political fill: where a battlefield's ground is painted, the
   // bare map is put back, so the territory's colour behind the paint is seen
   // through (frontBasemapLayer.js). That pair is the fallback for the
@@ -200,6 +203,26 @@ export const MAP_LAYER_ORDER = [
   "markers-labels-regional",
   "markers-shapes-local",
   "markers-labels-local",
+
+  // Named armies of the "army" war style (ArmyLayer.jsx): above the fills, the
+  // cities and the markers they fight over, so no fill or tint is over a block.
+  // An army's arrow (dark casing, coloured line, head) lies under its block; the
+  // target cross lies on the blocks, the selection brackets on top of those,
+  // and the name on top.
+  "armies-reach-casing",
+  "armies-reach-line",
+  "armies-siege-casing",
+  "armies-siege-line",
+  "armies-siege-arc-casing",
+  "armies-siege-arc-line",
+  "armies-arrow-casing",
+  "armies-arrow-line",
+  "armies-arrow-head",
+  "armies-block",
+  "armies-target-mark",
+  "armies-selected",
+  "armies-name",
+  "armies-siege-label",
 
   // A battlefield's troops stand over the cities they fight for, and under the
   // formations that have counters of their own.

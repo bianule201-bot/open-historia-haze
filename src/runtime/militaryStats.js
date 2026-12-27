@@ -136,6 +136,15 @@ export const normalizeMilitaryShift = (value) => {
     if (!Number.isFinite(number) || number === 0) continue;
     out[field] = Math.round(number < -100 ? -100 : number > 100 ? 100 : number);
   }
+  // Men recovered through a real measure this period (runtime/armyManpower.js):
+  // a recruiting drive, conscription, calling up reservists. Not a figure of
+  // the country, so it is kept apart from the shifts above and never moves a
+  // military stat. The game caps it at the country's recovery for one period.
+  const rawRecovered = value.manpowerRecovered ?? value.recoveredManpower;
+  if (rawRecovered !== null && rawRecovered !== undefined && rawRecovered !== "") {
+    const recovered = Math.round(Number(rawRecovered));
+    if (Number.isFinite(recovered) && recovered > 0) out.manpowerRecovered = Math.min(100000000, recovered);
+  }
   return Object.keys(out).length > 0 ? out : null;
 };
 
@@ -147,7 +156,9 @@ export const shiftedMilitary = (world, name, shift) => {
   if (!moves) return null;
   const now = militaryLookup(world)(name) ?? {};
   const out = {};
-  for (const [field, by] of Object.entries(moves)) {
+  for (const field of MILITARY_SHIFT_FIELDS) {
+    const by = moves[field];
+    if (by === undefined) continue;
     const has = now[field] !== null && now[field] !== undefined && Number.isFinite(Number(now[field]));
     if (field === "readiness" && !has) continue;
     if (field === "manpowerShare") {

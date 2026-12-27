@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import {
   historyEntryCoversDate,
   isManualTimelineEvent,
+  linkEventToTurnHistory,
   syncManualEventTimelineHistory,
 } from "./manualEventTimeline.js";
 
@@ -38,6 +39,21 @@ test("a turn covers the dates in its range, BC ones included", () => {
   // A reversed range still covers what lies between.
   assert.equal(historyEntryCoversDate(turn("1914-02-28", "1914-01-01"), "1914-02-01"), true);
   assert.equal(historyEntryCoversDate(turn("1914-01-01", "1914-02-28"), ""), false);
+});
+
+test("an event written between turns is linked to the turn covering its date, once", () => {
+  const world = { simulationHistory: baseHistory() };
+  const event = { id: "peace-war-1-1914-04-20", date: "1914-04-20" };
+  const first = linkEventToTurnHistory(world, event);
+  assert.equal(first.changed, true);
+  assert.deepEqual(first.world.simulationHistory[0].eventIds, ["ai-3", event.id]);
+  assert.deepEqual(first.world.simulationHistory[1].eventIds, ["ai-1", "ai-2"]);
+  assert.equal(world.simulationHistory[0].eventIds.length, 1, "input stays untouched");
+  assert.equal(linkEventToTurnHistory(first.world, event).changed, false, "a second link changes nothing");
+  // No record covers the date: it goes on the latest turn.
+  const late = linkEventToTurnHistory(world, { id: "peace-late", date: "1914-09-01" });
+  assert.deepEqual(late.world.simulationHistory[0].eventIds, ["ai-3", "peace-late"]);
+  assert.equal(linkEventToTurnHistory({ simulationHistory: [] }, event).changed, false);
 });
 
 test("a manual event is recognised by its source or its id", () => {

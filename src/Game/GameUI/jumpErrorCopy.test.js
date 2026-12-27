@@ -23,4 +23,8 @@ test("unrelated failures keep their useful original message, whatever words they
   // Words alone are no status: a message that merely names the ops is shown as it is.
   const named = "AI task \"jumpForward\" failed: an answer listed politicalActorOps in the wrong place.";
   assert.equal(playerFacingJumpError(new Error(named)), named);
+  // An AI request cut off before it answered is reported as a failed skip.
+  const aborted = new Error("The user aborted a request.");
+  aborted.name = "AbortError";
+  assert.match(playerFacingJumpError(aborted), /ended before it answered/);
 });

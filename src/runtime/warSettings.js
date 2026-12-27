@@ -33,9 +33,11 @@
 //                   between the two (warOutcomes.js); kept only where there are some
 //   warfare         how its wars' troops stand where nobody deploys them otherwise
 //                   (fronts/swarms.js): "front", along the line where the two
-//                   sides meet, or "swarm", in groups each under a general of its
-//                   own; null to go by the date (warfareOf): swarms before
-//                   FRONTS_FROM_YEAR, fronts from then on
+//                   sides meet, "swarm", in groups each under a general of its
+//                   own, or "army", fought by named armies each one feature on
+//                   the map (runtime/armies.js); null to go by the date (warfareOf):
+//                   swarms before FRONTS_FROM_YEAR, fronts from then on. A scenario
+//                   only gets armies where its author picks them.
 //
 // A country may say otherwise for itself: its military stats (militaryStats.js).
 
@@ -54,7 +56,7 @@ export const TECHNOLOGY_WEIGHT_MOST = 10;
 // "war fronts havent always existed" (the owner, 2026-10-16): the year the game's wars are fought along fronts from,
 // where a scenario does not say. Before it a war's troops come as swarms.
 export const FRONTS_FROM_YEAR = 1900;
-export const WARFARE_FORMS = Object.freeze(["front", "swarm"]);
+export const WARFARE_FORMS = Object.freeze(["front", "swarm", "army"]);
 
 const numberIn = (value, least, most) => {
   if (value === null || value === undefined || value === "") return null;

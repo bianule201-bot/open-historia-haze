@@ -55,6 +55,7 @@
 //
 // Pure, and loads in plain Node.
 
+import { formatGameDateReadable } from "./gameDates.js";
 import { PUPPET_KINDS, puppetKindLabel } from "./puppets.js";
 import { MAX_WAR_SIDE_MEMBERS, keepOpenRows, cleanWarId } from "./warRecord.js";
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -431,9 +432,59 @@ export const readPeaceVerdict = (text, { from = "", to = "" } = {}) => {
   return { verdict, terms: readTermsLine(line.slice(head.length).replace(/^[\s:;,.|~!?-]+/u, ""), { from, to }) };
 };
 
-// The open offers as a turn ends: those whose war is over, whose two parties
-// no longer face each other in it, or that have stood too long, lapse. A turn
-// makes no offer of its own: the AI does (offerFromAi).
+// Words that turn an offer of acceptance into a refusal or a promise: a reply
+// that says "we will never accept" or "we accept if..." settles nothing.
+const PEACE_REFUSAL = /\b(?:never|not|cannot|can not|can't|won't|will not|refuse|refuses|refused|reject|rejects|rejected|decline|declines|declined|unless|if|provided|subject to|only if|condition|conditional|require|requires|required|would|should|demand|demands|demanded)\b/i;
+const PEACE_ACCEPT_PATTERNS = [
+  /\b(?:we|our government|the government|it|they)\s+(?:hereby\s+|now\s+|fully\s+)?(?:accept(?:s|ed)?|agree(?:s|d)?\s+to)\b/i,
+  /\b(?:the\s+)?(?:terms|peace|offer|proposal|ceasefire|treaty)\s+(?:is|are)\s+(?:hereby\s+)?accepted\b/i,
+  /\baccept(?:s|ed)?\s+(?:your|the|these|those|such)\s+(?:terms|peace|offer|proposal)\b/i,
+  /\bagree(?:s|d)?\s+to\s+(?:your|the|these|those)\s+(?:terms|peace|offer|proposal)\b/i,
+];
+
+// A leader's visible chat reply, read for a clear acceptance of peace: what it
+// decides with words when it sends no hidden PEACE line. Only acceptance is
+// read, never a refusal; a conditional or negated sentence accepts nothing.
+// Returns { verdict: "accept" } or null.
+export const readVisiblePeaceAcceptance = (text, { from = "", to = "" } = {}) => {
+  const body = clean(text, 4000);
+  if (!body) return null;
+  const sentences = body.split(/(?<=[.!?])\s+|\n+/).map((sentence) => clean(sentence)).filter(Boolean);
+  let accepted = false;
+  for (const sentence of sentences) {
+    if (PEACE_REFUSAL.test(sentence)) continue;
+    if (PEACE_ACCEPT_PATTERNS.some((pattern) => pattern.test(sentence))) accepted = true;
+  }
+  return accepted ? { verdict: "accept" } : null;
+};
+
+// The event the Events timeline keeps when a peace is signed between turns.
+// Returns null when either side is missing.
+export const peaceTimelineEvent = ({ warId = "", from = "", to = "", terms = null, date = "" } = {}) => {
+  const mine = clean(from, 80);
+  const theirs = clean(to, 80);
+  if (!mine || !theirs) return null;
+  const rawDate = clean(date, 40);
+  const day = formatGameDateReadable(rawDate) || rawDate;
+  const war = clean(warId, 80);
+  const slug = `${war || [mine, theirs].map(fold).sort().join("-")}-${rawDate || "undated"}`.replace(/\s+/g, "-");
+  return {
+    id: `peace-${slug}`,
+    date: rawDate,
+    title: `${mine} and ${theirs} make peace`,
+    description: `${mine} and ${theirs} signed a peace treaty${day ? ` on ${day}` : ""}: ${describeTerms(terms)}. The war between them is over, and the fighting stops.`,
+    kind: "diplomatic",
+    importance: "major",
+    notable: true,
+    playerRelated: true,
+    combatants: [mine, theirs],
+    source: "game",
+    impacts: {},
+  };
+};
+
+// The open offers as a turn ends: those whose war is over, or that have stood
+// too long, lapse. A turn makes no offer of its own: the AI does (offerFromAi).
 //   offers   world.peaceOffers as the turn ends
 //   wars     the war ledger as the turn ends
 //   round    the turn it now is

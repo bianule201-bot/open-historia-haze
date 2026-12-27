@@ -21,6 +21,7 @@ import { isAtTheFront, startFrontsSync, subscribeFronts } from "./frontsControll
 import { shortUnitLabel } from "./unitLabels.js";
 import { resolveUnitFlagUrl, syncUnitFlagIcons, unitFlagIdentityIndex } from "./unitFlagIcons.js";
 import { useWorldState } from "./useWorldState.js";
+import { warfareOf } from "../../runtime/warSettings.js";
 import { mapRing } from "../../../server/mapDistance.js";
 import { currentMapMeasure } from "../../runtime/mapMeasure.js";
 import { motionReduced } from "../../runtime/motion.js";
@@ -129,7 +130,10 @@ const Units = () => {
   const { current: map } = useMap();
   // The polity records: a scenario polity's own flag, and the aliases and map
   // references a renamed or custom-era polity's flag is found through.
-  const { polityOverrides } = useWorldState();
+  const { polityOverrides, worldState } = useWorldState();
+  // In the "army" war style only the named army blocks show (ArmyLayer.jsx);
+  // the old unit counters stay hidden.
+  const armyWar = warfareOf(worldState, "") === "army";
   const resolveOwnerRgb = useMemo(
     () => createOwnerRgbResolver(colorMap, polityOverrides),
     [colorMap, polityOverrides],
@@ -352,7 +356,7 @@ const Units = () => {
     const sync = () => {
       // A formation that has gone to a battlefield is drawn there, among its
       // troops (FrontLayers.jsx).
-      const next = getUnits().filter((unit) => !isAtTheFront(unit));
+      const next = armyWar ? [] : getUnits().filter((unit) => !isAtTheFront(unit));
       unitsRef.current = next;
       setUnitList(next);
       setOrders(getPendingUnitOrders());
@@ -429,11 +433,12 @@ const Units = () => {
       stop();
       stopFronts();
     };
-  }, [map]);
+  }, [map, armyWar]);
 
   // Heading lines and station rings. Rebuilt only when the standing orders
   // change — they are static between turns, unlike the counters themselves.
   const orderData = useMemo(() => {
+    if (armyWar) return EMPTY_FEATURE_COLLECTION;
     const units = new Map(unitList.map((unit) => [unit.id, unit]));
     const features = [];
     for (const order of orders) {
@@ -459,7 +464,7 @@ const Units = () => {
       });
     }
     return features.length ? { type: "FeatureCollection", features } : EMPTY_FEATURE_COLLECTION;
-  }, [orders, resolveOwnerRgb, unitList]);
+  }, [orders, resolveOwnerRgb, unitList, armyWar]);
 
   return (
     <>

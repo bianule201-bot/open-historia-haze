@@ -1783,8 +1783,8 @@ const compactCustomRegionEntries = (rawEntries) => {
     const id = raw?.id != null ? String(raw.id) : "";
     if (!id) continue;
     const name = resolveRegionName(id, raw?.name);
-    const lng = Number(raw?.lng);
-    const lat = Number(raw?.lat);
+    const lng = raw?.lng === null || raw?.lng === undefined || raw?.lng === "" ? NaN : Number(raw.lng);
+    const lat = raw?.lat === null || raw?.lat === undefined || raw?.lat === "" ? NaN : Number(raw.lat);
     entries.push({
       // A drawn region's baked owner is its `owner` (see primeCustomRegionCatalog
       // below, which reads the geojson itself and has always done this). The map
@@ -2083,11 +2083,17 @@ const mergeCustomRegionEntries = (seen, customEntries) => {
     const id = String(entry?.id ?? "");
     if (!id) continue;
     const existing = seen.get(id);
+    const lng = Number(entry.lng);
+    const lat = Number(entry.lat);
+    const hasPoint = entry.lng !== null && entry.lng !== undefined && entry.lat !== null && entry.lat !== undefined
+      && Number.isFinite(lng) && Number.isFinite(lat);
     if (existing) {
       if (entry.name) existing.name = String(entry.name);
       if (entry.country) existing.country = String(entry.country);
       if (Object.hasOwn(entry, "bakedOwner")) existing.bakedOwner = String(entry.bakedOwner);
       if (entry.countryCode) existing.countryCode = String(entry.countryCode);
+      if (hasPoint) { existing.lng = lng; existing.lat = lat; }
+      if (isBox(entry.bounds)) existing.bounds = entry.bounds;
       existing.custom = true;
       continue;
     }
@@ -2098,6 +2104,8 @@ const mergeCustomRegionEntries = (seen, customEntries) => {
       custom: true,
       id,
       name: entry.name ? String(entry.name) : id,
+      ...(hasPoint ? { lng, lat } : {}),
+      ...(isBox(entry.bounds) ? { bounds: entry.bounds } : {}),
     });
   }
 };

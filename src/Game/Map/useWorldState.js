@@ -15,6 +15,7 @@ import {
   powerTiersForMap,
   sovereigntyOverridesForMap,
 } from "../../runtime/diplomaticWorldSlices.js";
+import { normalizeArmyBattles } from "../../runtime/armies.js";
 
 // Map-facing world store — R5.0 event-driven edition.
 //
@@ -221,6 +222,15 @@ const deriveMapState = (state) => ({
   markers: Array.isArray(state?.markers) ? state.markers : EMPTY_MARKERS,
   puppets: Array.isArray(state?.puppets) ? state.puppets : EMPTY_ARRAY,
   wars: Array.isArray(state?.wars) ? state.wars : EMPTY_ARRAY,
+  // Named field armies and their battles (the "army" war style): ArmyLayer and
+  // the army card read them from here.
+  armies: Array.isArray(state?.armies) ? state.armies : EMPTY_ARRAY,
+  // Read through the normalizer so a saved battle whose verdict was wrong
+  // (a false Stalemate after a one-sided fight) shows its corrected verdict
+  // and story at once, before any turn is skipped.
+  armyBattles: Array.isArray(state?.armyBattles) ? normalizeArmyBattles(state.armyBattles) : EMPTY_ARRAY,
+  armyOccupations: Array.isArray(state?.armyOccupations) ? state.armyOccupations : EMPTY_ARRAY,
+  armySieges: Array.isArray(state?.armySieges) ? state.armySieges : EMPTY_ARRAY,
   relations: Array.isArray(state?.relations) ? state.relations : EMPTY_ARRAY,
   agreements: Array.isArray(state?.agreements) ? state.agreements : EMPTY_ARRAY,
   // The political world the diplomatic map draws (runtime/diplomaticViews.js),
@@ -268,6 +278,10 @@ const sameMapState = (prev, next) =>
   prev.markers === next.markers &&
   prev.puppets === next.puppets &&
   prev.wars === next.wars &&
+  prev.armies === next.armies &&
+  prev.armyBattles === next.armyBattles &&
+  prev.armyOccupations === next.armyOccupations &&
+  prev.armySieges === next.armySieges &&
   prev.relations === next.relations &&
   prev.agreements === next.agreements &&
   prev.institutions === next.institutions &&
@@ -311,6 +325,18 @@ const stabilizeMapStateReferences = (prev, next) => {
     wars: areEqualStructured(prev.wars, next.wars)
       ? prev.wars
       : next.wars,
+    armies: areEqualStructured(prev.armies, next.armies)
+      ? prev.armies
+      : next.armies,
+    armyBattles: areEqualStructured(prev.armyBattles, next.armyBattles)
+      ? prev.armyBattles
+      : next.armyBattles,
+    armyOccupations: areEqualStructured(prev.armyOccupations, next.armyOccupations)
+      ? prev.armyOccupations
+      : next.armyOccupations,
+    armySieges: areEqualStructured(prev.armySieges, next.armySieges)
+      ? prev.armySieges
+      : next.armySieges,
     relations: areEqualStructured(prev.relations, next.relations)
       ? prev.relations
       : next.relations,

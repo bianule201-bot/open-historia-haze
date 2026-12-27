@@ -24,7 +24,7 @@ export const DOCK_GAP_REM = 0.75;
 // The pill's own slack around them.
 const DOCK_SLACK_REM = 0.65;
 
-export const DOCK_LAUNCHERS = ["chat", "actions", "social"];
+export const DOCK_LAUNCHERS = ["chat", "actions", "social", "war"];
 
 // The launchers a game shows: Rostra only while its feature is on
 // (server/gameFeatures.js socialMedia), and the dock as wide as what it holds.

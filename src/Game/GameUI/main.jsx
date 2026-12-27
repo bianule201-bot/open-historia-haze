@@ -32,11 +32,13 @@ import { Toolbar } from "./chat";
 import MapModeSelector from "./MapModeSelector.jsx";
 import { Search } from "./search";
 import { ForcesPanel } from "./forces";
+import { WarOverviewPanel } from "./warOverview.jsx";
 import { ADVISOR_SLIDE } from "./advisorSlide.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { MAP_CARD_OPENED, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT } from "../../runtime/mobileUi.js";
 import { DOCK_BOTTOM_REM, DOCK_HEIGHT_REM, DOCK_LEFT_REM, WAR_ROOM_BUTTON_REM, useDockGeometry } from "./hudDock.js";
+import { isAtWar } from "../../runtime/warOverview.js";
 import { showEveryTroop } from "../Map/troopDetail.js";
 import { dismissRegionPopup } from "../Selection/Regions.jsx";
 import { dismissUnitPopup } from "../Selection/Units.jsx";
@@ -127,6 +129,10 @@ const LazyCountryPanel = lazy(() =>
 // A war's after-action report, put before the player once a battlefield of theirs closes (afterAction.jsx).
 const LazyAfterActionReports = lazy(() =>
   import("./afterAction.jsx").then((module) => ({ default: module.AfterActionReports })),
+);
+// A war's summary, put before the player once as the war ends (warSummary.jsx).
+const LazyWarSummaries = lazy(() =>
+  import("./warSummary.jsx").then((module) => ({ default: module.WarSummariesAuto })),
 );
 const LazyWarRoomPanel = lazy(() =>
   import("./warRoom.jsx").then((module) => ({ default: module.WarRoomPanel })),
@@ -468,6 +474,8 @@ const Main = ({
   const playerActorEpoch=useRuntimeState("game",game=>game?.playerControl?.revision??0);
   const liveGameDate = useRuntimeState("game", selectPlayedDate);
   const liveGameStartDate = useRuntimeState("game", selectPlayedStartDate);
+  // The War launcher's dot: on while the country is at war and the panel is shut.
+  const playerAtWarNow = useRuntimeState("world", (world) => isAtWar(world, playedCountry || ""), playedCountry || "");
   useEffect(() => {
     if (gameEntered && activeGame?.id && playedCountry !== null) setOpenGameCountry(activeGame.id, playedCountry);
   }, [gameEntered, activeGame?.id, playedCountry]);
@@ -1031,6 +1039,13 @@ const Main = ({
               onTogglePanel={toggleBottomPanel}
               mapRef={mapRef}
               actionsTab={actionsTab}
+              atWar={Boolean(playerAtWarNow)}
+            />
+            <WarOverviewPanel
+              mapRef={mapRef}
+              country={playedCountry || ""}
+              open={activeBottomPanel === "war"}
+              onToggle={() => toggleBottomPanel("war")}
             />
             <MapModeSelector dockStyle={advisorDockStyle} />
             <Other
@@ -1065,6 +1080,9 @@ const Main = ({
       )}
       <Suspense fallback={null}>
         <LazyAfterActionReports />
+      </Suspense>
+      <Suspense fallback={null}>
+        <LazyWarSummaries />
       </Suspense>
       <Suspense fallback={null}>
         {shouldLoadWarRoom && forcesRoom && (

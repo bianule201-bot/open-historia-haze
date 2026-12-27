@@ -96,3 +96,6 @@ server/scenarioDiplomacyReview.generated.mjs
 # WebAssembly module scripts/forces-core/build.mjs leaves for the tests.
 /crates/target/
 /crates/forces-core/pkg/
+
+# Local preview data and scratch files.
+.preview/

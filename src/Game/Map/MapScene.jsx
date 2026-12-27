@@ -4,6 +4,8 @@ import { useMap } from "react-map-gl/maplibre";
 import Nations from "./Nations";
 import Cities from "./Cities";
 import MarkersLayer from "./MarkersLayer.jsx";
+import ArmiesLayer from "./ArmyLayer.jsx";
+import ArmyBattleFx from "./ArmyBattleFx.jsx";
 import Units from "./Units";
 import FrontLayers from "./FrontLayers.jsx";
 import WarRoomLayers from "./WarRoomLayers.jsx";
@@ -27,6 +29,7 @@ import RegionPopup from "../Selection/Regions";
 import CountryInfoPanel from "../Selection/CountryPanel.jsx";
 import UnitPopup from "../Selection/Units";
 import FeaturePopup from "../Selection/Features.jsx";
+import ArmyPopup, { ArmyBattleScreen } from "../Selection/Armies.jsx";
 
 // Opt-in only (?mapFillProbe=1, or localStorage oh:mapFillProbe = "1"): a
 // diagnostic, not something every player's console and window should carry.
@@ -169,6 +172,7 @@ const MapScene = ({ isGlobe = false }) => {
       <Cities />
       <MarkersLayer />
       <ModMapLayers />
+      <ArmiesLayer />
       <WarRoomLayers />
       <WarRoomMarks />
       <FrontLayers />
@@ -188,6 +192,9 @@ const MapScene = ({ isGlobe = false }) => {
       <CountryInfoPanel />
       <UnitPopup />
       <FeaturePopup />
+      <ArmyPopup />
+      <ArmyBattleScreen />
+      <ArmyBattleFx />
     </>
   );
 };

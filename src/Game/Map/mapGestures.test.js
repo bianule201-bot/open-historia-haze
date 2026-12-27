@@ -148,30 +148,68 @@ test("fingers right turn the map as Shift+Right does, fingers up tilt it as Shif
 });
 
 // A stand-in for a MapLibre map: what attachMapGestures uses of it.
+const fakePageListeners = (map) => map.pageListeners || (map.pageListeners = map.getCanvasContainer().ownerDocument._listeners);
+
 const fakeMap = ({ bearing = 0, pitch = 0, minPitch = 0, maxPitch = 60, turnable = true, zooms = true } = {}) => {
   const listeners = [];
   const copies = [];
   const eases = [];
   const mapListeners = new Map();
+  const pageListeners = [];
+  const fakeDocument = {
+    _listeners: pageListeners,
+    addEventListener: (type, handler, options) => pageListeners.push({ type, handler, options }),
+    removeEventListener: (type, handler) => {
+      const at = pageListeners.findIndex((entry) => entry.type === type && entry.handler === handler);
+      if (at >= 0) pageListeners.splice(at, 1);
+    },
+  };
   let easing = false;
+  const container = {
+    style: {},
+    ownerDocument: fakeDocument,
+    addEventListener: (type, handler, options) => listeners.push({ type, handler, options }),
+    removeEventListener: (type, handler) => {
+      const at = listeners.findIndex((entry) => entry.type === type && entry.handler === handler);
+      if (at >= 0) listeners.splice(at, 1);
+    },
+  };
+  const canvas = {
+    style: {},
+    dispatchEvent: (event) => copies.push(event),
+  };
   const map = {
     _removed: false,
     copies,
     eases,
     listeners,
     mapListeners,
-    camera: { bearing, pitch },
+    camera: { bearing, pitch, zoom: 4 },
+    getZoom: () => map.camera.zoom,
+    getMinZoom: () => 0,
+    getMaxZoom: () => 18,
+    unproject: () => ({ lng: 0, lat: 0 }),
+    touchZoomRotate: {
+      _on: true,
+      disabledCount: 0,
+      enabledCount: 0,
+      isEnabled() { return this._on; },
+      disable() { this._on = false; this.disabledCount += 1; },
+      enable() { this._on = true; this.enabledCount += 1; },
+    },
+    dragPan: {
+      _on: true,
+      disabledCount: 0,
+      enabledCount: 0,
+      isEnabled() { return this._on; },
+      disable() { this._on = false; this.disabledCount += 1; },
+      enable() { this._on = true; this.enabledCount += 1; },
+    },
     on: (type, handler) => mapListeners.set(type, [...(mapListeners.get(type) ?? []), handler]),
     off: (type, handler) => mapListeners.set(type, (mapListeners.get(type) ?? []).filter((entry) => entry !== handler)),
     fire: (type) => (mapListeners.get(type) ?? []).forEach((handler) => handler({ type })),
-    getCanvasContainer: () => ({
-      addEventListener: (type, handler, options) => listeners.push({ type, handler, options }),
-      removeEventListener: (type, handler) => {
-        const at = listeners.findIndex((entry) => entry.type === type && entry.handler === handler);
-        if (at >= 0) listeners.splice(at, 1);
-      },
-    }),
-    getCanvas: () => ({ dispatchEvent: (event) => copies.push(event) }),
+    getCanvasContainer: () => container,
+    getCanvas: () => canvas,
     scrollZoom: { isEnabled: () => zooms },
     dragRotate: { isEnabled: () => turnable },
     getBearing: () => map.camera.bearing,
@@ -181,6 +219,7 @@ const fakeMap = ({ bearing = 0, pitch = 0, minPitch = 0, maxPitch = 60, turnable
     isEasing: () => easing,
     easeTo: (options) => {
       eases.push(options);
+      if (typeof options.zoom === "number") map.camera.zoom = options.zoom;
       easing = true;
     },
     // The ease ran its course: the camera is where it was going, and the move ends.
@@ -260,11 +299,14 @@ const rig = (mapOptions, options = {}) => {
 
 test("the sorting listens on the canvas container in the capture phase, ahead of MapLibre", () => {
   const { map, detach } = rig();
-  assert.equal(map.listeners.length, 1);
-  assert.equal(map.listeners[0].type, "wheel");
-  assert.deepEqual(map.listeners[0].options, { capture: true, passive: false });
+  const wheelListeners = map.listeners.filter((entry) => entry.type === "wheel");
+  assert.equal(wheelListeners.length, 1);
+  assert.equal(wheelListeners[0].type, "wheel");
+  assert.deepEqual(wheelListeners[0].options, { capture: true, passive: false });
+  assert.equal(fakePageListeners(map).filter((entry) => entry.type === "touchmove").length, 1);
   detach();
   assert.equal(map.listeners.length, 0);
+  assert.equal(fakePageListeners(map).length, 0);
 });
 
 test("a mouse wheel's notch is kept back 40 ms, then zoomed by MapLibre about the pointer", () => {
@@ -308,7 +350,7 @@ test("a timer that runs late does not lose the held notch", () => {
   // The page was busy: 300 ms on, the timer has not run, and the next notch comes.
   for (const timer of timers.values()) timer.at = Infinity;
   clock.now += 300;
-  map.listeners[0].handler(wheelEvent(100));
+  map.listeners.find((entry) => entry.type === "wheel").handler(wheelEvent(100));
   assert.deepEqual(map.copies.map((copy) => copy.deltaY), [asMouseWheel(100), asMouseWheel(100)]);
   assert.equal(timers.size, 0);
 });
@@ -439,6 +481,79 @@ test("a pinch zooms as before: MapLibre has it untouched", () => {
   assert.equal(map.copies.length, 0);
   assert.equal(map.eases.length, 0);
 });
+
+const touchEvent = (type, points, target = { closest: () => null }) => ({
+  type,
+  touches: points.map(([x, y], index) => ({ clientX: x, clientY: y, identifier: index + 1 })),
+  target,
+  prevented: false,
+  preventDefault() { this.prevented = true; },
+});
+const fireTouch = (map, event) => {
+  for (const entry of fakePageListeners(map)) if (entry.type === event.type) entry.handler(event);
+};
+
+test("MapLibre keeps its own pinch and rotate, and two fingers are held back from the page", () => {
+  const { map, detach } = rig();
+  assert.equal(map.touchZoomRotate.isEnabled(), true);
+  assert.equal(map.touchZoomRotate.disabledCount, 0);
+  const start = touchEvent("touchstart", [[100, 200], [140, 200]]);
+  fireTouch(map, start);
+  const move = touchEvent("touchmove", [[100, 200], [180, 200]]);
+  fireTouch(map, move);
+  assert.equal(start.prevented, true, "the page does not take the two fingers");
+  assert.equal(move.prevented, true);
+  assert.equal(map.eases.length, 0, "MapLibre does the zoom, not this file");
+  assert.equal(map.dragPan.disabledCount, 0, "dragPan is MapLibre's throughout");
+  detach();
+  assert.equal(map.touchZoomRotate.enabledCount, 0, "never turned off, so never turned back on");
+});
+
+test("a single finger touch is left to the page and to MapLibre", () => {
+  const { map } = rig();
+  const start = touchEvent("touchstart", [[100, 200]]);
+  fireTouch(map, start);
+  const move = touchEvent("touchmove", [[160, 200]]);
+  fireTouch(map, move);
+  assert.equal(start.prevented, false);
+  assert.equal(move.prevented, false);
+  assert.equal(map.eases.length, 0);
+});
+
+test("Safari's page pinch events are held off the map, but not on buttons", () => {
+  const { map } = rig();
+  const event = (type, target) => ({ type, target, prevented: false, preventDefault() { this.prevented = true; } });
+  const start = event("gesturestart");
+  fireTouch(map, start);
+  assert.equal(start.prevented, true);
+  const change = event("gesturechange");
+  fireTouch(map, change);
+  assert.equal(change.prevented, true);
+  const button = { closest: (selector) => (selector.includes("button") ? {} : null) };
+  const onButton = event("gesturestart", button);
+  fireTouch(map, onButton);
+  assert.equal(onButton.prevented, false);
+});
+
+test("a pinch that starts on a button is left to the page", () => {
+  const { map } = rig();
+  const button = { closest: (selector) => (selector.includes("button") ? {} : null) };
+  fireTouch(map, touchEvent("touchstart", [[100, 200], [140, 200]], button));
+  const move = touchEvent("touchmove", [[100, 200], [260, 200]], button);
+  fireTouch(map, move);
+  assert.equal(move.prevented, false);
+  assert.equal(map.eases.length, 0);
+});
+
+test("the map surface keeps touch-action none while the map is up, and gives it back after", () => {
+  const { map, detach } = rig();
+  assert.equal(map.getCanvasContainer().style.touchAction, "none");
+  assert.equal(map.getCanvas().style.touchAction, "none");
+  detach();
+  assert.equal(map.getCanvasContainer().style.touchAction, "");
+  assert.equal(map.getCanvas().style.touchAction, "");
+});
+
 
 test("a map that cannot be turned by a drag, or does not zoom on the wheel, is left as it was", () => {
   for (const options of [{ turnable: false }, { zooms: false }]) {

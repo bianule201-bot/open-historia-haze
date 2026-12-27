@@ -99,6 +99,29 @@ test("a peace that leaves each side what it holds cedes the ground taken; one th
   assert.equal(makePeace(state, { warId: "no-such-war", terms: {} }), state);
 });
 
+test("a peace leaves no contested or occupied land between the two sides", () => {
+  // Aland holds b8 (Borduria's), each side claims land the other holds, and Cisland has a claim of its own.
+  const state = world({
+    regionClaimants: { b1: ["Aland"], a1: ["Borduria"], b8: ["Borduria"], c1: ["Aland"] },
+    armyOccupations: [{ regionId: "b8", regionName: "Borduria 8", occupier: "Aland", previousOwner: "Borduria", armyId: "army-1", armyName: "1st Aland Army", since: "1914-06-01", lng: 1, lat: 1 }],
+  });
+  // A white peace: the ground goes back, the claims between them go, and the occupation is closed.
+  const restored = makePeace(state, { warId: "war-1", from: "Borduria", to: "Aland", terms: { territory: TERRITORY_RESTORED }, date: "1915-01-10", round: 9, by: "settled" });
+  assert.deepEqual([holder(restored, "b8"), sovereign(restored, "b8")], ["Borduria", "Borduria"]);
+  assert.deepEqual([restored.regionClaimants?.b1, restored.regionClaimants?.a1, restored.regionClaimants?.b8], [undefined, undefined, undefined], "no claim between them is left");
+  assert.deepEqual(restored.regionClaimants?.c1, ["Aland"], "a third country's claim stands");
+  assert.deepEqual(restored.armyOccupations ?? [], [], "the occupation is closed");
+  assert.deepEqual(restored.regionSovereigntyOverrides ?? {}, {});
+  // The war's record is kept for the summary the screen shows.
+  assert.deepEqual(restored.warSummaries?.map((entry) => [entry.warId, entry.title, entry.territory, entry.rows[0].lead, entry.rows[1].lead]), [["war-1", "The Border War", TERRITORY_RESTORED, "Aland", "Borduria"]]);
+  // A peace that keeps the ground: the land is Aland's alone, with no stripe of Borduria on it.
+  const ceded = makePeace(state, { warId: "war-1", from: "Borduria", to: "Aland", terms: { territory: TERRITORY_AS_HELD }, date: "1915-01-10", round: 9, by: "offer" });
+  assert.deepEqual([holder(ceded, "b8"), sovereign(ceded, "b8")], ["Aland", "Aland"]);
+  assert.deepEqual([ceded.regionClaimants?.b8, ceded.regionClaimants?.b1], [undefined, undefined], "no one contests the land Aland keeps");
+  assert.deepEqual(ceded.regionClaimants?.c1, ["Aland"]);
+  assert.deepEqual(ceded.armyOccupations ?? [], [], "the occupation is closed");
+});
+
 test("an offer of peace is taken or turned down by the country it was made to", () => {
   const offer = { id: "peace:war-1:borduria:8", warId: "war-1", from: "Borduria", to: "Aland", terms: { territory: TERRITORY_AS_HELD }, date: "1915-01-01", round: 8, status: "open" };
   const state = world({ peaceOffers: [offer] });

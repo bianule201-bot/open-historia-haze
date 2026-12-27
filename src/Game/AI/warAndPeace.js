@@ -80,6 +80,7 @@ import { applyWarUpdates } from "./nativeWarLedger.js";
 import { applyAgreementEffectList } from "./agreementEngine.js";
 import { normalizeAgreementEffects } from "../../runtime/agreementEffects.js";
 import { annexationImpacts, regionOwnerNow, regionsHeldBy } from "../../runtime/gmAnnex.js";
+import { buildWarSummary, withWarSummary } from "../../runtime/warSummary.js";
 
 const clean = (value, most = 160) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, most).trim();
 const fold = (value) => clean(value).toLowerCase();
@@ -323,6 +324,54 @@ export const peaceImpacts = (world, war, territory, { leaving = null } = {}) => 
   return { regionTransfers, regionControlOps };
 };
 
+// After a war ends, nothing between its two sides is left contested or
+// occupied: a claim (world.regionClaimants) by one side on land the other
+// holds is dropped, and an occupation record (world.armyOccupations) of the
+// war is closed. Land the winner keeps is its own in law; land a peace gives
+// back is its owner's again. A third country's claim stands.
+export const settleWarGround = (world, war) => {
+  const [sideA, sideB] = sidesOf(war).map((members) => new Set(members.map(fold)));
+  if (sideA.size === 0 || sideB.size === 0) return world;
+  const sideOf = (name) => (sideA.has(fold(name)) ? 0 : sideB.has(fold(name)) ? 1 : -1);
+  const rival = (controller, name) => {
+    const side = sideOf(controller);
+    return side >= 0 && sideOf(name) === 1 - side;
+  };
+  const ownership = record(world?.regionOwnershipOverrides);
+  const sovereignty = { ...record(world?.regionSovereigntyOverrides) };
+  let sovereigntyChanged = false;
+  let claimants = null;
+  for (const [regionId, names] of Object.entries(record(world?.regionClaimants))) {
+    const controller = clean(ownership[regionId]) || clean(sovereignty[regionId]);
+    const held = list(names);
+    const kept = held.filter((name) => !rival(controller, name));
+    if (kept.length === held.length) continue;
+    if (!claimants) claimants = { ...record(world?.regionClaimants) };
+    if (kept.length) claimants[regionId] = kept;
+    else delete claimants[regionId];
+  }
+  const occupations = list(world?.armyOccupations);
+  const keptOccupations = occupations.filter((entry) => {
+    const side = sideOf(entry?.occupier);
+    const other = sideOf(entry?.previousOwner);
+    if (side < 0 || other < 0 || side === other) return true;
+    // (The occupier still holds the ground: at the peace it is its own in law.)
+    const regionId = clean(entry?.regionId);
+    if (fold(ownership[regionId]) === fold(entry.occupier) && sovereignty[regionId]) {
+      delete sovereignty[regionId];
+      sovereigntyChanged = true;
+    }
+    return false;
+  });
+  if (!claimants && keptOccupations.length === occupations.length && !sovereigntyChanged) return world;
+  return {
+    ...world,
+    ...(claimants ? { regionClaimants: claimants } : {}),
+    ...(keptOccupations.length !== occupations.length ? { armyOccupations: keptOccupations } : {}),
+    ...(sovereigntyChanged ? { regionSovereigntyOverrides: sovereignty } : {}),
+  };
+};
+
 // The regions a peace's own terms move, after the ground is settled: every
 // region of a country annexed, to the other of the two, and every region
 // ceded by name, from the other of the two to the one named. A cession is one
@@ -506,9 +555,14 @@ export const makePeace = (world, { warId = "", from = "", to = "", terms = null,
   // owner into the same native title/Stats guard used by time skips. With no
   // verified catalog, preserve the existing world-only compatibility path.
   const regionCatalog = Array.isArray(regions) && regions.length ? regions : null;
+  // The war's record for the screen, from the armies, battles and ground it leaves.
+  let summary = buildWarSummary(world, war, { date, round: turn, territory: read.territory });
   let next = withImpacts(world, peaceImpacts(world, war, read.territory, { leaving }), { id: `peace-${clean(warId)}-${clean(date)}`, date, round: turn, description: "The ground as the peace settles it.", regionCatalog });
   if (read.annexed || read.cessions) {
     const moved = termsImpacts(next, read, { from, to, regions, note: `Peace: ${clean(war?.title) || clean(warId)}` });
+    if (moved.ceded.length) {
+      summary = buildWarSummary(world, war, { date, round: turn, territory: read.territory, ceded: moved.ceded.map((entry) => entry.region), cededTo: moved.ceded[0]?.to });
+    }
     next = withImpacts(next, moved.impacts, { id: `peace-terms-${clean(warId)}-${clean(date)}`, date, round: turn, description: "The land the peace's terms hand over.", regionCatalog });
     // (Kept as ceded on the map; a name found nowhere is told as a condition, for the story to settle.)
     read = normalizeTerms({
@@ -532,6 +586,9 @@ export const makePeace = (world, { warId = "", from = "", to = "", terms = null,
     round: turn,
     limit: Infinity,
   }).world;
+  // Nothing between the two sides is left contested or occupied.
+  for (const ending of [war, ...twinWarsOf(world, war)]) next = settleWarGround(next, ending);
+  if (summary) next = withWarSummary(next, summary);
   const [sideA, sideB] = sidesOf(war);
   const treaty = {
     id: peaceTreatyId({ warId: war.id, from, to, date, left: leaving }),
@@ -760,17 +817,24 @@ export const endConqueredWars = (world, { held = null, date = "", round = 0 } = 
   const landless = (side) => countries(side).length > 0 && countries(side).every((name) => !((holdings.get(fold(name)) ?? 0) > 0));
   const holdsLand = (side) => side.some((name) => (holdings.get(fold(name)) ?? 0) > 0);
   const ended = [];
+  const endedWars = [];
+  const endedSummaries = [];
   for (const war of list(world?.wars).filter(active)) {
     const [sideA, sideB] = sidesOf(war);
     const beaten = landless(sideB) && holdsLand(sideA) ? sideB : landless(sideA) && holdsLand(sideB) ? sideA : null;
     if (!beaten) continue;
     const victors = beaten === sideB ? sideA : sideB;
+    endedWars.push(war);
+    const summary = buildWarSummary(world, war, { date, round, territory: TERRITORY_AS_HELD });
+    if (summary) endedSummaries.push(summary);
     ended.push({ id: clean(war.id), op: "end", actors: [], opponents: [], eventIds: [], baselineDate: clean(date), note: `${countries(beaten).join(", ")} fully conquered by ${victors.join(", ")}.` });
   }
   if (ended.length === 0) return world;
   const turn = Math.max(0, Math.round(figure(round)));
   const gone = new Set(ended.map((update) => update.id));
-  const next = applyWarUpdates({ world, updates: ended, events: [], stopDate: clean(date), round: turn, limit: Infinity }).world;
+  let next = applyWarUpdates({ world, updates: ended, events: [], stopDate: clean(date), round: turn, limit: Infinity }).world;
+  for (const ending of endedWars) next = settleWarGround(next, ending);
+  for (const summary of endedSummaries) next = withWarSummary(next, summary);
   return {
     ...next,
     callsToArms: normalizeCallsToArms(list(next.callsToArms).map((call) => (gone.has(clean(call?.warId)) && call.status === "open" ? { ...call, status: "lapsed", answeredRound: turn } : call))),
@@ -794,12 +858,17 @@ export const endWarsOnPuppets = (world, { date = "", round = 0 } = {}) => {
     return subjects.length > 0 && subjects.every((name) => overlordsOf(name).some((overlord) => ruling.has(overlord)));
   };
   const ended = [];
+  const endedWars = [];
+  const endedSummaries = [];
   for (const war of list(world?.wars).filter(active)) {
     const [sideA, sideB] = sidesOf(war);
     const subjects = subjectTo(sideB, sideA) ? sideB : subjectTo(sideA, sideB) ? sideA : null;
     if (!subjects) continue;
     const rulers = subjects === sideB ? sideA : sideB;
     const row = puppets.find((entry) => subjects.some((name) => fold(entry?.puppet) === fold(name)) && rulers.some((name) => fold(entry?.overlord) === fold(name)));
+    endedWars.push(war);
+    const summary = buildWarSummary(world, war, { date, round, territory: TERRITORY_AS_HELD });
+    if (summary) endedSummaries.push(summary);
     ended.push({
       id: clean(war.id),
       op: "end",
@@ -813,7 +882,9 @@ export const endWarsOnPuppets = (world, { date = "", round = 0 } = {}) => {
   if (ended.length === 0) return world;
   const turn = Math.max(0, Math.round(figure(round)));
   const gone = new Set(ended.map((update) => update.id));
-  const next = applyWarUpdates({ world, updates: ended, events: [], stopDate: clean(date), round: turn, limit: Infinity }).world;
+  let next = applyWarUpdates({ world, updates: ended, events: [], stopDate: clean(date), round: turn, limit: Infinity }).world;
+  for (const ending of endedWars) next = settleWarGround(next, ending);
+  for (const summary of endedSummaries) next = withWarSummary(next, summary);
   return {
     ...next,
     // Whatever was asked in those wars is answered by their ending.

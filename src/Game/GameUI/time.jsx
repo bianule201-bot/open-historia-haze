@@ -42,6 +42,7 @@ import { offeredEvent } from "../../runtime/interactiveOffer.js";
 import { describeReceiptForPlayer } from "../../runtime/applicationReceipt.js";
 import Markdown, { MarkdownStyleInjector } from "./markdown.jsx";
 import { isAuthoredEvent } from "../../runtime/translationRules.js";
+import { armyBattleEventDescription } from "../../runtime/armies.js";
 import { normalizeEventQuote } from "../../runtime/eventQuote.js";
 import { playerFacingJumpError } from "./jumpErrorCopy.js";
 import { filedFateLabel, normalizeFiledEvents } from "../../runtime/filedEvents.js";
@@ -69,6 +70,9 @@ import { battlefieldsAsSeen } from "../../runtime/fronts/record.js";
 import { foreseenFronts, onForeseenFronts } from "../AI/foreseenFronts.js";
 import { strikeBounds, strikesOfEvent } from "../../runtime/strikes.js";
 import { replayStrikes, showStrikesOfEvent } from "../Map/strikeStore.js";
+import { watchBattleFx } from "../Map/battleFxStore.js";
+import { applyArmyTimeline } from "../../runtime/armyTimeline.js";
+import { ArmyBattleEventCard } from "./ArmyBattleEventCard.jsx";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { primeRuntimeValue } from "../../runtime/runtimeStore.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
@@ -515,6 +519,35 @@ const StrikePill = ({ onWatch }) => (
     </button>
 );
 
+// A battle event on the timeline opens the battle's own full-screen view
+// (Map/ArmyBattleFx.jsx through Map/battleFxStore.js), never the map or its
+// camera, so the Events panel stays open.
+const ArmyBattlePill = ({ onWatch }) => (
+    <button
+    type="button"
+    className="oh-tap-row"
+    title="See this battle"
+    onClick={onWatch}
+    style={{
+        alignItems: "center",
+        background: "rgba(251,146,60,0.09)",
+        border: "1px solid rgba(251,146,60,0.28)",
+        borderRadius: "999px",
+        color: "rgba(254,215,170,0.92)",
+        cursor: "pointer",
+        display: "inline-flex",
+        font: "inherit",
+        fontSize: "0.68rem",
+        fontWeight: 600,
+        gap: "0.3rem",
+        padding: "0.24rem 0.55rem",
+    }}
+    >
+    <span aria-hidden="true" style={{ opacity: 0.75 }}>⚔</span>
+    See battle
+    </button>
+);
+
 const filterPlannedActions = (actions) =>
 normalizeActions(actions).filter((action) => action.status === "planned");
 
@@ -820,6 +853,21 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
         [event, lookups],
     );
     const struck = typeof lookups?.eventStrikes === "function" ? lookups.eventStrikes(event).length > 0 : false;
+    const armyBattle = typeof lookups?.eventArmyBattle === "function" ? lookups.eventArmyBattle(event) : null;
+    // An army battle event is read from its battle record, so a saved event
+    // whose verdict was corrected (a false Stalemate turned into a win) tells
+    // the same corrected verdict and story as the battle report.
+    const armyBattleText = useMemo(() => {
+        if (!armyBattle || event?.source !== "army" || !event?.description) return null;
+        const keep = (pattern) => event.description.match(pattern)?.[0] ?? "";
+        const tail = [
+            keep(/ The [^.]{1,140} is routed: it falls back[^.]*\./),
+            keep(/ The [^.]{1,140} is destroyed\./),
+            keep(/ [^.]{1,160} now occupies [^.]{1,140}\./),
+        ].filter(Boolean).join(" ");
+        const corrected = armyBattleEventDescription(armyBattle, tail);
+        return corrected || null;
+    }, [armyBattle, event]);
     const mapChanges = describeEventMapChanges(event, lookups);
     const mapChangeCount = mapChanges.length;
     const [ownMapChanges, setOwnMapChanges] = useState(false);
@@ -833,6 +881,12 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
     // A streamed card the engine's own checks will keep off the timeline, marked
     // while the model is still writing (AI/gameplay.js markStreamedEvents).
     const filed = event.filed && typeof event.filed === "object" ? event.filed : null;
+
+    // A named-army battle has its own card: the two sides, their losses and the
+    // verdict, with the story below and buttons for the battle view and report.
+    if (armyBattle && event?.source === "army") {
+        return <ArmyBattleEventCard battle={armyBattle} event={event} lookups={lookups} footer={footer} />;
+    }
 
     return (
         <div data-oh-part="events.card"
@@ -878,9 +932,10 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
         </div>
         </div>
         <h3 data-oh-part="events.cardTitle" className="oh-events-card-title" data-no-translate={written}>{event.title}</h3>
-        {(tags.length > 0 || links?.length > 0 || struck) && (
+        {(tags.length > 0 || links?.length > 0 || struck || armyBattle) && (
             <div data-oh-part="events.tags" className="oh-events-card-tags" style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
             {struck && <StrikePill onWatch={() => lookups?.watchStrikes?.(event)} />}
+            {armyBattle && <ArmyBattlePill onWatch={() => lookups?.watchArmyBattle?.(armyBattle)} />}
             {tags.map((tag) => (
                 <TagPill key={`${event.id}-${tag}`}>{tag}</TagPill>
             ))}
@@ -904,9 +959,9 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
         {compact && !forceOpen && !footer && <button data-oh-part="events.readToggle" type="button" className="oh-events-read-toggle oh-tap-row" aria-expanded={!collapsed} onClick={() => setCompactOpen(value => !value)}>{collapsed ? "Show details" : "Hide details"}</button>}
         {!collapsed && <div className="oh-events-prose">
         {event.politicalOutcomeIncomplete === true && <div style={{color:"var(--oh-ui-muted, rgba(228,228,231,0.76))",fontSize:"0.74rem",lineHeight:1.55}}>Some political changes in this report were not recorded. The current Political World records take precedence.</div>}
-        {event.description && (
+        {(armyBattleText || event.description) && (
             <Markdown bare className="timeline-markdown" written={written !== undefined} style={{ color: "rgba(228,228,231,0.82)", fontSize: "0.77rem", lineHeight: "1.58" }}>
-            {event.description}
+            {armyBattleText || event.description}
             </Markdown>
         )}
         <EventQuotation quote={event.quote} />
@@ -1621,6 +1676,27 @@ const TimelineSkipPanel = ({
             gap: 0,
         }}
         >
+        {/* The reason a skip did not finish or start goes at the top of the panel:
+            below the skip buttons it was off-screen, so a fast failure looked like
+            nothing happened at all. */}
+        {error && (
+            <div
+            role="alert"
+            style={{
+                background: "rgba(127,29,29,0.24)",
+                border: "1px solid rgba(248,113,113,0.3)",
+                borderRadius: "16px",
+                color: "#fecaca",
+                fontSize: "0.76rem",
+                lineHeight: "1.5",
+                marginBottom: "0.75rem",
+                padding: "0.85rem 0.9rem",
+                width: "12.5rem",
+            }}
+            >
+            {error}
+            </div>
+        )}
         {sceneInProgress && (
             <div data-oh-part="timeSkip.sceneNote" style={{ background: "rgba(250,204,21,0.1)", border: "1px solid rgba(250,204,21,0.5)", borderRadius: "10px", color: "#fef08a", fontSize: "0.72rem", lineHeight: 1.45, marginBottom: "0.6rem", padding: "0.5rem 0.6rem", textAlign: "center", width: "12.5rem" }}>
                 ⚡ A scene is in progress. Time stands still until it ends or is set aside.
@@ -1840,22 +1916,6 @@ const TimelineSkipPanel = ({
             onCancel={onCancel}
             startedAt={progressStartedAt}
             />
-        )}
-
-        {error && (
-            <div data-oh-part="timeSkip.error"
-            style={{
-                background: "rgba(127,29,29,0.24)",
-                   border: "1px solid rgba(248,113,113,0.3)",
-                   borderRadius: "16px",
-                   color: "#fecaca",
-                   fontSize: "0.76rem",
-                   lineHeight: "1.5",
-                   padding: "0.85rem 0.9rem",
-            }}
-            >
-            {error}
-            </div>
         )}
 
         {/* A KEPT skip: it finished while another campaign was open, so it was
@@ -3134,7 +3194,7 @@ const DateWidget = ({
             // Every notice that explains why lives in the Timeline panel, so go
             // back rather than leave the player on a panel that stopped filling.
             setPanel("skip");
-            if (controller.signal.aborted || jumpError?.name === "AbortError") {
+            if (controller.signal.aborted) {
                 // Player cancelled — nothing was written, so just close out quietly.
                 setError("");
                 // With how long it had run and what its open request had
@@ -3150,6 +3210,13 @@ const DateWidget = ({
                 logDebugEvent("turn", `Turn HELD after ${Math.round((Date.now() - startedAt) / 1000)}s (${jumpError.heldKind}); nothing was written.`, jumpError.message);
             } else {
                 console.error("Failed to simulate jump:", jumpError);
+                // In the Diagnostics log too: a skip that stops at once leaves
+                // no other record of why, and the reason is the first thing
+                // asked for when it is reported.
+                logDebugEvent("turn", `Turn FAILED after ${Math.round((Date.now() - startedAt) / 1000)} s: ${jumpError?.message || jumpError}`, {
+                    round: gameData?.round ?? 0,
+                    name: jumpError?.name || "",
+                });
                 setError(playerFacingJumpError(jumpError));
             }
         } finally {
@@ -3868,8 +3935,18 @@ const DateWidget = ({
     // The missiles and bombing runs the world still holds (runtime/strikes.js):
     // a card whose event tells of one can have the map play it again.
     const worldStrikes = worldState?.strikes;
-    const cardLookups = useMemo(() => ({
-        ...lookups,
+    const worldArmyBattles = worldState?.armyBattles;
+    const cardLookups = useMemo(() => {
+        const armyBattleForEvent = (event) => {
+            if (!event) return null;
+            const list = Array.isArray(worldArmyBattles) ? worldArmyBattles : [];
+            const eventId = String(event.id ?? "");
+            const battleId = String(event.battleId ?? (eventId.startsWith("army-") ? eventId.slice(5) : ""));
+            if (!battleId) return null;
+            return list.find((battle) => battle?.id === battleId) ?? null;
+        };
+        return {
+        ...lookups,        ...lookups,
         sourceEvent: (id) => id && !unseenEventIds.has(id) ? uniqueLedgerEvent(events, id) : null,
         openSourceEvent: (id) => showEventRef.current?.(id),
         unitName: unitNameById,
@@ -3887,7 +3964,15 @@ const DateWidget = ({
             clearTimeout(strikeReplayTimerRef.current);
             strikeReplayTimerRef.current = window.setTimeout(() => replayStrikes({ eventId: event?.id }), bounds ? 900 : 0);
         },
-    }), [lookups, currentFocusContext, mapRef, documentReports, documentPlayer, worldStrikes, events, unseenEventIds, eventFlag]);
+        eventArmyBattle: armyBattleForEvent,
+        watchArmyBattle: (battle) => {
+            if (!battle?.id) return;
+            // The battle plays in its own full-screen view: the map, its
+            // camera and this panel are left untouched.
+            watchBattleFx(battle.id, battle);
+        },
+        };
+    }, [lookups, currentFocusContext, mapRef, documentReports, documentPlayer, worldStrikes, events, unseenEventIds, eventFlag, worldArmyBattles]);
 
     // What an event tells of flying is flown as the event is read: its
     // missiles, its bombing runs (Map/StrikeLayers.jsx). One the map has only
@@ -4148,8 +4233,20 @@ const DateWidget = ({
             },
             world: base,
         });
-        setWorldStateOverride(stagedWorld);
-        setUnitsOverride(stagedWorld.units ?? [], stagedWorld.pendingUnitOrders ?? []);
+        // The named armies at the event being read: the turn's own timeline
+        // holds where they, their sieges and their occupied provinces stood on
+        // that day, so pressing Next event moves them with the event.
+        const turnTimeline = worldState?.armyTimeline;
+        const timelineFrom = String(turnTimeline?.fromDate || "");
+        const timelineTo = String(turnTimeline?.toDate || "");
+        const matchesTurn = turnTimeline
+            && timelineFrom === String(record.fromDate || "")
+            && (!timelineTo || timelineTo === String(record.toDate || record.date || ""));
+        const shownWorld = matchesTurn
+            ? applyArmyTimeline(stagedWorld, turnTimeline, revealed[revealed.length - 1]?.date)
+            : stagedWorld;
+        setWorldStateOverride(shownWorld);
+        setUnitsOverride(shownWorld.units ?? shownWorld.pendingUnitOrders ?? []);
         // The battlefields as they stood at the event being read: the map
         // plays the days since the event before it, so the troops are seen
         // going where the event says they went (frontsController.js).
@@ -4158,7 +4255,7 @@ const DateWidget = ({
             revealed[revealed.length - 1]?.date,
             revealed.length > 1 ? revealed[revealed.length - 2]?.date : record.fromDate,
         ));
-    }, [foreseen, latestTurnRecord, liveStageBase, liveTurnRecord, olderTurnRecord, openPanel, skipInFlight, stagedBase, totalVisibleEvents, visibleEventCount, archiveMode]);
+    }, [foreseen, latestTurnRecord, liveStageBase, liveTurnRecord, olderTurnRecord, openPanel, skipInFlight, stagedBase, totalVisibleEvents, visibleEventCount, archiveMode, worldState?.armyTimeline]);
 
     // Never leave a stale override behind when this widget unmounts.
     useEffect(

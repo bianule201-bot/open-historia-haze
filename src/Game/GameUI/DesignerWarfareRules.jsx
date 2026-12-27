@@ -112,6 +112,18 @@ export default function DesignerWarfareRules({value,gameDate,unitTypes=[],onChan
     <RuleCard title="Era">
      <div className="oh-war-era-label"><strong className="oh-war-label">Era</strong><small className="oh-war-muted">{uiString("Read off the game date:")} {uiString(ERA_LABELS[dateEra])}</small></div><div className="oh-war-era" role="group" aria-label="Era">{[["","Automatic"],...ERA_LABELS.map((label,i)=>[String(i),label])].map(([key,label])=><button type="button" key={key} disabled={busy} aria-pressed={(settings.era===null?"":String(settings.era))===key} onClick={()=>patch({era:key===""?null:Number(key)})}>{label}</button>)}</div>
     </RuleCard>
+    <RuleCard title="How its wars are fought">
+     <div className="oh-war-era-label"><strong className="oh-war-label">Warfare</strong><small className="oh-war-muted">Automatic reads it off the game date: swarms before 1900, fronts from then on.</small></div>
+     <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem", marginTop: "0.5rem" }}>
+      {[["", "Automatic"], ["front", "Fronts"], ["swarm", "Swarms"], ["army", "Armies"]].map(([id, label]) => (
+       <button key={id || "auto"} type="button" disabled={busy} aria-pressed={(settings.warfare ?? "") === id} className="oh-tap-row"
+        onClick={() => patch({ warfare: id === "" ? null : id })}
+        style={{ background: (settings.warfare ?? "") === id ? "var(--oh-ui-active, rgba(59,130,246,0.35))" : "var(--oh-ui-overlay-strong, rgba(0,0,0,0.3))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.15))", borderRadius: "6px", color: "var(--oh-ui-text, white)", cursor: busy ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: 600, padding: "5px 10px" }}
+       >{label}</button>
+      ))}
+     </div>
+     <p className="oh-war-muted" style={{ marginTop: "0.5rem" }}>Armies: a war is fought by named armies, such as the 1st French Army, each one block on the map with its divisions, commander and objective. Pick it before a new game starts.</p>
+    </RuleCard>
     <RuleCard title="Manpower and military power">
      <div className="oh-war-metrics">{metric("manpowerShare","Manpower (%)","Share of a country's people who can serve, for every country without its own.",12,1,100,.1,"%")}{metric("technologyWeight","Importance of technology","How far arms, training and funding outweigh numbers in a country's military power.",TECHNOLOGY_WEIGHT_MODERN,0,TECHNOLOGY_WEIGHT_MOST,.1,"")}</div>
     </RuleCard>
