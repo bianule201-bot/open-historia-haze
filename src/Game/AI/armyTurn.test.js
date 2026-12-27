@@ -88,7 +88,8 @@ test("a war raises each side's armies on its own land, never on land the enemy h
     regionOwnershipOverrides: { REG_ALSACE: "Prussia", REG_NORMANDY: "France", REG_BRANDENBURG: "Prussia" },
     regionSovereigntyOverrides: { REG_ALSACE: "France" },
   });
-  const after = runArmyTurn(world, { fromDate: "1866-07-01", toDate: "1866-07-02", places: occupiedCatalog, rng: fixedRng(0.5) });
+  const opened = runArmyTurn(world, { fromDate: "1866-07-01", toDate: "1866-07-02", places: occupiedCatalog, rng: fixedRng(0.5) });
+  const after = runArmyTurn(opened, { fromDate: "1866-07-02", toDate: "1866-07-10", places: occupiedCatalog, rng: fixedRng(0.5) });
   const french = after.armies.filter((army) => army.owner === "France");
   const prussian = after.armies.filter((army) => army.owner === "Prussia");
   assert.ok(french.length >= 1 && prussian.length >= 1, "both sides raised armies");
@@ -190,7 +191,8 @@ test("the army style does nothing to a world fought by fronts or swarms", () => 
 
 test("a war raises armies for both sides, formed from each country's strength", () => {
   const world = warWorld();
-  const after = runArmyTurn(world, { fromDate: "1866-07-01", toDate: "1866-07-08", places, rng: fixedRng(0.5) });
+  const opened = runArmyTurn(world, { fromDate: "1866-07-01", toDate: "1866-07-02", places, rng: fixedRng(0.5) });
+  const after = runArmyTurn(opened, { fromDate: "1866-07-02", toDate: "1866-07-31", places, rng: fixedRng(0.5) });
   const prussian = after.armies.filter((army) => army.owner === "Prussia");
   const french = after.armies.filter((army) => army.owner === "France");
   assert.ok(prussian.length >= 1, "Prussia raised an army");
@@ -204,7 +206,7 @@ test("a war raises armies for both sides, formed from each country's strength", 
   assert.ok(prussian[0].lng >= -180 && prussian[0].lng <= 180);
   assert.ok(prussian[0].lat >= -90 && prussian[0].lat <= 90);
   // A later turn does not make a second 1st army of the same name.
-  const later = runArmyTurn(after, { fromDate: "1866-07-08", toDate: "1866-07-15", places, rng: fixedRng(0.5) });
+  const later = runArmyTurn(after, { fromDate: "1866-07-31", toDate: "1866-08-20", places, rng: fixedRng(0.5) });
   const names = later.armies.map((army) => army.name);
   assert.equal(new Set(names).size, names.length);
 });
@@ -248,7 +250,8 @@ test("an army with no enemy army in reach marches toward the enemy's home", () =
     ],
   });
   const before = world.armies[0];
-  const after = runArmyTurn(world, { fromDate: "1866-07-01", toDate: "1866-07-08", places, rng: fixedRng(0.5) });
+  const opened = runArmyTurn(world, { fromDate: "1866-07-01", toDate: "1866-07-02", places, rng: fixedRng(0.5) });
+  const after = runArmyTurn(opened, { fromDate: "1866-07-02", toDate: "1866-07-12", places, rng: fixedRng(0.5) });
   const moved = after.armies.find((army) => army.id === "p-1");
   const home = { lng: 2.35, lat: 48.85 };
   assert.ok(distanceKm({ lng: moved.lng, lat: moved.lat }, home) < distanceKm({ lng: before.lng, lat: before.lat }, home), "the army moved toward France");
@@ -662,7 +665,8 @@ test("two great powers at war raise armies of different size and make-up", () =>
       Borduria: { population: { total: 25e6 }, military: { quality: 55, technology: 50, spending: 50, land: 55, manpowerShare: 8, cavalryShare: 0.05, siegeShare: 0.3 } },
     },
   });
-  const after = runArmyTurn(world, { fromDate: "1866-07-01", toDate: "1866-07-02", places: catalog, rng: fixedRng(0.5) });
+  const opened = runArmyTurn(world, { fromDate: "1866-07-01", toDate: "1866-07-02", places: catalog, rng: fixedRng(0.5) });
+  const after = runArmyTurn(opened, { fromDate: "1866-07-02", toDate: "1866-07-31", places: catalog, rng: fixedRng(0.5) });
   const aland = after.armies.filter((army) => army.owner === "Aland");
   const borduria = after.armies.filter((army) => army.owner === "Borduria");
   assert.ok(aland.length && borduria.length, "both powers raised armies");
@@ -757,7 +761,8 @@ test("a war in an early age raises smaller armies than the same powers in 1866",
         Borduria: { population: { total: 25e6 }, military: { quality: 55, technology: 40, spending: 50, land: 55, manpowerShare: 15, cavalryShare: 0.1, siegeShare: 0.2 } },
       },
     });
-    const after = runArmyTurn(world, { fromDate: `${year}-01-01`, toDate: `${year}-01-02`, places: catalog, rng: fixedRng(0.5) });
+    const opened = runArmyTurn(world, { fromDate: `${year}-01-01`, toDate: `${year}-01-02`, places: catalog, rng: fixedRng(0.5) });
+    const after = runArmyTurn(opened, { fromDate: `${year}-01-02`, toDate: `${year}-03-01`, places: catalog, rng: fixedRng(0.5) });
     const total = (owner) => after.armies.filter((army) => army.owner === owner).reduce((sum, army) => sum + army.authorizedMen, 0);
     return { aland: total("Aland"), borduria: total("Borduria"), armies: after.armies.filter((army) => army.owner === "Aland") };
   };
@@ -769,40 +774,27 @@ test("a war in an early age raises smaller armies than the same powers in 1866",
   for (const army of medieval.armies) assert.ok(army.authorizedMen <= 30000, `a medieval army of ${army.authorizedMen} men`);
 });
 
-test("a newly raised army musters: it starts under strength and fills up over the days that follow", () => {
-  const first = runArmyTurn(warWorld(), { fromDate: "1866-07-01", toDate: "1866-07-02", places, rng: fixedRng(0.5) });
-  assert.ok(first.armies.length >= 2);
-  const prussian = first.armies.find((army) => army.owner === "Prussia");
-  const full = prussian.authorizedMen;
-  assert.ok(full > armyMen(prussian), "a new army is under its full strength");
-  assert.ok(Math.abs(armyMen(prussian) / full - MUSTER_START_SHARE) < 0.05, "it starts at the muster start share");
-  assert.equal(armyMuster(prussian).complete, false);
-  // One day later it has gained the age's daily share of its full strength
-  // (1866 is in the industrial band, 0.18 a day).
-  const next = runArmyTurn(first, { fromDate: "1866-07-02", toDate: "1866-07-03", places, rng: fixedRng(0.5) });
-  const grown = next.armies.find((army) => army.id === prussian.id);
-  assert.equal(grown.authorizedMen, full);
-  const rate = musterDailyShareFor(warWorld(), "Prussia", "1866-07-03");
-  assert.ok(rate > MUSTER_DAILY_SHARE, `the 1866 muster pace is faster than the flat default (${rate})`);
-  const expected = Math.min(full, armyMen(prussian) + Math.round(full * rate));
-  assert.equal(armyMen(grown), expected);
-  assert.ok(armyMen(grown) > armyMen(prussian));
-  // After a long enough time it reaches its full strength and stops growing.
-  let later = first;
-  let days = 0;
-  while (days < 30) {
-    days += 1;
-    later = runArmyTurn(later, { fromDate: `1866-08-${String(Math.min(28, days)).padStart(2, "0")}`, toDate: `1866-09-${String(Math.min(28, days)).padStart(2, "0")}`, places, rng: fixedRng(0.5) });
-    const now = later.armies.find((army) => army.id === prussian.id);
-    if (now && armyMen(now) >= now.authorizedMen) break;
-  }
-  const done = later.armies.find((army) => army.id === prussian.id);
-  if (done) {
-    assert.ok(armyMen(done) <= done.authorizedMen, "an army never grows past its full strength");
-    assert.equal(armyMuster(done).complete, true);
-  }
+test("men gather at a depot day by day and a corps forms when the depot is full", () => {
+  const opened = runArmyTurn(warWorld(), { fromDate: "1866-07-01", toDate: "1866-07-02", places, rng: fixedRng(0.5) });
+  assert.equal(opened.armies.length, 0, "no army on the first day");
+  const first = runArmyTurn(opened, { fromDate: "1866-07-02", toDate: "1866-07-05", places, rng: fixedRng(0.5) });
+  assert.equal(first.armies.length, 0, "no army before a depot is full");
+  const depot = (first.armyDepots ?? []).find((entry) => entry.country === "Prussia");
+  assert.ok(depot, "Prussia opened a depot");
+  assert.ok(depot.pool > 0 && depot.pool < depot.men, "men are gathering, but the depot is not full");
+  assert.ok(depot.men >= 2000, "the depot calls up a real corps");
+  // The pool grows day by day, not all at once.
+  const next = runArmyTurn(first, { fromDate: "1866-07-05", toDate: "1866-07-06", places, rng: fixedRng(0.5) });
+  const same = (next.armyDepots ?? []).find((entry) => entry.id === depot.id);
+  if (same) assert.ok(same.pool > depot.pool, "the next day adds more men to the pool");
+  // Soon the depot is full and a corps stands at full strength, not a half-raised one.
+  const later = runArmyTurn(first, { fromDate: "1866-07-05", toDate: "1866-07-31", places, rng: fixedRng(0.5) });
+  const prussian = later.armies.find((army) => army.owner === "Prussia");
+  assert.ok(prussian, "a corps formed when the depot filled");
+  assert.equal(armyMen(prussian), prussian.authorizedMen, "the corps forms at full strength");
+  assert.equal(armyMuster(prussian).complete, true);
   // A raised army is not a separate short timeline event.
-  const events = armyTurnEvents(warWorld(), first, { date: "1866-07-02" });
+  const events = armyTurnEvents(warWorld(), later, { date: "1866-07-31" });
   assert.equal(events.some((event) => /raises/.test(event.title)), false);
 });
 

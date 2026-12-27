@@ -10,6 +10,7 @@ import { mapViewOf, projectionIsDefault, sheetBounds } from "../../../server/map
 import { noteMapMeasure } from "../../runtime/mapMeasure.js";
 import { normalizeArmyBattles } from "../../runtime/armies.js";
 import { normalizeArmyObjectives } from "../../runtime/armyObjectives.js";
+import { normalizeArmyDepots } from "../../runtime/armyDepots.js";
 
 // Map-facing world store — R5.0 event-driven edition.
 //
@@ -218,6 +219,8 @@ const deriveMapState = (state) => ({
   // Named field armies and their battles (the "army" war style): ArmyLayer and
   // the army card read them from here.
   armies: Array.isArray(state?.armies) ? state.armies : EMPTY_ARRAY,
+  // Depots where the player's country calls men up (runtime/armyDepots.js).
+  armyDepots: Array.isArray(state?.armyDepots) ? normalizeArmyDepots(state.armyDepots) : EMPTY_ARRAY,
   // Read through the normalizer so a saved battle whose verdict was wrong
   // (a false Stalemate after a one-sided fight) shows its corrected verdict
   // and story at once, before any turn is skipped.
@@ -268,6 +271,7 @@ const sameMapState = (prev, next) =>
   prev.puppets === next.puppets &&
   prev.wars === next.wars &&
   prev.armies === next.armies &&
+  prev.armyDepots === next.armyDepots &&
   prev.armyBattles === next.armyBattles &&
   prev.armyOccupations === next.armyOccupations &&
   prev.armySieges === next.armySieges &&
@@ -313,6 +317,9 @@ const stabilizeMapStateReferences = (prev, next) => {
     armies: areEqualStructured(prev.armies, next.armies)
       ? prev.armies
       : next.armies,
+    armyDepots: areEqualStructured(prev.armyDepots, next.armyDepots)
+      ? prev.armyDepots
+      : next.armyDepots,
     armyBattles: areEqualStructured(prev.armyBattles, next.armyBattles)
       ? prev.armyBattles
       : next.armyBattles,

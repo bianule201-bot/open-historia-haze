@@ -18,7 +18,8 @@ import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { TURN_RUNNING_NOTE } from "../AI/simulationStatus.js";
 import { useTurnRunning } from "./useTurnRunning.js";
-import { armyLimitsFor, manpowerStateFor } from "../AI/armyTurn.js";
+import { armyDepotPointsFor, armyLimitsFor, cancelArmyDepot, manpowerStateFor, musterDailyShareFor, orderArmyDepot } from "../AI/armyTurn.js";
+import { DEPOT_MODES, DEPOT_MODE_KEYS, depotDailyShare, depotDaysLeft, depotProgress, normalizeArmyDepots } from "../../runtime/armyDepots.js";
 import { normalizeArmies, setArmyOrder } from "../../runtime/armies.js";
 import { normalizeArmyObjectives, withoutArmyObjective } from "../../runtime/armyObjectives.js";
 import { mutateWorldState } from "../../runtime/gameState.js";
@@ -264,6 +265,10 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle,
   // forms are reachable only through Cheats → Force Manager (showManager).
   const activeTab = showManager ? tab : "mobilise";
   const [showMuster, setShowMuster] = useState(false);
+  // Depot call-up: size of the corps, the place it gathers at, and the last note.
+  const [depotMode, setDepotMode] = useState("half");
+  const [depotPlaceId, setDepotPlaceId] = useState("");
+  const [depotNote, setDepotNote] = useState("");
   const [orderNote, setOrderNote] = useState("");
   const isMobile = useIsMobile();
   const isTouch = useTouchPrimary();
@@ -349,6 +354,69 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle,
   const menInArmies = manpower ? Math.max(0, Math.round(Number(manpower.inArmies) || 0)) : 0;
   const objectives = normalizeArmyObjectives(world?.armyObjectives);
   const menLeftToRaise = raiseAvailable === null ? null : Math.max(0, raiseAvailable - armyRequested);
+
+  // Depots: the player picks a size (Reserves, Half or Full) and a place on
+  // their own land. Men gather there day by day; a corps forms when the depot
+  // is full (runtime/armyDepots.js, AI/armyTurn.js orderArmyDepot).
+  const depotPoints = world && playerCode && Array.isArray(regionPlaces)
+    ? armyDepotPointsFor(world, playerCode, regionPlaces, 6)
+    : [];
+  const chosenDepotPlace = depotPoints.find((point) => point.regionId === depotPlaceId) || depotPoints[0] || null;
+  const activeDepots = normalizeArmyDepots(world?.armyDepots).filter((depot) => foldCode(depot.country) === foldCode(playerCode));
+  const depotPace = world && playerCode
+    ? Math.min(2.5, Math.max(0.4, (Number(musterDailyShareFor(world, playerCode, gameDate)) || 0.12) / 0.12))
+    : 1;
+  const depotOptions = chosenDepotPlace && Array.isArray(regionPlaces)
+    ? DEPOT_MODE_KEYS.map((key) => {
+      const result = orderArmyDepot(world, {
+        country: playerCode,
+        mode: key,
+        lng: chosenDepotPlace.lng,
+        lat: chosenDepotPlace.lat,
+        regionId: chosenDepotPlace.regionId,
+        regionName: chosenDepotPlace.regionName,
+        places: regionPlaces,
+        date: gameDate,
+      });
+      return {
+        key,
+        label: DEPOT_MODES[key].label,
+        days: Math.ceil(DEPOT_MODES[key].days / depotPace),
+        men: result?.ok ? result.depot.men : 0,
+        can: Boolean(result?.ok),
+        error: result?.ok ? "" : (result?.error || "Not enough men in reserve."),
+      };
+    })
+    : [];
+  const chosenDepotOption = depotOptions.find((option) => option.key === depotMode) || depotOptions[0] || null;
+  const callDepot = () => {
+    if (turnRunning || !playerCode || !chosenDepotPlace || !Array.isArray(regionPlaces)) return;
+    let note = "";
+    void mutateWorldState((current) => {
+      const result = orderArmyDepot(current, {
+        country: playerCode,
+        mode: depotMode,
+        lng: chosenDepotPlace.lng,
+        lat: chosenDepotPlace.lat,
+        regionId: chosenDepotPlace.regionId,
+        regionName: chosenDepotPlace.regionName,
+        places: regionPlaces,
+        date: gameDate,
+      });
+      if (!result?.ok) {
+        note = result?.error || "The depot could not be set.";
+        return current;
+      }
+      note = `${result.depot.men.toLocaleString()} men called up at ${result.depot.regionName || "the depot"}.`;
+      return result.world;
+    }).then(() => setDepotNote(note)).catch((error) => console.error("Failed to set depot:", error));
+  };
+  const stopDepot = (depotId) => {
+    if (turnRunning) return;
+    setDepotNote("");
+    void mutateWorldState((current) => cancelArmyDepot(current, { country: playerCode, depotId }))
+      .catch((error) => console.error("Failed to stop depot:", error));
+  };
 
   const removeObjective = (regionId) => {
     setOrderNote("");
@@ -604,88 +672,98 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle,
                       </div>
                     </div>
                   </div>
+                  {turnRunning && (
+                    <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.45)", marginTop: "5px" }}>{TURN_RUNNING_NOTE}</div>
+                  )}
+                </div>
+
+                {/* Depots: men gather at a place on your own land, day by day,
+                    and a corps forms there when the depot is full. */}
+                <div style={{ background: "rgba(255,255,255,0.05)", borderRadius: "8px", padding: "8px", marginBottom: "8px" }}>
+                  <div style={{ fontSize: "11px", fontWeight: 700, marginBottom: "5px" }}>Call up men at a depot</div>
+                  <div style={{ display: "flex", gap: "4px", marginBottom: "6px" }}>
+                    {depotOptions.map((option) => (
+                      <button
+                        key={option.key}
+                        className="oh-tap-row"
+                        onClick={() => setDepotMode(option.key)}
+                        disabled={turnRunning}
+                        title={option.can ? `${option.men.toLocaleString()} men, about ${option.days} days` : option.error}
+                        style={{ flex: 1, background: depotMode === option.key ? "rgba(192,57,43,0.45)" : "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.14)", borderRadius: "6px", color: option.can ? "white" : "rgba(255,255,255,0.4)", cursor: turnRunning ? "not-allowed" : "pointer", fontSize: "10px", fontWeight: 700, padding: "4px 0" }}
+                      >
+                        {option.label}
+                        <div style={{ fontWeight: 400, fontSize: "9px", opacity: 0.75 }}>
+                          {option.can ? `${Math.round(option.men / 1000)}k · ${option.days}d` : "—"}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                  {depotPoints.length ? (
+                    <select
+                      className="oh-tap-row"
+                      value={chosenDepotPlace?.regionId || ""}
+                      onChange={(e) => setDepotPlaceId(e.target.value)}
+                      disabled={turnRunning}
+                      aria-label="Depot place"
+                      style={{ width: "100%", boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "11px", marginBottom: "5px" }}
+                    >
+                      {depotPoints.map((point) => (
+                        <option key={point.regionId} value={point.regionId} style={{ color: "black" }}>
+                          {point.regionName || point.regionId}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.45)", marginBottom: "5px" }}>
+                      No place of your country is known on the map.
+                    </div>
+                  )}
                   <button
                     className="oh-tap-row"
-                    onClick={() => setShowMuster((value) => !value)}
-                    disabled={turnRunning || (armyRoom !== null && armyRoom <= 0) || raiseAvailable === 0}
-                    aria-expanded={showMuster}
-                    style={{ width: "100%", marginTop: "7px", background: "rgba(192,57,43,0.4)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", color: turnRunning || (armyRoom !== null && armyRoom <= 0) || raiseAvailable === 0 ? "rgba(255,255,255,0.4)" : "white", cursor: turnRunning || (armyRoom !== null && armyRoom <= 0) || raiseAvailable === 0 ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: 600, padding: "5px 0" }}
+                    onClick={callDepot}
+                    disabled={turnRunning || !chosenDepotPlace || !chosenDepotOption?.can}
+                    style={{ width: "100%", background: "rgba(192,57,43,0.4)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", color: turnRunning || !chosenDepotOption?.can ? "rgba(255,255,255,0.4)" : "white", cursor: turnRunning || !chosenDepotOption?.can ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: 600, padding: "5px 0" }}
                   >
-                    {showMuster ? "Close the form" : "Mobilise new army"}
+                    {chosenDepotOption?.can ? `Call up ${chosenDepotOption.men.toLocaleString()} men` : (chosenDepotOption?.error || "Call up men")}
                   </button>
                   {armyRoom !== null && armyRoom <= 0 ? (
                     <div style={{ fontSize: "10px", color: "#fdba74", marginTop: "4px" }}>
                       You already have the most armies this age allows ({armiesMost}).
                     </div>
                   ) : null}
-                  {showMuster && (
-                    <div style={{ marginTop: "7px" }}>
-                      <input
-                        type="text"
-                        className="oh-tap-row"
-                        value={armyName}
-                        placeholder="Army name, e.g. 1st Army (optional)"
-                        onChange={(e) => setArmyName(e.target.value)}
-                        style={{ width: "100%", boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "12px", marginBottom: "5px" }}
-                      />
-                      <div style={{ display: "flex", gap: "4px", marginBottom: "5px" }}>
-                        <input
-                          type="text"
-                          className="oh-tap-row"
-                          value={armyCommander}
-                          placeholder="Commander (optional)"
-                          onChange={(e) => setArmyCommander(e.target.value)}
-                          style={{ flex: 1, minWidth: 0, boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "11px" }}
-                        />
-                        <input
-                          type="text"
-                          className="oh-tap-row"
-                          value={armyObjective}
-                          placeholder="Objective (optional)"
-                          onChange={(e) => setArmyObjective(e.target.value)}
-                          style={{ flex: 1, minWidth: 0, boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "11px" }}
-                        />
-                      </div>
-                      <div style={{ display: "flex", gap: "4px", marginBottom: "5px" }}>
-                        {[["Infantry", armyInfantry, setArmyInfantry], ["Cavalry", armyCavalry, setArmyCavalry], ["Artillery", armyArtillery, setArmyArtillery]].map(([label, value, setter]) => (
-                          <label key={label} style={{ flex: 1, fontSize: "10px", color: "rgba(255,255,255,0.55)" }}>
-                            {label}
-                            <input
-                              type="number"
-                              className="oh-tap-row"
-                              min={0}
-                              value={value}
-                              onChange={(e) => setter(String(Math.max(0, Math.floor(Number(e.target.value) || 0))))}
-                              style={{ width: "100%", boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "3px", fontSize: "11px", marginTop: "2px" }}
-                            />
-                          </label>
-                        ))}
-                      </div>
-                      <div style={{ display: "flex", justifyContent: "space-between", gap: "6px", fontSize: "10px", color: "rgba(255,255,255,0.6)", marginBottom: "4px" }}>
-                        <span>New army: {armyRequested.toLocaleString()} men</span>
-                        <span>Left: {menLeftToRaise === null ? "—" : menLeftToRaise.toLocaleString()}</span>
-                      </div>
-                      {armyOverBudget ? (
-                        <div role="alert" style={{ color: "#fca5a5", fontSize: "10px", marginBottom: "4px" }}>
-                          Too many men: you can raise at most {raiseAvailable.toLocaleString()} men.
-                        </div>
-                      ) : null}
-                      <button
-                        className="oh-tap-row"
-                        onClick={startArmyDeploy}
-                        disabled={turnRunning || armyOverBudget || armyRequested <= 0}
-                        style={{ width: "100%", background: "rgba(192,57,43,0.4)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", color: turnRunning || armyOverBudget || armyRequested <= 0 ? "rgba(255,255,255,0.4)" : "white", cursor: turnRunning || armyOverBudget || armyRequested <= 0 ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: 600, padding: "6px 0" }}
-                      >
-                        Muster on map →
-                      </button>
-                      <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.45)", marginTop: "4px" }}>
-                        A new army starts at 35% of its strength and fills up each day.
-                      </div>
+                  {depotNote ? <div style={{ fontSize: "10px", color: "#86efac", marginTop: "5px" }}>{depotNote}</div> : null}
+                  {activeDepots.length ? (
+                    <div style={{ marginTop: "7px", display: "flex", flexDirection: "column", gap: "4px" }}>
+                      {activeDepots.map((depot) => {
+                        const percent = depotProgress(depot);
+                        const daysLeft = depotDaysLeft(depot, depotDailyShare(depot.mode, depotPace));
+                        return (
+                          <div key={depot.id} style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "6px", padding: "5px 6px", fontSize: "10px" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", gap: "6px" }}>
+                              <span style={{ fontWeight: 700 }}>{depot.regionName || "Depot"} · {DEPOT_MODES[depot.mode]?.label || depot.mode}</span>
+                              <button
+                                className="oh-tap"
+                                onClick={() => stopDepot(depot.id)}
+                                disabled={turnRunning}
+                                style={{ background: "none", border: "none", color: "#fca5a5", cursor: turnRunning ? "not-allowed" : "pointer", fontSize: "10px", padding: 0 }}
+                              >
+                                Stop
+                              </button>
+                            </div>
+                            <div style={{ height: "4px", background: "rgba(255,255,255,0.12)", borderRadius: "2px", margin: "4px 0" }}>
+                              <div style={{ width: `${percent}%`, height: "100%", background: "#4ade80", borderRadius: "2px" }} />
+                            </div>
+                            <div style={{ color: "rgba(255,255,255,0.6)" }}>
+                              {depot.pool.toLocaleString()} / {depot.men.toLocaleString()} men · about {daysLeft} {daysLeft === 1 ? "day" : "days"} left
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
-                  )}
-                  {turnRunning && !showMuster && (
-                    <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.45)", marginTop: "5px" }}>{TURN_RUNNING_NOTE}</div>
-                  )}
+                  ) : null}
+                  <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.45)", marginTop: "5px", lineHeight: 1.4 }}>
+                    Men gather at the depot each day. A corps forms there when the depot is full.
+                  </div>
                 </div>
 
                 {/* Marked regions: one shared list (world.armyObjectives) that

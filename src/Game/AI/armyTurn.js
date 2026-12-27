@@ -22,7 +22,18 @@
 // Pure apart from the battle ids it reads from the world: dates and places are
 // handed in, `rng` fixes the random rolls for a test. Loads under plain Node.
 
-import { diffGameDays, parseGameDate } from "../../runtime/gameDates.js";
+import { addGameDays, diffGameDays, parseGameDate } from "../../runtime/gameDates.js";
+import {
+  DEPOT_MODE_LEAST_MEN,
+  DEPOT_MODE_KEYS,
+  cancelArmyDepot as cancelDepot,
+  depotDailyShare,
+  depotGatherDay,
+  depotModeOf,
+  depotTargetMen,
+  makeArmyDepot,
+  normalizeArmyDepots,
+} from "../../runtime/armyDepots.js";
 import { nearestLandPoint } from "../../runtime/armyLand.js";
 import { MANPOWER_PERCENT, militaryProfile, peopleFor } from "../../runtime/militaryPower.js";
 import { militaryLookup } from "../../runtime/militaryStats.js";
@@ -456,6 +467,100 @@ export const homeOf = (world, country, places = []) => {
   return null;
 };
 
+// The places a country may set depots at: its home region first, then its own
+// main land far from home and apart from each other (at least 250 km), so two
+// depots do not gather men on one spot. `places` is the region catalog.
+export const armyDepotPointsFor = (world, country, places = [], count = 4) => {
+  const key = fold(country);
+  const catalog = list(places).filter((entry) => latLngOf(entry));
+  if (!key || !catalog.length || count <= 0) return [];
+  const home = homeOf(world, country, catalog);
+  if (!home) return [];
+  const held = heldRegionsOf(world, country, catalog).map((entry) => {
+    const point = latLngOf(entry);
+    return { lng: point.lng, lat: point.lat, regionId: clean(entry.id), regionName: clean(entry.name) };
+  }).filter((entry) => entry.regionId || entry.regionName);
+  const first = held.find((entry) => entry.regionId && entry.regionId === home.regionId)
+    || { lng: home.lng, lat: home.lat, regionId: home.regionId, regionName: home.regionName };
+  const picked = [first];
+  const rest = held
+    .filter((entry) => entry.regionId !== first.regionId || entry.lng !== first.lng || entry.lat !== first.lat)
+    .sort((a, b) => distanceKm(b, first) - distanceKm(a, first));
+  for (const entry of rest) {
+    if (picked.length >= count) break;
+    if (picked.every((other) => distanceKm(other, entry) >= 250)) picked.push(entry);
+  }
+  for (const entry of rest) {
+    if (picked.length >= count) break;
+    if (!picked.some((other) => other.regionId && other.regionId === entry.regionId)) picked.push(entry);
+  }
+  return picked.slice(0, count);
+};
+
+// ---- player orders at depots ------------------------------------------------------------
+// The player calls men up through the Forces panel. These two helpers check the
+// same rules as the AI and return a new world (never change the one handed in).
+//
+//   orderArmyDepot(world, { country, mode, lng, lat, regionId, regionName, places, date })
+//     -> { ok, world, depot } or { ok: false, world, error }
+//   cancelArmyDepot(world, { country, depotId }) -> new world (the men go back
+//     to the reserve)
+export const orderArmyDepot = (world, { country = "", mode = "half", lng = null, lat = null, regionId = "", regionName = "", places = [], date = "" } = {}) => {
+  const name = clean(country);
+  const key = fold(name);
+  const point = { lng: Number(lng), lat: Number(lat) };
+  if (!world || !key || !Number.isFinite(point.lng) || !Number.isFinite(point.lat)) {
+    return { ok: false, world, error: "Choose a place for the depot." };
+  }
+  const catalog = list(places).filter((entry) => latLngOf(entry));
+  const place = catalog.find((entry) => clean(entry.id) === clean(regionId)) || nearestPlace(catalog, point);
+  const placeId = clean(place?.regionId) || clean(place?.id);
+  const owners = world.regionOwnershipOverrides && typeof world.regionOwnershipOverrides === "object" ? world.regionOwnershipOverrides : {};
+  const sovereigns = world.regionSovereigntyOverrides && typeof world.regionSovereigntyOverrides === "object" ? world.regionSovereigntyOverrides : {};
+  const owner = placeId && Object.prototype.hasOwnProperty.call(owners, placeId) ? owners[placeId] : (place?.country ?? "");
+  const sovereign = placeId && Object.prototype.hasOwnProperty.call(sovereigns, placeId) ? sovereigns[placeId] : "";
+  if (placeId && fold(owner) !== key) {
+    return { ok: false, world, error: "You can only set a depot on your own land." };
+  }
+  if (sovereign && fold(sovereign) !== key) {
+    return { ok: false, world, error: "You can only set a depot on your own land." };
+  }
+  const depotsNow = normalizeArmyDepots(world.armyDepots);
+  const mineDepots = depotsNow.filter((depot) => fold(depot.country) === key);
+  const limits = armyLimitsFor(world, date);
+  const mine = normalizeArmies(world.armies).filter((army) => fold(army.owner) === key);
+  if (mine.length + mineDepots.length >= limits.armiesMost) {
+    return { ok: false, world, error: `You already have the most armies this age allows (${limits.armiesMost}).` };
+  }
+  const force = fieldForceFor(world, name, places, date);
+  const state = manpowerStateFor(world, name, places, date);
+  const powerCeiling = Math.max(1, limits.fieldMost * (Number(force.reform) > 0 ? Number(force.reform) : 1));
+  const forceShare = clamp(Number(force.men) / powerCeiling, 0, 1);
+  const wantedCount = clamp(Math.max(1, Math.round(1 + forceShare * (limits.armiesMost - 1))), 1, limits.armiesMost);
+  const perArmyMen = Math.max(DEPOT_MODE_LEAST_MEN, Math.min(limits.armyMenMost, Math.round(force.men / wantedCount)));
+  const chosen = DEPOT_MODE_KEYS.includes(clean(mode).toLowerCase()) ? clean(mode).toLowerCase() : depotModeOf(mode).key;
+  const men = depotTargetMen({ perArmyMen, mode: chosen, armyMenMost: limits.armyMenMost, room: state.canRaise });
+  if (men < DEPOT_MODE_LEAST_MEN) {
+    return { ok: false, world, error: "Not enough men in reserve to call up a corps." };
+  }
+  const depot = makeArmyDepot({
+    id: `depot-${key}-${date || "day"}-${depotsNow.length + 1}`,
+    country: name,
+    lng: point.lng,
+    lat: point.lat,
+    regionId: placeId || clean(regionId),
+    regionName: clean(place?.regionName) || clean(place?.name) || clean(regionName),
+    mode: chosen,
+    men,
+    since: date,
+  });
+  if (!depot) return { ok: false, world, error: "The depot could not be set." };
+  const next = { ...world, armyDepots: [...depotsNow, depot] };
+  return { ok: true, world: next, depot };
+};
+
+export const cancelArmyDepot = (world, { country = "", depotId = "" } = {}) => cancelDepot(world, { country, depotId });
+
 // The nearest named place to a spot, for a battle's name and where an army is.
 // `country` is the country the place belongs to (its ground).
 const nearestPlace = (places, point) => {
@@ -532,11 +637,15 @@ export const manpowerStateFor = (world, country, places = [], date = "") => {
   const inArmies = normalizeArmies(world?.armies)
     .filter((army) => fold(army.owner) === key)
     .reduce((sum, army) => sum + armyCommittedMen(army), 0);
-  const reserve = Math.max(0, fit - lost - inArmies);
-  const budget = Math.max(0, Math.round(force.men) - inArmies);
+  // Men promised to active depots count against the reserve too.
+  const inDepots = normalizeArmyDepots(world?.armyDepots)
+    .filter((depot) => fold(depot.country) === key)
+    .reduce((sum, depot) => sum + depot.men, 0);
+  const reserve = Math.max(0, fit - lost - inArmies - inDepots);
+  const budget = Math.max(0, Math.round(force.men) - inArmies - inDepots);
   const canRaise = Math.max(0, Math.min(budget, reserve));
   const recoveryCap = manpowerRecoveryCap(world, country, lost);
-  return { fit, lost, inArmies, reserve, budget, canRaise, recoveryCap, field: Math.round(force.men) };
+  return { fit, lost, inArmies, inDepots, reserve, budget, canRaise, recoveryCap, field: Math.round(force.men) };
 };
 
 // The default unit mix when a country's military figures give none: about two
@@ -749,19 +858,76 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], ci
   // ---- raise ----------------------------------------------------------------------------
   // One rule for the player's country and the AI's alike: the age's own limits
   // say what an army of this period can be and how many, and a country may
-  // raise no more men than its manpower allows. Its men fit to fight, less its
-  // battle losses and less the men already in its field armies, are its
-  // reserve (runtime/armyManpower.js); it cannot raise men it does not have.
-  // A country with no army at war calls its first armies up at once; one
-  // already fighting reinforces up to what its strength allows, one army a
-  // turn. Every new army forms on its own land and musters from
-  // MUSTER_START_SHARE of its strength.
+  // raise no more men than its manpower allows. Men no longer appear as a
+  // ready army: a country calls them up at a depot on its own land, men gather
+  // in the depot's pool day by day, and a corps forms there when the pool is
+  // full (runtime/armyDepots.js). A small reserve call-up is fast; a full
+  // corps is slow.
   const limits = armyLimitsFor(world, toDate);
+  let depots = normalizeArmyDepots(world.armyDepots);
+  const depotMenOf = (key) => depots
+    .filter((depot) => fold(depot.country) === key)
+    .reduce((sum, depot) => sum + depot.men, 0);
+  // The age and the country's own Mustering setting set how fast men gather.
+  const depotPaceFor = (country) => {
+    const share = Number(musterDailyShareFor(world, country, toDate)) || 0.12;
+    return clamp(share / 0.12, 0.4, 2.5);
+  };
+  // Gather at every depot of a country still at war; a full depot forms a corps.
+  if (sides.size && depots.length) {
+    const nextDepots = [];
+    for (const depot of depots) {
+      const key = fold(depot.country);
+      const side = sides.get(key);
+      if (!side) continue;
+      const dailyShare = depotDailyShare(depot.mode, depotPaceFor(depot.country));
+      let current = depot;
+      let formed = null;
+      let formedOn = toDate;
+      for (let offset = 1; offset <= days; offset += 1) {
+        current = depotGatherDay(current, dailyShare);
+        if (current && current.pool >= current.men) {
+          formed = current;
+          formedOn = addGameDays(fromDate, offset) || toDate;
+          break;
+        }
+      }
+      if (!formed) {
+        if (current) nextDepots.push(current);
+        continue;
+      }
+      const force = fieldForceFor(world, side.name, places, toDate);
+      const spot = onLand({ lng: formed.lng, lat: formed.lat });
+      const near = nearestPlace(places, spot);
+      const regionId = near?.regionId || formed.regionId;
+      const regionName = near?.regionName || formed.regionName;
+      const commander = COMMANDER_NAMES[Math.floor(random() * COMMANDER_NAMES.length) % COMMANDER_NAMES.length];
+      const army = createArmy(armies, {
+        owner: side.name,
+        commander,
+        objective: objectiveFor(side, { ...spot, regionId, regionName }, side.enemyNames),
+        lng: spot.lng,
+        lat: spot.lat,
+        regionId,
+        regionName,
+        divisions: divisionsFor(formed.men, force),
+        authorizedMen: formed.men,
+        quality: force.quality,
+        created: formedOn,
+      });
+      if (army) armies.push(army);
+    }
+    depots = nextDepots;
+  }
+  // The AI calls men up under the same rules: a country with no army calls up
+  // its first quick reserves at once; one already fighting fills out with a
+  // depot whenever it is below what its strength allows.
   if (sides.size) {
     for (const [key, side] of sides) {
       const force = fieldForceFor(world, side.name, places, toDate);
       const mine = armies.filter((army) => fold(army.owner) === key);
-      const have = mine.reduce((sum, army) => sum + armyCommittedMen(army), 0);
+      if (depots.some((depot) => fold(depot.country) === key)) continue;
+      const have = mine.reduce((sum, army) => sum + armyCommittedMen(army), 0) + depotMenOf(key);
       // The number of armies follows the country's own strength, not one flat
       // number for every nation: its share of the age's great-power force sets
       // how near it comes to the age's limit (a great power near the top, a
@@ -769,60 +935,37 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], ci
       const powerCeiling = Math.max(1, limits.fieldMost * (Number(force.reform) > 0 ? Number(force.reform) : 1));
       const forceShare = clamp(Number(force.men) / powerCeiling, 0, 1);
       const wantedCount = clamp(Math.max(1, Math.round(1 + forceShare * (limits.armiesMost - 1))), 1, limits.armiesMost);
-      const home = homeOf(world, side.name, places);
-      if (!home) continue;
+      const points = armyDepotPointsFor(world, side.name, places, limits.armiesMost);
+      if (!points.length) continue;
       const fit = force.fitMen || fitMenFor(world, side.name);
       const reserve = Math.max(0, fit - armyManpowerLost(world, side.name) - have);
       const room = Math.min(Math.max(0, Math.round(force.men) - have), reserve);
-      if (room < 2000) continue;
-      // A country with no army raises its first ones at once; one already
-      // fighting reinforces up to what its strength allows, one army a turn.
+      if (room < DEPOT_MODE_LEAST_MEN) continue;
       const wantNew = mine.length === 0
-        ? wantedCount
+        ? Math.min(wantedCount, limits.armiesMost - mine.length)
         : (mine.length < wantedCount && have < force.men * 0.8 ? 1 : 0);
-      let leftToRaise = room;
+      if (wantNew <= 0) continue;
+      const mode = mine.length === 0 ? "reserves" : "half";
+      const perArmyMen = Math.max(DEPOT_MODE_LEAST_MEN, Math.min(limits.armyMenMost, Math.round(force.men / wantedCount)));
+      let leftRoom = room;
       for (let index = 0; index < wantNew; index += 1) {
-        const menEach = Math.min(leftToRaise, Math.max(2000, Math.min(limits.armyMenMost, Math.round(force.men / wantedCount))));
-        if (menEach < 2000) break;
-        leftToRaise -= menEach;
-        const spread = mine.length === 0 ? index : mine.length;
-        // Fan the first armies out a little around their home, so the blocks do
-        // not sit exactly one on another; the rng keeps a test still.
-        const angle = (spread * 2.4) + random() * 0.6;
-        const fan = {
-          lng: clamp(home.lng + Math.cos(angle) * 0.6, -180, 180),
-          lat: clamp(home.lat + Math.sin(angle) * 0.45, -90, 90),
-        };
-        const fanned = onLand(fan);
-        // The fan must not push an army over a border: when the fanned spot
-        // lies in another country's land, the army forms at its home instead.
-        const fannedAt = nearestPlace(places, fanned);
-        const fannedOwner = fannedAt ? clean(ownership[clean(fannedAt.regionId)]) || clean(fannedAt.country) : "";
-        const spot = !fannedOwner || fold(fannedOwner) === key ? fanned : onLand(home);
-        const lng = spot.lng;
-        const lat = spot.lat;
-        const near = nearestPlace(places, spot);
-        const commander = COMMANDER_NAMES[Math.floor(random() * COMMANDER_NAMES.length) % COMMANDER_NAMES.length];
-        // A new army musters: it is raised at MUSTER_START_SHARE of its full
-        // strength and fills up in the turns that follow (musterArmy).
-        const draft = divisionsFor(menEach, force).map((division) => ({
-          ...division,
-          men: Math.max(1, Math.round(division.men * MUSTER_START_SHARE)),
-        }));
-        const army = createArmy(armies, {
-          owner: side.name,
-          commander,
-          objective: objectiveFor(side, near ?? home, side.enemyNames),
-          lng,
-          lat,
-          regionId: near?.regionId || home.regionId,
-          regionName: near?.regionName || home.regionName,
-          divisions: draft,
-          authorizedMen: menEach,
-          quality: force.quality,
-          created: toDate,
+        const men = depotTargetMen({ perArmyMen, mode, armyMenMost: limits.armyMenMost, room: leftRoom });
+        if (men < DEPOT_MODE_LEAST_MEN) break;
+        const point = points[index % points.length];
+        const depot = makeArmyDepot({
+          id: `depot-${key}-${toDate}-${depots.length + index}`,
+          country: side.name,
+          lng: point.lng,
+          lat: point.lat,
+          regionId: point.regionId,
+          regionName: point.regionName,
+          mode,
+          men,
+          since: fromDate,
         });
-        if (army) armies.push(army);
+        if (!depot || depots.some((entry) => entry.id === depot.id)) continue;
+        depots.push(depot);
+        leftRoom -= men;
       }
     }
   }
@@ -1002,6 +1145,7 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], ci
     ...world,
     armies: surviving,
     armyBattles: battles.slice(-MAX_ARMY_BATTLES),
+    ...(depots.length || list(world.armyDepots).length ? { armyDepots: depots } : {}),
     ...(field.timeline?.frames?.length ? { armyTimeline: field.timeline } : {}),
     ...(sieges.length || list(world.armySieges).length ? { armySieges: sieges } : {}),
     ...(field.wearinessChanged ? { warWeariness: field.weariness } : {}),

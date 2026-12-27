@@ -11,6 +11,7 @@ import { normalizePeaceOffers, normalizePeaceTreaties, normalizeReparations } fr
 import { normalizeWarWeariness } from "./warWeariness.js";
 import { normalizeWarResources } from "./warResources.js";
 import { normalizeArmies, normalizeArmyBattles, normalizeArmyOccupations, normalizeArmySieges } from "./armies.js";
+import { normalizeArmyDepots } from "./armyDepots.js";
 import { armyManpowerAfterRecovery, normalizeArmyManpower } from "./armyManpower.js";
 import { normalizeArmyTimeline } from "./armyTimeline.js";
 import { normalizeWarLedgers } from "./warLedgers.js";
@@ -193,6 +194,9 @@ export const WORLD_DEFAULTS = {
   // commander, an objective and its divisions. And the battles they fought
   // (world.armyBattles[]), each with its name and its losses division by division.
   armies: [],
+  // Depots where a country calls men up: men gather day by day and form a
+  // corps when the depot is full (runtime/armyDepots.js).
+  armyDepots: [],
   armyBattles: [],
   // Provinces held by the winner of an army battle (runtime/armies.js),
   // occupied only until a peace ends that war.
@@ -4632,6 +4636,7 @@ export const normalizeWorldState = (world) => {
       .filter(Boolean),
     markers: normalizeMarkers(nextWorld.markers),
     armies: normalizeArmies(nextWorld.armies),
+    armyDepots: normalizeArmyDepots(nextWorld.armyDepots),
     armyBattles: normalizeArmyBattles(nextWorld.armyBattles),
     armyOccupations: normalizeArmyOccupations(nextWorld.armyOccupations),
     armySieges: normalizeArmySieges(nextWorld.armySieges),

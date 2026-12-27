@@ -32,8 +32,12 @@ const bigWorld = (extra = {}) => ({
   ...extra,
 });
 
-test("a great power and a small state raise different numbers of armies at the start of a war", () => {
-  const after = runArmyTurn(bigWorld(), { fromDate: "1866-07-01", toDate: "1866-07-02", places: bigPlaces, rng: fixedRng(0.5) });
+test("a great power and a small state call men up at depots and raise different numbers of armies", () => {
+  // No army appears on the first day: men gather at depots for days first.
+  const start = runArmyTurn(bigWorld(), { fromDate: "1866-07-01", toDate: "1866-07-02", places: bigPlaces, rng: fixedRng(0.5) });
+  assert.equal(start.armies.length, 0, "no army on the first day");
+  assert.ok((start.armyDepots ?? []).length >= 2, "both sides call men up at depots");
+  const after = runArmyTurn(start, { fromDate: "1866-07-02", toDate: "1866-07-31", places: bigPlaces, rng: fixedRng(0.5) });
   const big = after.armies.filter((army) => army.owner === "Bigland");
   const small = after.armies.filter((army) => army.owner === "Smallland");
   assert.ok(big.length >= 2, `the great power raised ${big.length} armies`);

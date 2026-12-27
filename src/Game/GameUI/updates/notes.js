@@ -54,6 +54,25 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // Mobilisation at depots: men gather at a place on own land over days and
+    // form a corps when the depot is full (runtime/armyDepots.js,
+    // Game/AI/armyTurn.js, GameUI/forces.jsx).
+    id: "2026-12-mobilise-at-depots",
+    kind: "minor",
+    date: "2026-12-27",
+    banners: [
+      {
+        title: "Mobilise at depots, not in one day",
+        items: [
+          "New armies no longer appear in a single day. You choose a place on your own land and a size: Reserves, Half or Full.",
+          "Men gather at that depot day by day. A corps forms there, at full strength, when the depot is full. A quick reserve call-up takes days, and a full corps takes weeks.",
+          "The Forces panel shows each active depot with a progress bar and the days left. You can stop a depot at any time and its men go back to your reserve.",
+          "Your rivals follow the same rule, so a war now takes time to raise an army.",
+        ],
+      },
+    ],
+  },
+  {
     // Army fixes from a play test: one card per battle whatever the date
     // (runtime/armyBattleNarratives.js), the Forces panel with only the
     // Mobilise tab outside the cheat (GameUI/forces.jsx), realistic battle
