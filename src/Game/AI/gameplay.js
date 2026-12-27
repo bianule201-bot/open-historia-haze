@@ -426,6 +426,7 @@ import { linkEventToTurnHistory } from "../../runtime/manualEventTimeline.js";
 import { validateQueuedActionIds } from "./actionOutcomeAssociations.js";
 import { allocateCanonicalTurnEventIds, remapLedgerEventIds } from "../../runtime/eventIdentity.js";
 import { sortTimelineEventsChronologically } from "../../runtime/timelineOrder.js";
+import { dropNarratedBattleEvents } from "../../runtime/armyBattleNarratives.js";
 import { EVENT_IMPACT_KEYS, eventHasImpacts } from "../../runtime/eventImpactKeys.js";
 import { buildPolityIdentityIndex, resolvePolityIdentity, resolveStockCountryCode } from "../../runtime/polityIdentity.js";
 import {
@@ -10667,6 +10668,20 @@ const applySimulationResult = async ({
       if (sortTimelineEventsChronologically(orderedFresh)) {
         freshEvents.length = 0;
         freshEvents.push(...orderedFresh.events);
+      }
+      // The story was told of the battles and wrote its own plain card about
+      // each one; the battle's own event (the dedicated battle card) is on the
+      // turn now, so the plain copy is taken off the timeline.
+      const battlesNow = Array.isArray(nextWorld.armyBattles) ? nextWorld.armyBattles : [];
+      if (battlesNow.length) {
+        const dropCopies = (list) => {
+          const kept = dropNarratedBattleEvents(list, battlesNow);
+          if (kept.length === list.length) return;
+          list.length = 0;
+          list.push(...kept);
+        };
+        dropCopies(nextEvents);
+        dropCopies(freshEvents);
       }
       // The record lists the army events after the story's own; put it in the
       // same date order as the events.

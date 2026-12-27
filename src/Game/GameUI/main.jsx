@@ -846,6 +846,7 @@ const Main = ({
               country={playedCountry || ""}
               open={activeBottomPanel === "war"}
               onToggle={() => toggleBottomPanel("war")}
+              onOpenForces={() => { setActiveBottomPanel(null); setIsForcesOpen(true); }}
             />
             <MapModeSelector dockStyle={advisorDockStyle} />
             <Other

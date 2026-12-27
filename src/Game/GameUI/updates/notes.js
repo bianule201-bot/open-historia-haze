@@ -54,6 +54,24 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // The Forces panel reachable from the War panel (GameUI/warOverview.jsx),
+    // plain battle narrative copies dropped (runtime/armyBattleNarratives.js)
+    // and a new advance spot replacing the old road (runtime/armies.js).
+    id: "2026-12-forces-battle-cards-advance",
+    kind: "minor",
+    date: "2026-12-27",
+    banners: [
+      {
+        title: "Forces in one tap, one card for each battle, one advance arrow",
+        items: [
+          "The Forces panel is now one tap from the War panel: open War and press Forces and mobilisation. It shows your army limit, the men you can still raise, and the button to raise a new army. Force Manager under Cheats still opens it too.",
+          "A battle is now shown only as the battle's own card, with both sides, their losses and the buttons for the battle view and the battle report. A plain news card about the same battle is no longer shown beside it.",
+          "Advance to spot now sends an army to the new spot in place of the old one. The old spot is no longer kept as a waypoint, so one arrow shows where the army is going.",
+        ],
+      },
+    ],
+  },
+  {
     // The Forces panel split into three tabs with the mobilisation cap and a
     // "Mobilise new army" button, the shared list of marked regions the armies
     // take by the "objective" order (runtime/armyObjectives.js,

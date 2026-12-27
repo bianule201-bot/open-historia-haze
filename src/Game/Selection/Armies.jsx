@@ -541,7 +541,7 @@ export const ArmyPopup = () => {
                 </div>
               ) : null}
               <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.5)", marginTop: "4px" }}>
-                Advance: click the map to send it there. Click again to add a waypoint.
+                Advance: click the map to send it there. A new spot replaces the old one.
               </div>
               <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.5)", marginTop: "2px" }}>
                 Seize: the army takes enemy towns and provinces by itself, skips targets with a stronger enemy force near them, and joins friendly sieges.

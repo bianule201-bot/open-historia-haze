@@ -77,7 +77,7 @@ const SideHeading = ({ row }) => (
   </div>
 );
 
-export const WarOverviewPanel = ({ mapRef = null, open = false, onToggle = null, country = "" }) => {
+export const WarOverviewPanel = ({ mapRef = null, open = false, onToggle = null, country = "", onOpenForces = null }) => {
   const isMobile = useIsMobile();
   const world = useRuntimeState("world");
   const date = useRuntimeState("game", (game) => String(game?.gameDate || game?.startDate || ""));
@@ -210,6 +210,21 @@ export const WarOverviewPanel = ({ mapRef = null, open = false, onToggle = null,
 
       {!collapsed && (
         <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: isMobile ? "0.75rem 0.85rem 4.75rem" : "0.75rem 0.85rem 0.9rem" }}>
+          {typeof onOpenForces === "function" ? (
+            <button
+              type="button"
+              className="oh-tap-row"
+              onClick={() => onOpenForces()}
+              style={{ alignItems: "center", background: "rgba(192,57,43,0.26)", border: "1px solid rgba(255,255,255,0.14)", borderRadius: "10px", color: INK, cursor: "pointer", display: "flex", fontFamily: "inherit", gap: "0.5rem", marginBottom: "0.7rem", padding: "0.5rem 0.6rem", textAlign: "left", width: "100%" }}
+            >
+              <span aria-hidden="true" style={{ fontSize: "1rem", lineHeight: 1 }}>⚔</span>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ display: "block", fontSize: "0.78rem", fontWeight: 800 }}>Forces and mobilisation</span>
+                <span style={{ color: INK_SOFT, display: "block", fontSize: "0.64rem", lineHeight: 1.35, marginTop: "0.06rem" }}>Your army limit, the men you can raise, and a new army</span>
+              </span>
+              <span aria-hidden="true" style={{ color: INK_SOFT, flexShrink: 0, fontSize: "0.8rem" }}>›</span>
+            </button>
+          ) : null}
           {!view ? (
             <div style={{ color: INK_SOFT, fontSize: "0.78rem", lineHeight: 1.5 }}>
               <div style={{ color: INK, fontSize: "0.86rem", fontWeight: 700, marginBottom: "0.25rem" }}>Your country is at peace.</div>

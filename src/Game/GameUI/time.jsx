@@ -43,6 +43,7 @@ import { normalizeEventQuote } from "../../runtime/eventQuote.js";
 import { playerFacingJumpError } from "./jumpErrorCopy.js";
 import { filedFateLabel, normalizeFiledEvents } from "../../runtime/filedEvents.js";
 import { sortTimelineEventsChronologically } from "../../runtime/timelineOrder.js";
+import { dropNarratedBattleEvents } from "../../runtime/armyBattleNarratives.js";
 import { groupTurnEvents, nextRevealCount, visibleThrough } from "./turnEventGroups.js";
 import { useUnseenEventIds } from "./useUnseenEvents.js";
 import { isMainMenuOpen, useMainMenuOpen } from "./libraryBar";
@@ -2187,6 +2188,9 @@ const TimelineHistoryPanel = ({
     turnPicker = null,
     // { eventId, seq }: a card another panel asked to be shown.
     focusRequest = null,
+    // The world's battle records: a plain telling of a battle whose own card
+    // is on the turn stays off the list.
+    armyBattles = [],
     warning,
     // The newest turn's restore point could not be saved (a very large save,
     // or storage full): there is no Rollback for it, and the player is told why.
@@ -2207,12 +2211,13 @@ const TimelineHistoryPanel = ({
         }
         return EVENT_TAG_ENUM.filter((tag) => present.has(tag));
     }, [record?.events]);
-    const filteredEvents = useMemo(() => {
-        const events = record?.events ?? [];
-        return categoryFilter
-            ? events.filter((event) => Array.isArray(event?.tags) && event.tags.includes(categoryFilter))
-            : events;
-    }, [record?.events, categoryFilter]);
+    const shownEvents = useMemo(
+        () => dropNarratedBattleEvents(record?.events ?? [], armyBattles),
+        [record?.events, armyBattles],
+    );
+    const filteredEvents = useMemo(() => (categoryFilter
+        ? shownEvents.filter((event) => Array.isArray(event?.tags) && event.tags.includes(categoryFilter))
+        : shownEvents), [shownEvents, categoryFilter]);
     const totalEvents = filteredEvents.length;
     // A day of short army happenings is shown whole, as one card for the day.
     const shownEventCount = totalEvents > 0 ? visibleThrough(filteredEvents, visibleEventCount) : 0;
@@ -4116,6 +4121,7 @@ const DateWidget = ({
         live={Boolean(liveTurnRecord)}
         progress={skipInFlight ? { label: jumpProgress, onCancel: cancelJump, startedAt: progressStartedAt } : null}
         record={displayRecord}
+        armyBattles={worldArmyBattles}
         topOffset={topOffset}
         visibleEventCount={olderTurnRecord ? totalVisibleEvents : visibleEventCount}
         // Not while a skip is written, and only once there is a turn to go back to.

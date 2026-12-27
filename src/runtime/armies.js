@@ -624,19 +624,15 @@ export const setArmyOrder = (army, orderType, context = {}) => {
   // The arrow on the map points at once to where the army is headed: the chosen
   // spot for an advance, the enemy army's place for an attack. A hold, dig or
   // retreat clears it; the next turn sets the retreat's heading.
-  // An advance already on its way, given another spot, takes it as the next
-  // waypoint of its road: the first click sets the destination, a second
-  // click on the way adds a waypoint.
+  // A new spot for an advance replaces the old one: the army turns for the
+  // new spot and the map never shows the old road and the new one together.
   const attackLng = lngOf(context.targetLng);
   const attackLat = latOf(context.targetLat);
   const spot = { lng: lngOf(context.lng), lat: latOf(context.lat) };
-  const earlier = type === "advance" && kept.order === "advance"
-    ? (kept.route.length ? kept.route : kept.orderTarget ? [kept.orderTarget] : [])
-    : [];
-  const route = type === "advance" ? [...earlier, spot].slice(-12) : [];
-  const destination = type === "advance" ? route[route.length - 1] : null;
+  const route = type === "advance" ? [spot] : [];
+  const destination = type === "advance" ? spot : null;
   const marchTo = type === "advance"
-    ? route[0]
+    ? spot
     : type === "attack" && attackLng !== null && attackLat !== null
       ? { lng: attackLng, lat: attackLat }
       : null;

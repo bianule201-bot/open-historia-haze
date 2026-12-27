@@ -298,6 +298,12 @@ test("orders are kept on the army, with the commander's reply, and survive the n
   const retreating = setArmyOrder(digging, "retreat");
   assert.match(retreating.orderReply, /fall back/i);
   assert.deepEqual(advancing.marchTo, { lng: 8.5, lat: 50.1 }, "an advance points the arrow at the chosen spot");
+  // A second spot replaces the first: one road, one arrow.
+  const rerouted = setArmyOrder(advancing, "advance", { lng: 9.25, lat: 49.5, placeName: "Metz" });
+  assert.equal(rerouted.route.length, 1, "the old spot is not kept as a waypoint");
+  assert.deepEqual(rerouted.route[0], { lng: 9.25, lat: 49.5 });
+  assert.deepEqual(rerouted.orderTarget, { lng: 9.25, lat: 49.5 });
+  assert.deepEqual(rerouted.marchTo, { lng: 9.25, lat: 49.5 }, "the arrow turns to the new spot");
   const attacking = setArmyOrder(retreating, "attack", { targetArmyId: "france-11", targetName: "11th French Army", targetLng: 2.35, targetLat: 48.85 });
   assert.equal(attacking.orderTargetArmyId, "france-11");
   assert.equal(attacking.orderTargetName, "11th French Army");
