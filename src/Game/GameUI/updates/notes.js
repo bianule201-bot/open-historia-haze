@@ -77,6 +77,7 @@ const NEW_UPDATES = [
           "Allied armies fight for each other: they join each other's battles over a longer distance and their staffs pick targets together on the same front.",
           "Fleets are now drawn like the army figures: a rank of small ships in your country's colour, in the look of the age.",
           "A country's panel now has an Ask for military access button. It opens a ready message to that country, and its answer is the AI's.",
+          "Army blocks and the arrows on the map now stay in view when you zoom out further.",
         ],
       },
     ],

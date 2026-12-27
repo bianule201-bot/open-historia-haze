@@ -2685,6 +2685,7 @@
   "Army ·",
   "Army · {{value}}",
   "Army blocks and armies stay on land: a place in the sea moves to the nearest land.",
+  "Army blocks and the arrows on the map now stay in view when you zoom out further.",
   "Army markers are drawn sharper at the same size on the map, so the soldiers and standard read clearly without the blocks growing. Each army's name plate is now in its country's colour, with dark or light lettering chosen so it always reads.",
   "Army mustered, by days since the call-up",
   "Army name, e.g. 1st Army (optional)",

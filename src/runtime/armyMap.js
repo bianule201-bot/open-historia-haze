@@ -13,7 +13,7 @@ export const ARMY_ICON_SIZE = 0.65; // the icon's fixed size at every zoom: abou
 export const ARMY_ICON_PX = ARMY_ICON_BASE_PX * ARMY_ICON_SIZE;
 // Blocks show only from this zoom in. Zoomed farther out they are hidden, so
 // they never crowd a far view of the map.
-export const ARMY_BLOCK_MIN_ZOOM = 5;
+export const ARMY_BLOCK_MIN_ZOOM = 3.5;
 export const ARMY_NAME_MIN_ZOOM = 5; // army names show only from this zoom in
 // The map layer's icon size: one fixed size at every zoom, not tied to zoom.
 export const ARMY_ICON_SIZE_AT_ZOOM = ARMY_ICON_SIZE;
