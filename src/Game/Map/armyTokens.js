@@ -2,17 +2,13 @@
 // Every picture the "army" war style draws on the map is made here with flat
 // canvas shapes and opacity only (no gradients):
 //
-//   the army token   a 4 by 3 rank of 12 tiny soldiers, four across in three
-//                    rows under a tall standard in the nation's colour; back
-//                    rows are a little smaller for depth. It replaces the old
-//                    square counter: no rounded block, no frame and no arm
-//                    mark. The figures follow the game's era (eraOf):
-//                      before 1500   spear with a pennon, round shield and
-//                                    conical helm
-//                      1500 to 1849  musket with a bayonet and a tricorn hat
-//                      1850 to 1945  rifle and a tall shako with a plume
-//                      from 1945     rifle and a steel helmet
-//                    A routed army's rank is tilted with a dashed ring round it.
+//   the army token   a stack of three flat counters, the two back ones darker
+//                    and shifted up and left behind the front counter, which
+//                    is in the nation's colour with a white frame and a simple
+//                    foot mark. A soft shadow lies under the stack, and a small
+//                    flag on a pole rises behind it at the right. No 3D models
+//                    and no gradients: flat canvas shapes and opacity only.
+//                    A routed army's stack is tilted with a dashed ring round it.
 //   its arrowhead    for the advance arrow;
 //   its name plate   a dark rounded label under the token;
 //   the marks        brackets round the selected army, and a target cross on
@@ -581,7 +577,6 @@ export const drawArmyTokenCanvas = ({
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
   ctx.clearRect(0, 0, TOKEN_CANVAS, TOKEN_CANVAS);
-  const age = eraIndex(era);
 
   // Everything below is authored in the 128-unit art space; the scale makes
   // the same shapes render at 256 px with finer edges.
@@ -589,40 +584,105 @@ export const drawArmyTokenCanvas = ({
   ctx.scale(TOKEN_SCALE, TOKEN_SCALE);
   ctx.lineJoin = "round";
   ctx.save();
-  // A routed rank is tilted, as if falling back out of line.
+  // A routed stack is tilted, as if falling back out of line.
   if (routed) {
     ctx.translate(CENTER, 72);
     ctx.rotate(-0.12);
     ctx.translate(-CENTER, -72);
   }
-  // A single soft shadow under the whole rank and its standard.
-  ctx.fillStyle = "rgba(5, 8, 12, 0.2)";
+  const parsed = parseColorToRgb(rgb);
+  const [red, green, blue] = parsed || [192, 57, 43];
+  const shade = (factor) => `rgb(${Math.round(red * factor)}, ${Math.round(green * factor)}, ${Math.round(blue * factor)})`;
+  // Counter geometry in the 128-unit art space: three flat counters stacked
+  // up and to the left, the front counter in the nation's colour.
+  const w = 62;
+  const h = 56;
+  const frontX = CENTER - w / 2 + 7;
+  const frontY = 54;
+  // A soft shadow on the ground under the whole stack.
+  ctx.fillStyle = "rgba(5, 8, 12, 0.28)";
   ctx.beginPath();
-  ctx.ellipse(CENTER, 107, 44, 9.5, 0, 0, Math.PI * 2);
+  ctx.ellipse(CENTER + 2, 113, 44, 9, 0, 0, Math.PI * 2);
   ctx.fill();
-  drawStandard(ctx, rgb, age);
-  for (const row of SOLDIER_ROWS) {
-    for (const column of SOLDIER_COLUMNS) {
-      drawSoldier(ctx, CENTER + column * row.step, row.baseY, row.height, rgb, age);
-    }
-  }
-  // A fine pale sheen along the front rank's shoulders, only readable at the
-  // larger canvas: it lifts the rank off dark ground without adding a mark.
-  ctx.save();
-  ctx.strokeStyle = "rgba(247, 246, 240, 0.3)";
-  ctx.lineWidth = 0.7;
+  // A small flag on a pole behind the stack, at the right.
+  const poleX = 100;
   ctx.lineCap = "round";
-  const front = SOLDIER_ROWS[2];
-  for (const column of SOLDIER_COLUMNS) {
-    const x = CENTER + column * front.step;
-    const top = front.baseY - front.height * 0.72;
-    const half = front.height * 0.24;
+  ctx.strokeStyle = "#05080c";
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.moveTo(poleX, 20);
+  ctx.lineTo(poleX, 74);
+  ctx.stroke();
+  ctx.strokeStyle = "#f2dfc4";
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(poleX, 21);
+  ctx.lineTo(poleX, 73);
+  ctx.stroke();
+  ctx.fillStyle = shade(0.82);
+  ctx.strokeStyle = "#05080c";
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(poleX, 21);
+  ctx.lineTo(poleX + 19, 25);
+  ctx.lineTo(poleX, 35);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = "rgba(247, 246, 240, 0.9)";
+  ctx.beginPath();
+  ctx.arc(poleX + 7, 27, 2.2, 0, Math.PI * 2);
+  ctx.fill();
+  // Two back counters, darker for depth, then the front one.
+  const layers = [
+    { dx: -10, dy: -10, fill: shade(0.62) },
+    { dx: -5, dy: -5, fill: shade(0.8) },
+    { dx: 0, dy: 0, fill: `rgb(${red}, ${green}, ${blue})` },
+  ];
+  for (const layer of layers) {
+    const x = frontX + layer.dx;
+    const y = frontY + layer.dy;
+    // The shadow each counter casts on the one below it.
+    if (layer.dx || layer.dy) {
+      ctx.fillStyle = "rgba(5, 8, 12, 0.22)";
+      roundRectPath(ctx, x + 2, y + 3, w, h, 9);
+      ctx.fill();
+    }
+    ctx.fillStyle = layer.fill;
+    roundRectPath(ctx, x, y, w, h, 9);
+    ctx.fill();
+    ctx.strokeStyle = "#05080c";
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+    // A thin pale top edge on each counter lifts the stack off dark ground.
+    ctx.strokeStyle = "rgba(247, 246, 240, 0.35)";
+    ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(x - half, top + 0.5);
-    ctx.lineTo(x + half * 0.3, top - 0.2);
+    ctx.moveTo(x + 7, y + 2.6);
+    ctx.lineTo(x + w - 7, y + 2.6);
     ctx.stroke();
   }
-  ctx.restore();
+  // The front counter's face: a pale frame and a simple foot mark (a bar over
+  // a chevron) so the counter reads as a unit.
+  ctx.strokeStyle = "rgba(247, 246, 240, 0.85)";
+  ctx.lineWidth = 1.6;
+  roundRectPath(ctx, frontX + 5, frontY + 5, w - 10, h - 10, 6);
+  ctx.stroke();
+  ctx.fillStyle = "rgba(247, 246, 240, 0.92)";
+  ctx.fillRect(frontX + w / 2 - 11, frontY + 20, 22, 4);
+  ctx.strokeStyle = "rgba(247, 246, 240, 0.92)";
+  ctx.lineWidth = 3.2;
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.moveTo(frontX + w / 2 - 9, frontY + 31);
+  ctx.lineTo(frontX + w / 2, frontY + 39);
+  ctx.lineTo(frontX + w / 2 + 9, frontY + 31);
+  ctx.stroke();
+  // A pale rivet in the corner, like a real counter.
+  ctx.fillStyle = "rgba(247, 246, 240, 0.8)";
+  ctx.beginPath();
+  ctx.arc(frontX + w - 12, frontY + h - 12, 2.1, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 
   // A routed army's dashed ring: a light dash over a dark stroke so it shows
