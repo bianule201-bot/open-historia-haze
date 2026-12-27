@@ -237,7 +237,7 @@ const UnitEditor = ({ unit, onPlace, onClose }) => {
 
 // Controlled panel: the launcher button lives in the bottom toolbar (chat.jsx
 // Toolbar) alongside Chat and Actions; main.jsx owns the open state.
-export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle }) => {
+export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle, showManager = false }) => {
   const setOpen = (next) => {
     const resolved = typeof next === "function" ? next(open) : next;
     if (resolved !== open) onToggle?.();
@@ -260,6 +260,9 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
   // The panel's three short tabs, the muster form (closed until asked for)
   // and the line that says what the last "take the marked regions" order did.
   const [tab, setTab] = useState("mobilise");
+  // The Forces panel keeps only the Mobilise tab. The old Deploy and Units
+  // forms are reachable only through Cheats → Force Manager (showManager).
+  const activeTab = showManager ? tab : "mobilise";
   const [showMuster, setShowMuster] = useState(false);
   const [orderNote, setOrderNote] = useState("");
   const isMobile = useIsMobile();
@@ -543,33 +546,34 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
             </button>
           </div>
 
-          {/* Three short tabs: the panel held a deploy form, a muster form and
-              the forces list at once, which read as one long mess on a phone. */}
-          <div role="tablist" aria-label="Forces tabs" style={{ display: "flex", gap: "4px", marginBottom: "8px" }}>
-            {[["mobilise", "Mobilise"], ["deploy", "Deploy"], ["units", "Units"]].map(([key, label]) => (
-              <button
-                key={key}
-                className="oh-tap-row"
-                onClick={() => setTab(key)}
-                style={{
-                  flex: 1,
-                  background: tab === key ? "rgba(192,57,43,0.45)" : "rgba(255,255,255,0.06)",
-                  border: "1px solid rgba(255,255,255,0.14)",
-                  borderRadius: "6px",
-                  color: tab === key ? "white" : "rgba(255,255,255,0.7)",
-                  cursor: "pointer",
-                  fontSize: "11px",
-                  fontWeight: 700,
-                  padding: "4px 0",
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          {/* The old Deploy and Units tabs live only in the Cheat's Force Manager. */}
+          {showManager && (
+            <div role="tablist" aria-label="Forces tabs" style={{ display: "flex", gap: "4px", marginBottom: "8px" }}>
+              {[["mobilise", "Mobilise"], ["deploy", "Deploy"], ["units", "Units"]].map(([key, label]) => (
+                <button
+                  key={key}
+                  className="oh-tap-row"
+                  onClick={() => setTab(key)}
+                  style={{
+                    flex: 1,
+                    background: activeTab === key ? "rgba(192,57,43,0.45)" : "rgba(255,255,255,0.06)",
+                    border: "1px solid rgba(255,255,255,0.14)",
+                    borderRadius: "6px",
+                    color: activeTab === key ? "white" : "rgba(255,255,255,0.7)",
+                    cursor: "pointer",
+                    fontSize: "11px",
+                    fontWeight: 700,
+                    padding: "4px 0",
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
 
           <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
-            {tab === "mobilise" && (
+            {activeTab === "mobilise" && (
               <>
                 {/* The cap: the age's army count and field force (AI/armyTurn.js),
                     then the men still to raise and the men lost. */}
@@ -733,7 +737,7 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
               </>
             )}
 
-            {tab === "deploy" && (
+            {activeTab === "deploy" && (
               /* Deploy controls */
               <div style={{ background: "rgba(255,255,255,0.05)", borderRadius: "8px", padding: "8px" }}>
                 <div style={{ display: "flex", gap: "5px", marginBottom: "6px" }}>
@@ -794,7 +798,7 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
               </div>
             )}
 
-            {tab === "units" && (
+            {activeTab === "units" && (
               <>
                 <div style={{ fontSize: "11px", color: "rgba(255,255,255,0.6)", margin: "0 0 5px" }}>
                   Your units ({myUnits.length})

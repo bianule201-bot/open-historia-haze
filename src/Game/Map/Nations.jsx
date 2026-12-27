@@ -7,7 +7,9 @@ import { onUnitSelected, dismissUnitPopup } from "../Selection/Units";
 import { onFeatureSelected, dismissFeaturePopup } from "../Selection/Features";
 import { onArmySelected, dismissArmyPopup } from "../Selection/Armies.jsx";
 import { ARMY_BLOCK_LAYER_ID } from "./ArmyLayer.jsx";
-import { MUSTER_START_SHARE, createArmy, setArmyOrder } from "../../runtime/armies.js";
+import { MUSTER_START_SHARE, createArmy, normalizeArmies, setArmyOrder } from "../../runtime/armies.js";
+import { accessCountriesOf, routeWithAccess } from "../../runtime/armyAccess.js";
+import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { toggleArmyObjective } from "../../runtime/armyObjectives.js";
 import { fieldForceFor, manpowerStateFor } from "../AI/armyTurn.js";
 import { warfareOf } from "../../runtime/warSettings.js";
@@ -31,6 +33,7 @@ import {
   JSON_URLS,
   PMTILES_PROTOCOL_URLS,
   getNationColors,
+  loadRegionCatalog,
   loadRegionTileIdSet,
   primeCustomRegionCatalogEntries,
   readJson,
@@ -436,6 +439,7 @@ const WorldMap = ({ isGlobe = false }) => {
     labelTextColor,
   } = useWorldState();
   const playerCountry = useActiveGameCountry();
+  const gameDateForMuster = useRuntimeState("game", (game) => String(game?.gameDate || game?.startDate || ""));
   const mapMode = useMapSettingValue(MAP_SETTING_KEYS.mapMode, "political");
   // A region a battlefield has taken in name but not yet in full is DRAWN as
   // its old holder's until all of it is held (frontOwnership.js). Everything
@@ -1218,6 +1222,24 @@ const WorldMap = ({ isGlobe = false }) => {
       const armyId = String(mode.params?.armyId ?? "");
       if (!armyId) return;
       const place = resolveRegionHit();
+      const worldNow = await readWorldState().catch(() => null);
+      const placesForRoute = await loadRegionCatalog().catch(() => []);
+      const armyNow = worldNow ? normalizeArmies(worldNow.armies).find((army) => army.id === armyId) : null;
+      if (!worldNow || !armyNow) return;
+      // Military access: only the shortest way through land the army may enter.
+      // A closed destination or no way round keeps the army where it stands.
+      const allowed = accessCountriesOf(worldNow, armyNow.owner);
+      const route = routeWithAccess({
+        places: placesForRoute,
+        ownership: worldNow.regionOwnershipOverrides && typeof worldNow.regionOwnershipOverrides === "object" ? worldNow.regionOwnershipOverrides : {},
+        allowed,
+        from: { lng: armyNow.lng, lat: armyNow.lat },
+        to: { lng: clicked.lng, lat: clicked.lat },
+      });
+      if (!route || !route.length) {
+        setInteractionMode({ ...mode, error: "No military access: ask that country for military access to cross." });
+        return;
+      }
       void mutateWorldState((world) => {
         const armies = Array.isArray(world?.armies) ? world.armies : [];
         const index = armies.findIndex((army) => army.id === armyId);
@@ -1226,6 +1248,7 @@ const WorldMap = ({ isGlobe = false }) => {
           lng: clicked.lng,
           lat: clicked.lat,
           placeName: place?.regionName || "",
+          route,
         });
         if (!nextArmy || nextArmy === armies[index]) return world;
         const nextArmies = armies.slice();
@@ -1261,7 +1284,11 @@ const WorldMap = ({ isGlobe = false }) => {
       }
       const requested = (Array.isArray(params.divisions) ? params.divisions : [])
         .reduce((sum, division) => sum + Math.max(0, Math.floor(Number(division?.men) || 0)), 0);
-      const before = worldNow ? manpowerStateFor(worldNow, owner, [], "") : null;
+      // The same figures the Forces panel shows: the region catalog gives the
+      // country's land size and the game date its age, so both agree on the cap.
+      const placesForCap = await loadRegionCatalog().catch(() => []);
+      const capDate = gameDateForMuster || "";
+      const before = worldNow ? manpowerStateFor(worldNow, owner, placesForCap, capDate) : null;
       if (!(requested > 0) || (before && requested > before.canRaise)) {
         setInteractionMode({ ...mode, error: "Not enough manpower in reserve to raise that army." });
         return;
@@ -1269,7 +1296,7 @@ const WorldMap = ({ isGlobe = false }) => {
       void mutateWorldState((world) => {
         const armies = Array.isArray(world?.armies) ? world.armies : [];
         // The same check inside the write, against the world as it stands now.
-        const couldRaise = manpowerStateFor(world, owner, [], "");
+        const couldRaise = manpowerStateFor(world, owner, placesForCap, capDate);
         if (!(requested > 0) || requested > couldRaise.canRaise) return world;
         const divisions = params.divisions
           .map((division) => ({
@@ -1278,7 +1305,7 @@ const WorldMap = ({ isGlobe = false }) => {
           }))
           .filter((division) => division.men > 0);
         if (!divisions.length) return world;
-        const force = fieldForceFor(world, owner, [], "");
+        const force = fieldForceFor(world, owner, placesForCap, capDate);
         const army = createArmy(armies, {
           owner,
           countryName: params.countryName || "",

@@ -176,28 +176,62 @@ const SHIP_SHAPES = [
   },
 ];
 
-const drawShip = (ctx, era, rgb) => {
-  ctx.clearRect(0, 0, 64, 64);
+// One small ship of the era, in the owner's colour, drawn at (cx, cy) scaled:
+// a pale rim first, then the hull and its dark outline on top.
+const drawOneShip = (ctx, shape, cx, cy, scale, rgb) => {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+  ctx.translate(-32, -32);
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
-  // The pale rim first, then the hull and its dark outline on top.
-  const shape = SHIP_SHAPES[era] ?? SHIP_SHAPES[3];
-  ctx.strokeStyle = "rgba(255,255,255,0.9)";
-  ctx.fillStyle = "rgba(255,255,255,0.9)";
-  ctx.lineWidth = 7;
+  ctx.strokeStyle = "rgba(255,255,255,0.92)";
+  ctx.fillStyle = "rgba(255,255,255,0.92)";
+  ctx.lineWidth = 8;
   shape(ctx);
-  ctx.strokeStyle = "rgba(8,14,24,0.9)";
+  ctx.strokeStyle = "rgba(8,14,24,0.92)";
   ctx.fillStyle = rgb || "rgb(120,120,120)";
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 3.2;
   shape(ctx);
+  ctx.restore();
+};
+
+// A fleet is drawn like the army rank (armyTokens.js): a rank of small ships in
+// the country's colour, in the look of its age, with a standard in the back row
+// for depth. The canvas is 128 square, added at pixelRatio 2.
+const drawShip = (ctx, era, rgb) => {
+  ctx.clearRect(0, 0, 128, 128);
+  const shape = SHIP_SHAPES[era] ?? SHIP_SHAPES[3];
+  // Back row: three smaller ships, and the standard at the right.
+  for (const [cx, cy] of [[26, 32], [64, 28], [102, 32]]) drawOneShip(ctx, shape, cx, cy, 0.44, rgb);
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(118, 14);
+  ctx.lineTo(118, 108);
+  ctx.strokeStyle = "rgba(8,14,24,0.9)";
+  ctx.lineWidth = 5;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(118, 16);
+  ctx.lineTo(126, 22);
+  ctx.lineTo(118, 28);
+  ctx.closePath();
+  ctx.fillStyle = rgb || "rgb(120,120,120)";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(8,14,24,0.9)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  // Front row: three larger ships.
+  for (const [cx, cy] of [[24, 78], [64, 82], [104, 78]]) drawOneShip(ctx, shape, cx, cy, 0.58, rgb);
 };
 
 const makeShipCanvas = (rgb, era) => {
   if (typeof document === "undefined") return null;
   try {
     const canvas = document.createElement("canvas");
-    canvas.width = 64;
-    canvas.height = 64;
+    canvas.width = 128;
+    canvas.height = 128;
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
     drawShip(ctx, era, rgb);

@@ -34,14 +34,15 @@ test("a plain event that tells the same battle is recognised by the battle's nam
   assert.equal(isNarratedBattleOf(storyEvent, battle), true);
   const byPlace = { ...storyEvent, title: "Nigerian advance", description: "Nigeria beat Cameroon at Nord on 22 February." };
   assert.equal(isNarratedBattleOf(byPlace, battle), true);
-  assert.equal(isNarratedBattleOf({ ...storyEvent, date: "2016-02-23" }, battle), false, "another date is another event");
+  assert.equal(isNarratedBattleOf({ ...storyEvent, date: "2016-02-23" }, battle), true, "the story often tells the battle on another day");
   assert.equal(isNarratedBattleOf({ ...storyEvent, title: "Border incident", description: "Talks continue in Geneva." }, battle), false);
   assert.equal(isNarratedBattleOf(ownEvent, battle), false, "the battle's own event is never a copy");
 });
 
-test("the plain copy is dropped while the battle's own event stays", () => {
+test("the plain copy is dropped while the battle's own event stays, whatever its date", () => {
   const peace = { id: "ev-48", date: "2016-02-22", source: "ai", title: "Fuel prices rise", description: "Prices at the pump rose again." };
-  const kept = dropNarratedBattleEvents([storyEvent, ownEvent, peace], [battle]);
+  const lateStory = { ...storyEvent, id: "ev-49", date: "2016-02-17" };
+  const kept = dropNarratedBattleEvents([storyEvent, lateStory, ownEvent, peace], [battle]);
   assert.deepEqual(kept.map((event) => event.id), [ownEvent.id, peace.id]);
 });
 

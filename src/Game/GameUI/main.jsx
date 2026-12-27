@@ -363,6 +363,7 @@ const Main = ({
   // Stable, so the memoized StatsPane still skips this component's re-renders.
   const consumeCountryTarget = useCallback(() => setPendingCountryTarget(""), []);
   const [isForcesOpen, setIsForcesOpen] = useState(false);
+  const [isForceManager, setIsForceManager] = useState(false);
   const [activeBottomPanel, setActiveBottomPanel] = useState(null);
   // Which tab the Actions panel is asked to show (actions.jsx): Projects &
   // Operations is its second tab, which the advisor's board card opens. A new
@@ -846,7 +847,7 @@ const Main = ({
               country={playedCountry || ""}
               open={activeBottomPanel === "war"}
               onToggle={() => toggleBottomPanel("war")}
-              onOpenForces={() => { setActiveBottomPanel(null); setIsForcesOpen(true); }}
+              onOpenForces={() => { setActiveBottomPanel(null); setIsForceManager(false); setIsForcesOpen(true); }}
             />
             <MapModeSelector dockStyle={advisorDockStyle} />
             <Other
@@ -859,6 +860,7 @@ const Main = ({
               mapRef={mapRef}
               topOffset={TOP_BAR_OFFSET}
               open={isForcesOpen}
+              showManager={isForceManager}
               onToggle={() => setIsForcesOpen((v) => !v)}
             />
             <AdvisorButton
@@ -928,7 +930,7 @@ const Main = ({
       </Suspense>
       <Suspense fallback={null}>
         <Presence open={isCheatsOpen}>
-          <LazyCheatsPanel open={isCheatsOpen} onClose={() => setIsCheatsOpen(false)} onOpenForces={() => { setIsCheatsOpen(false); setIsForcesOpen(true); }} />
+          <LazyCheatsPanel open={isCheatsOpen} onClose={() => setIsCheatsOpen(false)} onOpenForces={() => { setIsCheatsOpen(false); setIsForceManager(true); setIsForcesOpen(true); }} />
         </Presence>
       </Suspense>
       <Suspense fallback={null}>

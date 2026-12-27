@@ -78,17 +78,16 @@ test("an advance order follows its waypoints in turn, then ends in hold", () => 
   assert.equal(arrived.orderTarget, null);
 });
 
-test("a second advance click adds a waypoint; another order clears the road; an order keeps a routed army routed", () => {
+test("a second advance click replaces the road; another order clears the road; an order keeps a routed army routed", () => {
   const base = normalizeArmies([prussian("p-1", { status: "routed" })])[0];
   const first = setArmyOrder(base, "advance", { lng: 8, lat: 50, date: "1900-01-01" });
   assert.equal(first.status, "routed", "an order does not make a routed army ready");
   assert.deepEqual(first.route, [{ lng: 8, lat: 50 }]);
   assert.deepEqual(first.orderTarget, { lng: 8, lat: 50 });
   const second = setArmyOrder(first, "advance", { lng: 9.5, lat: 51, date: "1900-01-02" });
-  assert.equal(second.route.length, 2);
-  assert.deepEqual(second.route[1], { lng: 9.5, lat: 51 });
-  assert.deepEqual(second.orderTarget, { lng: 9.5, lat: 51 }, "the destination is the last waypoint");
-  assert.deepEqual(second.marchTo, { lng: 8, lat: 50 }, "the arrow points to the next waypoint");
+  assert.deepEqual(second.route, [{ lng: 9.5, lat: 51 }], "a new spot replaces the old road");
+  assert.deepEqual(second.orderTarget, { lng: 9.5, lat: 51 });
+  assert.deepEqual(second.marchTo, { lng: 9.5, lat: 51 }, "the arrow points to the new spot");
   const held = setArmyOrder(second, "hold", { date: "1900-01-03" });
   assert.deepEqual(held.route, []);
   assert.equal(held.orderTarget, null);

@@ -15,13 +15,12 @@ const fold = (value) => clean(value)
   .trim();
 const hasPhrase = (text, phrase) => Boolean(phrase) && ` ${text} `.includes(` ${phrase} `);
 
-// Whether `event` is a plain (not the army turn's own) telling of `battle`:
-// same date, and it names the battle or names its place and both sides.
+// Whether `event` is a plain (not the army turn's own) telling of `battle`: it
+// names the battle, or names its place and both sides. The date is not asked:
+// the story often tells the battle on another day than the battle record keeps.
 export const isNarratedBattleOf = (event, battle) => {
   if (!event || !battle) return false;
   if (event.source === "army" || event.battleId) return false;
-  const date = clean(event.date);
-  if (!date || date !== clean(battle.date)) return false;
   const text = fold(`${event.title || ""} ${event.description || ""}`);
   if (!text) return false;
   const battleName = fold(battle.name);

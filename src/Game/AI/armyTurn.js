@@ -327,16 +327,24 @@ export const confinedRetreatPoint = (from, enemies, km, { inside = () => true, l
   return null;
 };
 
-// Every country at war, by its exact name, with the countries it fights.
-// { sides: Map(country -> { enemies: Set(folded names), enemyNames: Map(folded -> exact name) }) }
+// Every country at war, by its exact name, with the countries it fights and
+// the countries beside it (its friends: the other members of its side in a war,
+// and its allies by an active alliance or mutual defence pact). Friends' armies
+// fight for each other: they join each other's battles and share targets.
+// { sides: Map(country -> { enemies: Set, enemyNames: Map, friends: Set, friendNames: Map }) }
 export const warSidesOf = (world) => {
   const sides = new Map();
-  const add = (country, enemies) => {
+  const ensure = (country) => {
     const name = clean(country);
-    if (!name) return;
+    if (!name) return null;
     const key = fold(name);
-    if (!sides.has(key)) sides.set(key, { name, enemies: new Set(), enemyNames: new Map() });
-    const entry = sides.get(key);
+    if (!sides.has(key)) sides.set(key, { name, enemies: new Set(), enemyNames: new Map(), friends: new Set([key]), friendNames: new Map([[key, name]]) });
+    return sides.get(key);
+  };
+  const add = (country, enemies) => {
+    const entry = ensure(country);
+    if (!entry) return;
+    const key = fold(country);
     for (const enemy of enemies) {
       const other = clean(enemy);
       if (!other || fold(other) === key) continue;
@@ -344,15 +352,34 @@ export const warSidesOf = (world) => {
       entry.enemyNames.set(fold(other), other);
     }
   };
+  const addFriend = (country, friend) => {
+    const entry = sides.get(fold(country));
+    const name = clean(friend);
+    if (!entry || !name) return;
+    entry.friends.add(fold(name));
+    entry.friendNames.set(fold(name), name);
+  };
   for (const war of list(world?.wars)) {
     if (fold(war?.status || "active") !== "active") continue;
     const a = list(war?.sideA).map(clean).filter(Boolean);
     const b = list(war?.sideB).map(clean).filter(Boolean);
     for (const member of a) add(member, b);
     for (const member of b) add(member, a);
+    for (const side of [a, b]) for (const one of side) for (const two of side) if (fold(one) !== fold(two)) addFriend(one, two);
+  }
+  for (const agreement of list(world?.agreements)) {
+    if (fold(agreement?.status) !== "active") continue;
+    if (!["alliance", "mutual_defense"].includes(fold(agreement?.type))) continue;
+    const parties = list(agreement?.parties).map(clean).filter(Boolean);
+    for (const one of parties) for (const two of parties) if (fold(one) !== fold(two)) addFriend(one, two);
   }
   return sides;
 };
+
+// The men an army counts against its country's mobilisation cap: the full size
+// it is being raised to while it musters, and its men once it is at full
+// strength. Automatic armies count the same as the player's own.
+export const armyCommittedMen = (army) => Math.max(armyMen(army), Math.max(0, Math.round(Number(army?.authorizedMen) || 0)));
 
 // The regions a country holds outright: its own land by the ownership rule
 // (an ownership override wins, else the owner the catalog bakes in, the same
@@ -504,7 +531,7 @@ export const manpowerStateFor = (world, country, places = [], date = "") => {
   const key = fold(country);
   const inArmies = normalizeArmies(world?.armies)
     .filter((army) => fold(army.owner) === key)
-    .reduce((sum, army) => sum + armyMen(army), 0);
+    .reduce((sum, army) => sum + armyCommittedMen(army), 0);
   const reserve = Math.max(0, fit - lost - inArmies);
   const budget = Math.max(0, Math.round(force.men) - inArmies);
   const canRaise = Math.max(0, Math.min(budget, reserve));
@@ -734,7 +761,7 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], ci
     for (const [key, side] of sides) {
       const force = fieldForceFor(world, side.name, places, toDate);
       const mine = armies.filter((army) => fold(army.owner) === key);
-      const have = mine.reduce((sum, army) => sum + armyMen(army), 0);
+      const have = mine.reduce((sum, army) => sum + armyCommittedMen(army), 0);
       // The number of armies follows the country's own strength, not one flat
       // number for every nation: its share of the age's great-power force sets
       // how near it comes to the age's limit (a great power near the top, a

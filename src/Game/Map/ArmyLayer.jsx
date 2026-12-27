@@ -264,6 +264,43 @@ const ArmiesLayer = () => {
         && Math.abs(to.lng - homeLng) < 1e-6 && Math.abs(to.lat - homeLat) < 1e-6) continue;
       if (Math.abs(to.lng - from.lng) < 1e-6 && Math.abs(to.lat - from.lat) < 1e-6) continue;
       const rgb = ownerDisplayCss(resolveOwnerRgb, army.owner, ARMY_FALLBACK_COLOR);
+      // A road around closed land (armyAccess.js): the arrow bends from the army
+      // through each waypoint, with one head at the end of the road.
+      const way = Array.isArray(army?.route) && army.route.length > 1
+        ? army.route
+          .map((entry) => ({ lng: Number(entry?.lng), lat: Number(entry?.lat) }))
+          .filter((entry) => Number.isFinite(entry.lng) && Number.isFinite(entry.lat))
+        : [];
+      if (way.length > 1) {
+        const chain = [from, ...way];
+        for (let step = 0; step < chain.length - 1; step += 1) {
+          const a = chain[step];
+          const b = chain[step + 1];
+          features.push({
+            type: "Feature",
+            geometry: { type: "LineString", coordinates: [[a.lng, a.lat], [b.lng, b.lat]] },
+            properties: { kind: step === 0 ? "shaft" : "route", rgb, w: step === 0 ? 3.8 : 3.0 },
+          });
+        }
+        const a = chain[chain.length - 2];
+        const b = chain[chain.length - 1];
+        const cos = Math.cos((a.lat * Math.PI) / 180) || 1;
+        const km = Math.hypot((b.lng - a.lng) * 111.32 * cos, (b.lat - a.lat) * 111.32);
+        const trim = km > 30 ? Math.min(62, km * 0.15) : 0;
+        const f = km > 0 ? Math.max(0, km - trim) / km : 1;
+        const tip = [a.lng + (b.lng - a.lng) * f, a.lat + (b.lat - a.lat) * f];
+        features.push({
+          type: "Feature",
+          geometry: { type: "Point", coordinates: tip },
+          properties: {
+            kind: "head",
+            rgb,
+            icon: armyArrowIconId(rgb),
+            bearing: bearingOf(a, b),
+          },
+        });
+        continue;
+      }
       // An advance with waypoints: the rest of its road, waypoint to waypoint,
       // as thinner solid campaign strokes on the way to the last one.
       if (army?.order === "advance" && Array.isArray(army.route) && army.route.length > 1) {

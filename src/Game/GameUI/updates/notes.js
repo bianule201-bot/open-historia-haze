@@ -54,6 +54,34 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // Army fixes from a play test: one card per battle whatever the date
+    // (runtime/armyBattleNarratives.js), the Forces panel with only the
+    // Mobilise tab outside the cheat (GameUI/forces.jsx), realistic battle
+    // losses (runtime/armies.js), full-size armies counted against the
+    // mobilisation cap (Game/AI/armyTurn.js), military access with the way
+    // round (runtime/armyAccess.js, Game/AI/armyField.js), allies fighting
+    // together (Game/AI/armyField.js), and fleets drawn as a rank of ships
+    // (Map/unitShipIcons.js).
+    id: "2026-12-army-rules-access-allies",
+    kind: "minor",
+    date: "2026-12-27",
+    banners: [
+      {
+        title: "Fairer losses, closed borders, help from allies",
+        items: [
+          "A battle now shows only its own battle card, with both sides, their losses and the verdict. The plain news card about the same battle is gone, even when it was written on another day.",
+          "The Forces panel now opens on Mobilise only. The old Deploy and Units forms are under Cheats, in Force Manager.",
+          "Battle losses are much smaller: the winner loses 2 to 5 in a hundred men, and the loser 8 to 20 in a hundred. A long war no longer takes almost all of your men.",
+          "Every army counts against your cap at its full size, and automatic armies count too. The panel and the muster button now use the same numbers.",
+          "Armies may enter only your land, allied land, enemy land, and the land of a country that gave you military access. A closed border stops the army at the edge, and an open way round bends the arrow along it.",
+          "Allied armies fight for each other: they join each other's battles over a longer distance and their staffs pick targets together on the same front.",
+          "Fleets are now drawn like the army figures: a rank of small ships in your country's colour, in the look of the age.",
+          "A country's panel now has an Ask for military access button. It opens a ready message to that country, and its answer is the AI's.",
+        ],
+      },
+    ],
+  },
+  {
     // The Forces panel reachable from the War panel (GameUI/warOverview.jsx),
     // plain battle narrative copies dropped (runtime/armyBattleNarratives.js)
     // and a new advance spot replacing the old road (runtime/armies.js).

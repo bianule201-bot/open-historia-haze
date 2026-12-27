@@ -629,10 +629,14 @@ export const setArmyOrder = (army, orderType, context = {}) => {
   const attackLng = lngOf(context.targetLng);
   const attackLat = latOf(context.targetLat);
   const spot = { lng: lngOf(context.lng), lat: latOf(context.lat) };
-  const route = type === "advance" ? [spot] : [];
+  const route = type === "advance"
+    ? (Array.isArray(context.route) && context.route.length
+      ? context.route.map((entry) => ({ lng: lngOf(entry?.lng), lat: latOf(entry?.lat) })).filter((entry) => entry.lng !== null && entry.lat !== null)
+      : [spot])
+    : [];
   const destination = type === "advance" ? spot : null;
   const marchTo = type === "advance"
-    ? spot
+    ? (route[0] || spot)
     : type === "attack" && attackLng !== null && attackLat !== null
       ? { lng: attackLng, lat: attackLat }
       : null;
@@ -855,18 +859,19 @@ export const dedupeBattleNames = (battles, rng = Math.random) => {
 
 // ---- the fighting ------------------------------------------------------------------------
 
-// The share of a side's men a battle costs: the winner loses 8% to 15%, the
-// loser 35% to 55%, and a lopsided fight costs the winner a little less and the
-// loser a little more.
+// The share of a side's men a battle costs: the winner loses 2% to 5%, the
+// loser 8% to 15%, and a lopsided fight costs the winner a little less and the
+// loser a little more, up to 20%. A long campaign costs a share of the army,
+// not the whole of it.
 export const lossShare = (winner, loser, rng = Math.random) => {
   const random = typeof rng === "function" ? rng : Math.random;
   const ratio = loser > 0 ? winner / loser : 10;
   const edge = Math.min(1, Math.max(0, (ratio - 1) / 3));
-  const winnerShare = 0.15 - 0.07 * random() - 0.05 * edge;
-  const loserShare = 0.35 + 0.15 * random() + 0.05 * edge;
+  const winnerShare = 0.03 + 0.02 * random() - 0.01 * edge;
+  const loserShare = 0.08 + 0.07 * random() + 0.05 * edge;
   return {
-    winner: Math.min(0.15, Math.max(0.08, winnerShare)),
-    loser: Math.min(0.55, Math.max(0.35, loserShare)),
+    winner: Math.min(0.05, Math.max(0.02, winnerShare)),
+    loser: Math.min(0.20, Math.max(0.08, loserShare)),
   };
 };
 

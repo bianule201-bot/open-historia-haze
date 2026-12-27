@@ -64,6 +64,7 @@ import {
   resolveBattle,
 } from "../../runtime/armies.js";
 import { normalizeWarWeariness, wearinessOf } from "../../runtime/warWeariness.js";
+import { accessCountriesOf, makeCountryLookup, routeWithAccess, segmentAllowed } from "../../runtime/armyAccess.js";
 import {
   ARMY_BLOCKADE_ATTRITION_SHARE,
   ARMY_BLOCKADE_WEARINESS_PER_DAY,
@@ -103,6 +104,9 @@ const ARMY_RALLY_LOOK_KM = 300;
 // A staff army only goes for an enemy field army when its strength is at least
 // this share of the enemy's; a weaker army seeks provinces instead.
 const ARMY_ENGAGE_SHARE = 0.9;
+// How near an allied army must be to join a battle: allies fight for each other
+// over a wider distance than a country's own armies.
+export const ARMY_ALLY_REINFORCE_KM = 240;
 // How far around a target the enemy armies that could defend it are counted
 // (the same reach as AI/armyTurn.js ARMY_CONTEST_KM).
 const ARMY_CONTEST_KM = 450;
@@ -290,6 +294,18 @@ export const runArmyField = ({
   if (startDate) recordFrame(-1, startDate);
 
   // ---- helpers -------------------------------------------------------------------------
+  // Whether two armies are on the same side: the same country, or friendly
+  // countries (the same side of a war, or allies by a pact).
+  const sameSide = (one, two) => {
+    if (!one || !two) return false;
+    const a = fold(one.owner);
+    const b = fold(two.owner);
+    if (!a || !b) return false;
+    if (a === b) return true;
+    const side = atWar(one);
+    return Boolean(side && side.friends?.has(b));
+  };
+  const reinforceKmFor = (main, other) => (fold(main.owner) === fold(other.owner) ? ARMY_REINFORCE_KM : ARMY_ALLY_REINFORCE_KM);
   const enemyArmiesOf = (army) => {
     const side = atWar(army);
     if (!side) return [];
@@ -325,18 +341,6 @@ export const runArmyField = ({
     days: Math.max(1, Math.ceil(distanceKm(from, target) / ARMY_SEA_KM_PER_DAY)),
     name: clean(name),
   });
-  // One day's move toward `target`: a point on land, or a voyage when the
-  // target lies across open water, or no move when neither is possible.
-  const stepTo = (army, from, target, km, name = "") => {
-    const step = Math.max(1, Number(km) || stepDay);
-    const across = Boolean(grid && crossesOpenWater(grid, from, target));
-    if (!across) {
-      const proposed = moveToward(from, target, step);
-      if (!grid || !crossesOpenWater(grid, from, proposed)) return { point: onLand(proposed), voyage: null };
-    }
-    if (canSail(army)) return { point: { lng: from.lng, lat: from.lat }, voyage: voyageTo(from, target, name) };
-    return { point: onLand(from), voyage: null };
-  };
   const stepFor = (army) => (army.supply === "out" ? Math.max(1, stepDay * 0.6) : stepDay);
 
   const countryAt = (point) => {
@@ -348,6 +352,90 @@ export const runArmyField = ({
     if (!list(places).length) return true;
     const country = countryAt(point);
     return !country || allowed.has(fold(country));
+  };
+
+  // Military access: the countries an army of `owner` may enter (its own, its
+  // allies' and friends', its enemies', and any country that gave it military
+  // access). The lookup keeps the land's country at a point, built once.
+  const accessLookup = makeCountryLookup(list(places), ownership);
+  const accessCache = new Map();
+  const accessFor = (army) => {
+    const owner = clean(army.owner);
+    const key = fold(owner);
+    if (!accessCache.has(key)) {
+      const set = accessCountriesOf(world, owner);
+      const side = atWar(army);
+      if (side?.friends) for (const friend of side.friends) set.add(friend);
+      accessCache.set(key, set);
+    }
+    return accessCache.get(key);
+  };
+  const canWalk = (army, from, to) => segmentAllowed(accessLookup, accessFor(army), from, to);
+  // The way from `from` to `to` that stays in land the army may enter: null when
+  // the straight line is open (walk straight at the target), [] when there is no
+  // way at all (closed border), or the waypoints of the way round.
+  const wayRound = (army, from, to) => {
+    if (!list(places).length) return null;
+    if (segmentAllowed(accessLookup, accessFor(army), from, to)) return null;
+    const allowed = accessFor(army);
+    const dest = fold(accessLookup(to));
+    if (dest && !allowed.has(dest)) return [];
+    const way = routeWithAccess({ places, ownership, allowed, from, to, lookup: accessLookup });
+    return way && way.length ? way : [];
+  };
+  // One day's move toward `target`: a point on land, or a voyage when the
+  // target lies across open water or the way round needs ships, or no move
+  // when neither is possible. `next` is the waypoint the arrow points at and
+  // `route` the waypoints left after it, so a bent road shows on the map.
+  const stepTo = (army, from, target, km, name = "") => {
+    const step = Math.max(1, Number(km) || stepDay);
+    const across = Boolean(grid && crossesOpenWater(grid, from, target));
+    if (across) {
+      if (canSail(army)) return { point: { lng: from.lng, lat: from.lat }, voyage: voyageTo(from, target, name), route: [], next: null };
+      return { point: onLand(from), voyage: null, route: [], next: null };
+    }
+    const direct = canWalk(army, from, target);
+    if (direct) {
+      const proposed = moveToward(from, target, step);
+      if (!grid || !crossesOpenWater(grid, from, proposed)) return { point: onLand(proposed), voyage: null, route: [], next: target };
+    }
+    const way = wayRound(army, from, target);
+    if (way === null) {
+      const proposed = moveToward(from, target, step);
+      if (!grid || !crossesOpenWater(grid, from, proposed)) return { point: onLand(proposed), voyage: null, route: [], next: target };
+      return { point: onLand(from), voyage: null, route: [], next: null };
+    }
+    if (!way.length) return { point: onLand(from), voyage: null, route: [], next: null, blocked: true };
+    // Walk along the waypoints as far as one day's step reaches.
+    let remaining = step;
+    let position = from;
+    let index = 0;
+    let arrived = false;
+    while (index < way.length) {
+      const goal = way[index];
+      if (grid && crossesOpenWater(grid, position, goal)) {
+        if (!canSail(army)) return { point: onLand(from), voyage: null, route: [], next: null, blocked: true };
+        return { point: { lng: position.lng, lat: position.lat }, voyage: voyageTo(position, goal, name), route: way.slice(index), next: goal };
+      }
+      const kmLeft = distanceKm(position, goal);
+      if (kmLeft <= remaining) {
+        position = onLand(goal);
+        remaining -= kmLeft;
+        index += 1;
+        if (index >= way.length) {
+          arrived = true;
+          break;
+        }
+        if (remaining <= 0.001) break;
+      } else {
+        position = onLand(moveToward(position, goal, remaining));
+        remaining = 0;
+        break;
+      }
+    }
+    if (arrived) return { point: onLand(target), voyage: null, route: [], next: null, arrived: true };
+    const rest = way.slice(index);
+    return { point: position, voyage: null, route: rest, next: rest[0] || null };
   };
 
   // The rally point of a routed or retreating army: the nearest place of its
@@ -410,13 +498,14 @@ export const runArmyField = ({
   //   5. where none of these is left, fall back toward the nearest capital.
   const staffTargetsFor = (side, day = 0) => {
     const targets = new Map();
-    const key = fold(side.name);
-    const ownLand = retreatCountriesOf(world, side.name);
-        const staffArmies = [...byId.values()]
+    const ownLand = new Set(side.friends ?? [fold(side.name)]);
+    for (const name of retreatCountriesOf(world, side.name)) ownLand.add(name);
+    const staffArmies = [...byId.values()]
       .filter((army) => (
-        !fallen.has(army.id) && !army.seaVoyage && army.status !== "routed" && fold(army.owner) === key
+        !fallen.has(army.id) && !army.seaVoyage && army.status !== "routed" && ownLand.has(fold(army.owner))
         && !["hold", "dig", "retreat", "advance", "seize", "objective"].includes(army.order)
-      ))        .sort((one, two) => String(one.id).localeCompare(String(two.id)));
+      ))
+      .sort((one, two) => String(one.id).localeCompare(String(two.id)));
     if (!staffArmies.length) return targets;
     const takenArmies = new Set();
     const takenPlaces = new Set();
@@ -471,9 +560,9 @@ export const runArmyField = ({
         const helpers = [];
         for (const other of byId.values()) {
           if (other.id === target.id || fallen.has(other.id)) continue;
-          if (fold(other.owner) !== fold(target.owner)) continue;
+          if (!sameSide(target, other)) continue;
           if (!canFight(other, day)) continue;
-          if (distanceKm({ lng: target.lng, lat: target.lat }, { lng: other.lng, lat: other.lat }) > ARMY_REINFORCE_KM) continue;
+          if (distanceKm({ lng: target.lng, lat: target.lat }, { lng: other.lng, lat: other.lat }) > reinforceKmFor(target, other)) continue;
           helpers.push(armyStrength(other));
         }
         helpers.sort((a, b) => b - a);
@@ -586,8 +675,8 @@ export const runArmyField = ({
       const helpers = [];
       for (const friend of byId.values()) {
         if (friend.id === army.id || fallen.has(friend.id) || friend.status === "routed") continue;
-        if (fold(friend.owner) !== key) continue;
-        if (distanceKm(myPoint, { lng: friend.lng, lat: friend.lat }) > ARMY_REINFORCE_KM) continue;
+        if (!sameSide(army, friend)) continue;
+        if (distanceKm(myPoint, { lng: friend.lng, lat: friend.lat }) > reinforceKmFor(army, friend)) continue;
         helpers.push(armyStrength(friend));
       }
       helpers.sort((a, b) => b - a);
@@ -785,9 +874,9 @@ export const runArmyField = ({
       for (const other of byId.values()) {
         if (other.id === army.id || other.id === enemy.id) continue;
         if (fallen.has(other.id) || fought.has(other.id) || !canFight(other, day)) continue;
-        if (fold(other.owner) !== fold(main.owner)) continue;
+        if (!sameSide(main, other)) continue;
         const km = distanceKm(midpoint, { lng: other.lng, lat: other.lat });
-        if (km > ARMY_REINFORCE_KM) continue;
+        if (km > reinforceKmFor(main, other)) continue;
         out.push({ other, km });
       }
       return out.sort((a, b) => a.km - b.km).slice(0, ARMY_REINFORCEMENTS_MOST).map((entry) => entry.other);
@@ -1011,13 +1100,14 @@ export const runArmyField = ({
   // Every army of `besieger` in reach of `city`, ready to fight (not routed),
   // with the city held by its enemy: the armies whose strength adds to the
   // siege's progress each day.
-  const siegeArmiesAt = (city, besieger) => {
+    const siegeArmiesAt = (city, besieger) => {
     const owner = cityOwnerNow(city);
     const out = [];
     if (!owner) return out;
+    const besiegerSide = sides.get(fold(besieger));
     for (const army of byId.values()) {
       if (fallen.has(army.id) || army.status === "routed") continue;
-      if (fold(army.owner) !== fold(besieger)) continue;
+      if (fold(army.owner) !== fold(besieger) && !besiegerSide?.friends?.has(fold(army.owner))) continue;
       const side = atWar(army);
       if (!side || !side.enemies.has(fold(owner))) continue;
       if (distanceKm({ lng: army.lng, lat: army.lat }, city) > ARMY_SIEGE_KM) continue;
@@ -1204,9 +1294,14 @@ export const runArmyField = ({
       blockadeWeariness.set(key, (blockadeWeariness.get(key) ?? 0) + ARMY_BLOCKADE_WEARINESS_PER_DAY * lack);
     }
     // The staff sets each side's targets for the day before anyone moves, so
-    // no two friendly armies march on the same army, province or capital.
+    // no two friendly armies march on the same army, province or capital. A
+    // coalition of friendly countries plans together, one plan for its armies.
     const staffTargets = new Map();
+    const planned = new Set();
     for (const side of sides.values()) {
+      const planKey = [...(side.friends ?? [fold(side.name)])].sort().join("|");
+      if (planned.has(planKey)) continue;
+      planned.add(planKey);
       for (const [id, target] of staffTargetsFor(side, day)) staffTargets.set(id, target);
     }
     // The marked regions the player's armies with that order go for today.
@@ -1299,9 +1394,10 @@ export const runArmyField = ({
           ...army,
           lng: moved.lng,
           lat: moved.lat,
-          marchTo: stepped.voyage ? null : { lng: target.lng, lat: target.lat },
+          marchTo: stepped.voyage ? null : { lng: (stepped.next || target).lng, lat: (stepped.next || target).lat },
+          ...(stepped.route?.length ? { route: stepped.route } : { route: [] }),
           marchToName: clean(target.name) || clean(army.marchToName),
-          status: "marching",
+          status: stepped.blocked ? "ready" : "marching",
           ...(stepped.voyage ? { seaVoyage: stepped.voyage } : {}),
           ...(place && !stepped.voyage ? { regionId: place.regionId, regionName: place.regionName } : {}),
         });
@@ -1322,9 +1418,10 @@ export const runArmyField = ({
           ...army,
           lng: moved.lng,
           lat: moved.lat,
-          marchTo: stepped.voyage ? null : { lng: target.lng, lat: target.lat },
+          marchTo: stepped.voyage ? null : { lng: (stepped.next || target).lng, lat: (stepped.next || target).lat },
+          ...(stepped.route?.length ? { route: stepped.route } : { route: [] }),
           marchToName: clean(target.name) || clean(army.marchToName),
-          status: "marching",
+          status: stepped.blocked ? "ready" : "marching",
           ...(stepped.voyage ? { seaVoyage: stepped.voyage } : {}),
           ...(place && !stepped.voyage ? { regionId: place.regionId, regionName: place.regionName } : {}),
         });
@@ -1332,12 +1429,23 @@ export const runArmyField = ({
       }
       // A player's advance follows its waypoints (the road) in turn.
       if (army.order === "advance") {
-        const route = (army.route.length ? army.route : (army.orderTarget ? [army.orderTarget] : []))
+        let route = (army.route.length ? army.route : (army.orderTarget ? [army.orderTarget] : []))
           .map(latLngOf).filter(Boolean);
         if (!route.length) {
           byId.set(army.id, { ...army, order: "hold", status: "ready", marchTo: null, route: [] });
           continue;
         }
+        // A closed border stops the army at the edge: it keeps its order and
+        // waits, and moves on as soon as access is given. An open way round
+        // bends the arrow along it.
+        const round = wayRound(army, myPoint, route[0]);
+        if (Array.isArray(round) && !round.length) {
+          if (army.marchTo || army.status === "marching" || army.route.length > 1) {
+            byId.set(army.id, { ...army, marchTo: null, route: [], status: "ready", orderReply: "The border is closed. Ask for military access to cross." });
+          }
+          continue;
+        }
+        if (Array.isArray(round) && round.length) route = round;
         // A waypoint across open water is reached by sea, if the army can sail.
         if (grid && crossesOpenWater(grid, myPoint, route[0])) {
           const last = route[route.length - 1];
@@ -1391,8 +1499,9 @@ export const runArmyField = ({
         ...army,
         lng: moved.lng,
         lat: moved.lat,
-        marchTo: stepped.voyage ? null : { lng: target.lng, lat: target.lat },
-        status: "marching",
+        marchTo: stepped.voyage ? null : { lng: (stepped.next || target).lng, lat: (stepped.next || target).lat },
+        ...(stepped.route?.length ? { route: stepped.route } : { route: [] }),
+        status: stepped.blocked ? "ready" : "marching",
         ...(stepped.voyage ? { seaVoyage: stepped.voyage } : {}),
         ...(place && !stepped.voyage ? { regionId: place.regionId, regionName: place.regionName } : {}),
       });

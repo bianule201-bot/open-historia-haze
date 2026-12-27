@@ -432,6 +432,18 @@ const CountryInfoPanel = () => {
         setCountry(null);
     };
 
+    // Ask another country for military access: opens its diplomatic chat with a
+    // ready message the player can change before sending. Its answer is the AI's.
+    const askMilitaryAccess = () => {
+        const name = displayName || country.name;
+        requestDiplomaticChat({
+            name,
+            code: country.code,
+            polityKey: polityKey || country.polityKey || "",
+        }, { draft: `We request military access: may our armies cross the land of ${name}? We will not use this access against you.` });
+        setCountry(null);
+    };
+
     return createPortal(
         <div
         style={{
@@ -685,6 +697,11 @@ const CountryInfoPanel = () => {
         <button type="button" className="oh-tap-row" onClick={openDiplomacy} style={{ ...footerButtonStyle, background: "rgba(255,255,255,0.15)", border: "1px solid rgba(255,255,255,0.28)", flex: "1 1 auto", whiteSpace: "nowrap" }}>
         Open Diplomacy
         </button>
+        {playerCountry && String(displayName || country.name).trim().toLowerCase() !== String(playerCountry).trim().toLowerCase() && (
+            <button type="button" className="oh-tap-row" onClick={askMilitaryAccess} style={{ ...footerButtonStyle, flex: "1 1 auto", whiteSpace: "nowrap" }}>
+            Ask for military access
+            </button>
+        )}
         </div>
         {worldState && (
             <GameFlagPicker
