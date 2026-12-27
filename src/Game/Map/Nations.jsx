@@ -8,6 +8,7 @@ import { onFeatureSelected, dismissFeaturePopup } from "../Selection/Features";
 import { onArmySelected, dismissArmyPopup } from "../Selection/Armies.jsx";
 import { ARMY_BLOCK_LAYER_ID } from "./ArmyLayer.jsx";
 import { MUSTER_START_SHARE, createArmy, setArmyOrder } from "../../runtime/armies.js";
+import { toggleArmyObjective } from "../../runtime/armyObjectives.js";
 import { fieldForceFor, manpowerStateFor } from "../AI/armyTurn.js";
 import { warfareOf } from "../../runtime/warSettings.js";
 import { mutateWorldState, readWorldState } from "../../runtime/gameState.js";
@@ -1142,6 +1143,44 @@ const WorldMap = ({ isGlobe = false }) => {
     // The map draws world copies either side of the date line and a click on
     // one reports its unwrapped longitude (e.g. 210); a unit is stored in range.
     const clicked = event.lngLat?.wrap?.() ?? event.lngLat;
+
+    // Marking enemy land for the armies' "Take marked regions" order
+    // (runtime/armyObjectives.js; Forces panel). A click marks the enemy
+    // province under it, or unmarks it; the mode stays armed for the next one.
+    if (mode.kind === "army-objective-pick") {
+      const place = resolveRegionHit();
+      if (!place) return;
+      const fold = (value) => String(value ?? "").trim().toLowerCase();
+      const mine = fold(getPlayerCode());
+      const owner = fold(place.owner);
+      const snapshot = getWorldStateSnapshot();
+      const enemies = new Set();
+      for (const war of Array.isArray(snapshot?.wars) ? snapshot.wars : []) {
+        if (!war || String(war.status || "active").toLowerCase() !== "active") continue;
+        const a = (Array.isArray(war.sideA) ? war.sideA : []).map(fold);
+        const b = (Array.isArray(war.sideB) ? war.sideB : []).map(fold);
+        if (a.includes(mine)) for (const name of b) enemies.add(name);
+        if (b.includes(mine)) for (const name of a) enemies.add(name);
+      }
+      if (!owner || !enemies.has(owner)) {
+        setInteractionMode({ ...mode, error: "You can only mark land of a country you are at war with." });
+        return;
+      }
+      const at = place.lngLat ?? event.lngLat;
+      const lng = Number(at?.lng ?? at?.[0]);
+      const lat = Number(at?.lat ?? at?.[1]);
+      if (mode.error) setInteractionMode({ ...mode, error: "" });
+      void mutateWorldState((world) => ({
+        ...world,
+        armyObjectives: toggleArmyObjective(world?.armyObjectives, {
+          regionId: place.regionId,
+          regionName: place.regionName,
+          lng: Number.isFinite(lng) ? lng : null,
+          lat: Number.isFinite(lat) ? lat : null,
+        }),
+      })).catch((error) => logDebugEvent("warn", "[army] Marking a region failed.", error));
+      return;
+    }
 
     // Move on an approximately placed structure's popup (Selection/Features.jsx):
     // it goes where the player clicks, sea included, and is settled.

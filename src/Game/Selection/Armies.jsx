@@ -469,6 +469,9 @@ export const ArmyPopup = () => {
           {army.order === "seize" ? (
             <DetailRow label="Seizing" value={army.marchToName ? army.marchToName : "No target — holding"} />
           ) : null}
+          {army.order === "objective" ? (
+            <DetailRow label="Marked regions" value={army.marchToName ? `Next: ${army.marchToName}` : "None free — holding"} />
+          ) : null}
           {army.regionName ? <DetailRow label="At" value={army.regionName} /> : null}
           <DetailRow label="Total" value={menText(total)} />
           {army.authorizedMen > total ? (
@@ -527,6 +530,7 @@ export const ArmyPopup = () => {
               <div style={{ display: "flex", flexWrap: "wrap", gap: "4px", marginTop: "5px" }}>
                 <button className="oh-tap" disabled={routed} onClick={startAdvance} style={{ ...(army.order === "advance" ? orderButtonActive : orderButtonStyle), ...(routed ? { cursor: "default", opacity: 0.45 } : {}) }} type="button">→ Advance to spot</button>
                 <button className="oh-tap" disabled={routed} onClick={() => issueOrder("seize")} style={{ ...(army.order === "seize" ? orderButtonActive : orderButtonStyle), ...(routed ? { cursor: "default", opacity: 0.45 } : {}) }} type="button">⚑ Seize towns and provinces</button>
+                <button className="oh-tap" disabled={routed} onClick={() => issueOrder("objective")} style={{ ...(army.order === "objective" ? orderButtonActive : orderButtonStyle), ...(routed ? { cursor: "default", opacity: 0.45 } : {}) }} type="button">⚑ Take marked regions</button>
                 <button className="oh-tap" disabled={routed} onClick={() => issueOrder("hold")} style={{ ...(army.order === "hold" ? orderButtonActive : orderButtonStyle), ...(routed ? { cursor: "default", opacity: 0.45 } : {}) }} type="button">■ Hold position</button>
                 <button className="oh-tap" disabled={routed} onClick={() => issueOrder("dig")} style={{ ...(army.order === "dig" ? orderButtonActive : orderButtonStyle), ...(routed ? { cursor: "default", opacity: 0.45 } : {}) }} type="button">⛏ Dig in</button>
                 <button className="oh-tap" disabled={routed} onClick={() => issueOrder("retreat")} style={{ ...(army.order === "retreat" ? orderButtonActive : orderButtonStyle), ...(routed ? { cursor: "default", opacity: 0.45 } : {}) }} type="button">← Retreat</button>

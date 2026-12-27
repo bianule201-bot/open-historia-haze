@@ -5250,6 +5250,27 @@ const withLatestTurnEventIds = (world, rewrite) => {
   };
 };
 
+// The newest turn's record lists its events in the order time.jsx shows and
+// reveals them, and the map follows that order. Native events added after the
+// model's own (the army turn's battles, occupations and sieges) arrive after
+// the record was written, so the record is put back in date order with the
+// events themselves.
+const syncLatestTurnEventIdsWithEvents = (world, events) => {
+  const ordered = { events: [...normalizeArray(events)] };
+  sortTimelineEventsChronologically(ordered);
+  const places = new Map();
+  ordered.events.forEach((event, index) => {
+    const id = normalizeString(event?.id);
+    if (id && !places.has(id)) places.set(id, index);
+  });
+  return withLatestTurnEventIds(world, (ids) => {
+    const clean = ids.map((id) => normalizeString(id)).filter(Boolean);
+    const known = clean.filter((id) => places.has(id)).sort((a, b) => places.get(a) - places.get(b));
+    const rest = clean.filter((id) => !places.has(id));
+    return [...known, ...rest];
+  });
+};
+
 // Whether an event stands on a consequence of its own, not only on the Board.
 // Checked on the merged turn rather than trusted from the segment check, because
 // the unit and territory directors add ops to events after it; spy orders and
@@ -10647,6 +10668,9 @@ const applySimulationResult = async ({
         freshEvents.length = 0;
         freshEvents.push(...orderedFresh.events);
       }
+      // The record lists the army events after the story's own; put it in the
+      // same date order as the events.
+      nextWorld = syncLatestTurnEventIdsWithEvents(nextWorld, freshEvents);
     } catch (error) {
       console.warn("[armies] the army turn could not be run; the finished turn is kept.", error);
     }
@@ -10713,6 +10737,17 @@ const applySimulationResult = async ({
     }
     if (lifecycleEventIds.length) {
       nextWorld = withLatestTurnEventIds(nextWorld, (ids) => [...ids, ...lifecycleEventIds]);
+      const orderedLifecycle = { events: [...freshEvents] };
+      if (sortTimelineEventsChronologically(orderedLifecycle)) {
+        freshEvents.length = 0;
+        freshEvents.push(...orderedLifecycle.events);
+      }
+      const orderedTurn = { events: [...nextEvents] };
+      if (sortTimelineEventsChronologically(orderedTurn)) {
+        nextEvents.length = 0;
+        nextEvents.push(...orderedTurn.events);
+      }
+      nextWorld = syncLatestTurnEventIdsWithEvents(nextWorld, freshEvents);
     }
     if (lifecycle.applied.length) {
       logDebugEvent("turn", `Institution lifecycle: ${lifecycle.applied.length} dated lifecycle effect(s) resolved.`, lifecycle.applied, { verbose: true });

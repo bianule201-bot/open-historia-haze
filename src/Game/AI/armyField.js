@@ -139,6 +139,7 @@ export const runArmyField = ({
   battles: previousBattles = [],
   armies: starting = [],
   eventDates = [],
+  objectives = [],
   tools = {},
 } = {}) => {
   const {
@@ -414,7 +415,7 @@ export const runArmyField = ({
         const staffArmies = [...byId.values()]
       .filter((army) => (
         !fallen.has(army.id) && !army.seaVoyage && army.status !== "routed" && fold(army.owner) === key
-        && !["hold", "dig", "retreat", "advance", "seize"].includes(army.order)
+        && !["hold", "dig", "retreat", "advance", "seize", "objective"].includes(army.order)
       ))        .sort((one, two) => String(one.id).localeCompare(String(two.id)));
     if (!staffArmies.length) return targets;
     const takenArmies = new Set();
@@ -552,20 +553,15 @@ export const runArmyField = ({
     return targets;
   };
 
-  // A player's "Seize towns and provinces" order: what the army goes for each
-  // day. It never hunts enemy armies. It first marches to a friendly siege
-  // already under way to add its strength to it; else to the nearest enemy
-  // capital or major city not yet under siege; else to the nearest enemy
-  // province not held or already being taken by a friendly army. A target is
-  // skipped when a stronger enemy force stands near it: the fighting strength
-  // of the enemy armies within reach of the target, each with the close
-  // friendly armies that could join it, against this army's own strength with
-  // the friendly armies near it. Where no target is left, the army holds.
-  const seizeTargetFor = (army) => {
+  // Whether a point is not held against `army` by a stronger enemy force: the
+  // fighting strength of the enemy armies within reach of the point, each with
+  // the close friendly armies that could join it, against this army's own
+  // strength with the friendly armies near it. Used by the seize order and the
+  // marked regions order (objectives) alike.
+  const strengthCheckFor = (army) => {
     const side = atWar(army);
-    if (!side) return null;
+    if (!side) return () => false;
     const key = fold(army.owner);
-    const ownLand = retreatCountriesOf(world, army.owner);
     const myPoint = { lng: army.lng, lat: army.lat };
     const enemyStrengthAt = (point) => {
       let most = 0;
@@ -597,7 +593,25 @@ export const runArmyField = ({
       helpers.sort((a, b) => b - a);
       return armyStrength(army) + helpers.slice(0, ARMY_REINFORCEMENTS_MOST).reduce((sum, entry) => sum + entry, 0);
     })();
-    const strongEnough = (point) => reachableFrom(army, point) && !(enemyStrengthAt(point) > myStrength);
+    return (point) => reachableFrom(army, point) && !(enemyStrengthAt(point) > myStrength);
+  };
+
+  // A player's "Seize towns and provinces" order: what the army goes for each
+  // day. It never hunts enemy armies. It first marches to a friendly siege
+  // already under way to add its strength to it; else to the nearest enemy
+  // capital or major city not yet under siege; else to the nearest enemy
+  // province not held or already being taken by a friendly army. A target is
+  // skipped when a stronger enemy force stands near it: the fighting strength
+  // of the enemy armies within reach of the target, each with the close
+  // friendly armies that could join it, against this army's own strength with
+  // the friendly armies near it. Where no target is left, the army holds.
+  const seizeTargetFor = (army) => {
+    const side = atWar(army);
+    if (!side) return null;
+    const key = fold(army.owner);
+    const ownLand = retreatCountriesOf(world, army.owner);
+    const myPoint = { lng: army.lng, lat: army.lat };
+    const strongEnough = strengthCheckFor(army);
     // A friendly army already taking a place or a city: standing at it, or an
     // occupation of ours already there.
     const friendNear = (point, km) => {
@@ -652,6 +666,98 @@ export const runArmyField = ({
       }
     }
     return best;
+  };
+
+  // A player's "Take marked regions" order (world.armyObjectives, one shared
+  // list for every army): what each army with the order goes for that day.
+  // The marked regions are dealt out one to an army, nearest first, so no two
+  // armies march on the same ground. A marked region is free when its owner is
+  // an enemy of the army's side, it is not already held (or occupied) by that
+  // side, it is not already secured (a friendly army stands at it with no
+  // enemy force near), the army can reach it, and no stronger enemy force
+  // defends it. An army with no region left stands still and keeps the order,
+  // so it resumes when a new region is marked or the enemy weakens.
+  const objectiveTargetsFor = () => {
+    const targets = new Map();
+    const marked = list(objectives)
+      .map((entry) => {
+        const regionId = clean(entry?.regionId);
+        if (!regionId) return null;
+        const catalog = list(places).find((place) => clean(place?.id) === regionId) ?? null;
+        const at = latLngOf(catalog) ?? latLngOf(entry);
+        if (!at) return null;
+        return {
+          regionId,
+          name: clean(entry?.regionName) || clean(catalog?.name) || regionId,
+          lng: at.lng,
+          lat: at.lat,
+          country: clean(catalog?.country),
+        };
+      })
+      .filter(Boolean);
+    if (!marked.length) return targets;
+    for (const side of sides.values()) {
+      const key = fold(side.name);
+      const ownLand = retreatCountriesOf(world, side.name);
+      const mine = [...byId.values()]
+        .filter((army) => (
+          !fallen.has(army.id) && !army.seaVoyage && army.status !== "routed"
+          && fold(army.owner) === key && army.order === "objective"
+        ))
+        .sort((one, two) => String(one.id).localeCompare(String(two.id)));
+      if (!mine.length) continue;
+      const open = [];
+      for (const entry of marked) {
+        const owner = clean(ownership[entry.regionId]) || entry.country;
+        if (!owner || ownLand.has(fold(owner)) || !side.enemies.has(fold(owner))) continue;
+        const existing = occupationOf(entry.regionId);
+        if (existing && ownLand.has(fold(existing.occupier))) continue;
+        const point = { lng: entry.lng, lat: entry.lat };
+        const friendAt = [...byId.values()].some((other) => (
+          !fallen.has(other.id) && !other.seaVoyage && other.status !== "routed"
+          && fold(other.owner) === key
+          && distanceKm(point, { lng: other.lng, lat: other.lat }) <= 25
+        ));
+        const enemyNear = [...byId.values()].some((other) => (
+          !fallen.has(other.id) && side.enemies.has(fold(other.owner))
+          && distanceKm(point, { lng: other.lng, lat: other.lat }) <= ARMY_CONTEST_KM
+        ));
+        // A friendly army already stands at the region and no enemy is near:
+        // it is taken, and every army moves on to the next marked region.
+        if (friendAt && !enemyNear) continue;
+        open.push(entry);
+      }
+      if (!open.length) continue;
+      const checks = new Map(mine.map((army) => [army.id, strengthCheckFor(army)]));
+      const pairs = [];
+      for (const army of mine) {
+        const strongEnough = checks.get(army.id);
+        for (const entry of open) {
+          const point = { lng: entry.lng, lat: entry.lat };
+          if (!strongEnough(point)) continue;
+          pairs.push({
+            armyId: army.id,
+            regionId: entry.regionId,
+            km: distanceKm({ lng: army.lng, lat: army.lat }, point),
+            entry,
+          });
+        }
+      }
+      pairs.sort((a, b) => (
+        a.km - b.km
+        || String(a.armyId).localeCompare(String(b.armyId))
+        || String(a.regionId).localeCompare(String(b.regionId))
+      ));
+      const takenArmies = new Set();
+      const takenRegions = new Set();
+      for (const pair of pairs) {
+        if (takenArmies.has(pair.armyId) || takenRegions.has(pair.regionId)) continue;
+        takenArmies.add(pair.armyId);
+        takenRegions.add(pair.regionId);
+        targets.set(pair.armyId, pair.entry);
+      }
+    }
+    return targets;
   };
 
   // ---- fight ---------------------------------------------------------------------------
@@ -1103,6 +1209,8 @@ export const runArmyField = ({
     for (const side of sides.values()) {
       for (const [id, target] of staffTargetsFor(side, day)) staffTargets.set(id, target);
     }
+    // The marked regions the player's armies with that order go for today.
+    const objectiveTargets = objectiveTargetsFor();
     // march one day
     for (const original of armies) {
       const army = byId.get(original.id);
@@ -1171,6 +1279,32 @@ export const runArmyField = ({
         if (army.marchTo || army.status === "marching") {
           byId.set(army.id, { ...army, marchTo: null, status: army.status === "marching" ? "ready" : army.status });
         }
+        continue;
+      }
+      // A player's marked regions order: take the nearest free marked enemy
+      // region dealt out by objectiveTargetsFor, then the next one. Where no
+      // region is left the army stands still and keeps the order.
+      if (army.order === "objective") {
+        const target = objectiveTargets.get(army.id) ?? null;
+        if (!target) {
+          if (army.marchTo || army.marchToName || army.status === "marching") {
+            byId.set(army.id, { ...army, marchTo: null, marchToName: "", status: army.status === "marching" ? "ready" : army.status });
+          }
+          continue;
+        }
+        const stepped = stepTo(army, myPoint, target, myStep, target.name);
+        const moved = stepped.point;
+        const place = nearestPlace(places, moved);
+        byId.set(army.id, {
+          ...army,
+          lng: moved.lng,
+          lat: moved.lat,
+          marchTo: stepped.voyage ? null : { lng: target.lng, lat: target.lat },
+          marchToName: clean(target.name) || clean(army.marchToName),
+          status: "marching",
+          ...(stepped.voyage ? { seaVoyage: stepped.voyage } : {}),
+          ...(place && !stepped.voyage ? { regionId: place.regionId, regionName: place.regionName } : {}),
+        });
         continue;
       }
       // A player's seize order: take enemy towns and provinces by the rules of

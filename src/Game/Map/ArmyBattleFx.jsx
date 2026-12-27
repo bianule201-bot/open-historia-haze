@@ -4,15 +4,21 @@
 // camera, so the Events panel never flickers and the camera never moves.
 //
 // The battle is drawn from the plan in runtime/armyFxScene.js: the scenery,
-// every marker, engine, shot, puff, flash and burst are painted on ONE
-// <canvas> (devicePixelRatio aware), with the title block and the controls as
-// a little DOM on top. The pictures of the soldiers and guns are made once from
-// the data-URL helpers in ./armyTokens.js and drawn with drawImage.
+// every marker, piece, shot, puff, flash, burst, banner and runner are painted
+// on ONE <canvas> (devicePixelRatio aware), with the title block and the
+// controls as a little DOM on top. The pictures of the soldiers and the age's
+// guns are made once from the data-URL helpers in ./armyTokens.js and drawn
+// with drawImage.
 //
 //   before 1500   both lines charge head on, clash with steel glints and dust,
-//                 while catapults behind them lob stones;
-//   1500 onward   both lines face each other and fire volleys of white smoke,
-//                 while cannons behind them bombard.
+//                 while catapults and ballistae behind them lob stones;
+//   1500 to 1849  both lines face each other and fire volleys of white smoke,
+//                 while cannons and forward falconets bombard;
+//   1850 to 1944  as above, with rifled field guns and chattering machine-gun
+//                 nests throwing up flame and dirt;
+//   from 1945     as above, with low howitzers, mortars and parked trucks, and
+//                 shells that throw a fountain of dirt. Banners fly in each
+//                 side's colour and runners cross between the line and the guns.
 //
 // The show runs on a fixed simulation clock: real time is accumulated and the
 // battle advances in fixed steps. A slow device plays slower and stays smooth
@@ -30,12 +36,12 @@ import { createPortal } from "react-dom";
 import { useWorldState } from "./useWorldState.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { getNationColors } from "../../runtime/assets.js";
-import { battleFxFrame, planBattleFx } from "../../runtime/armyFxScene.js";
+import { battleFxFrame, battleFxGunStyle, planBattleFx } from "../../runtime/armyFxScene.js";
 import { battleForRequest, getBattleFxRequest, subscribeBattleFxRequests } from "./battleFxStore.js";
 import { eraOf } from "../../runtime/unitMotion.js";
 import { eraSettingOf } from "../../runtime/warSettings.js";
 import { createOwnerRgbResolver, ownerDisplayCss } from "./ownerColors.js";
-import { ARMY_FALLBACK_COLOR, armyCannonDataUrl, armyCatapultDataUrl, armyTokenDataUrl } from "./armyTokens.js";
+import { ARMY_FALLBACK_COLOR, armyPieceDataUrl, armyTokenDataUrl } from "./armyTokens.js";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
 
 // The plan's own times are the times on screen: the whole show lasts about ten
@@ -554,6 +560,30 @@ const drawBurst = (ctx, burst) => {
     fillPolygon(ctx, [[20, 5], [22.5, 17.5], [35, 20], [22.5, 22.5], [20, 35], [17.5, 22.5], [5, 20], [17.5, 17.5]], "#fde68a", "#fff7ed", 1.1);
     drawEllipse(ctx, 20, 20, 3, 3, "#fffbeb", 1);
     ctx.restore();
+  } else if (burst.kind === "shell") {
+    // A modern shell: a dark dirt fountain thrown up under a flash of flame
+    // and a brown cloud, all flat colours.
+    ctx.save();
+    ctx.scale(w / 84, w / 84);
+    ctx.translate(-42, -42);
+    // Dirt thrown out in spikes: brown triangles round the flash.
+    ctx.fillStyle = "#6b4a2e";
+    for (let index = 0; index < 9; index += 1) {
+      const angle = (index / 9) * Math.PI * 2 + 0.3;
+      const inner = 12;
+      const outer = 38 + (index % 3) * 5;
+      const spread = 0.24;
+      fillPolygon(ctx, [
+        [42 + Math.cos(angle - spread) * inner, 42 + Math.sin(angle - spread) * inner],
+        [42 + Math.cos(angle) * outer, 42 + Math.sin(angle) * outer],
+        [42 + Math.cos(angle + spread) * inner, 42 + Math.sin(angle + spread) * inner],
+      ], "#7a5533");
+    }
+    drawEllipse(ctx, 42, 44, 22, 14, "#8a6a44", 1);
+    fillPolygon(ctx, BURST_POINTS.slice(0, 8), "#fde68a", "#fff7ed", 2);
+    drawEllipse(ctx, 42, 40, 11, 11, "#fb923c", 1);
+    drawEllipse(ctx, 42, 40, 5, 5, "#fffbeb", 1);
+    ctx.restore();
   } else {
     ctx.save();
     ctx.scale(w / 84, w / 84);
@@ -593,7 +623,8 @@ const drawTag = (ctx, tag) => {
 
 const drawBattle = (ctx, scene, plan, shown, images) => {
   // Engines first, then the lines, then the air and the ground effects.
-  const drawCannon = (cannon, image) => {
+  const drawCannon = (cannon, side) => {
+    const image = images.pieces?.[side]?.[cannon.piece] ?? null;
     if (!image?.complete || !image.naturalWidth) return;
     const w = cannon.size;
     const h = cannon.size * 0.75;
@@ -605,8 +636,8 @@ const drawBattle = (ctx, scene, plan, shown, images) => {
     ctx.drawImage(image, -w / 2, -h / 2, w, h);
     ctx.restore();
   };
-  shown.cannonsA.forEach((cannon) => drawCannon(cannon, images.cannonA));
-  shown.cannonsD.forEach((cannon) => drawCannon(cannon, images.cannonD));
+  shown.cannonsA.forEach((cannon) => drawCannon(cannon, "a"));
+  shown.cannonsD.forEach((cannon) => drawCannon(cannon, "d"));
 
   const drawBlock = (block, image) => {
     if (!image?.complete || !image.naturalWidth) return;
@@ -622,13 +653,80 @@ const drawBattle = (ctx, scene, plan, shown, images) => {
   shown.blocksA.forEach((block) => drawBlock(block, images.tokenA));
   shown.blocksD.forEach((block) => drawBlock(block, images.tokenD));
 
-  // Shot in the air.
+  // The banners behind each line, in its country's colour, waving with the
+  // frame's wave phase.
+  const drawBanner = (banner, colour) => {
+    const h = banner.unit * 2.5;
+    const w = banner.unit * 1.25;
+    ctx.save();
+    ctx.globalAlpha = banner.opacity ?? 1;
+    ctx.translate(banner.x, banner.y);
+    // The pole, planted in the ground behind the line.
+    ctx.strokeStyle = "#05080c";
+    ctx.lineWidth = Math.max(2, banner.unit * 0.16);
+    ctx.beginPath();
+    ctx.moveTo(0, banner.unit * 0.25);
+    ctx.lineTo(0, -h);
+    ctx.stroke();
+    ctx.strokeStyle = "#d6c6a4";
+    ctx.lineWidth = Math.max(1, banner.unit * 0.07);
+    ctx.beginPath();
+    ctx.moveTo(0, banner.unit * 0.25);
+    ctx.lineTo(0, -h);
+    ctx.stroke();
+    // The cloth: a flat block that ripples with the wave, in two bands.
+    const top = -h + 2;
+    const flagH = h * 0.48;
+    const ripple = (x) => Math.sin((banner.wave || 0) * 3.2 + x * 0.055) * banner.unit * 0.2 * (x / w);
+    const steps = 6;
+    for (let index = 0; index <= steps; index += 1) {
+      const x = (index / steps) * w;
+      const y = ripple(x);
+      ctx.fillStyle = index === 0 ? colour : (index <= 3 ? colour : "rgba(5, 8, 12, 0.18)");
+      ctx.fillRect(x, top + y, w / steps + 0.6, flagH);
+    }
+    // A pale band across the cloth so it reads on any ground.
+    ctx.fillStyle = "rgba(247, 246, 240, 0.72)";
+    for (let index = 0; index <= steps; index += 1) {
+      const x = (index / steps) * w;
+      ctx.fillRect(x, top + flagH * 0.42 + ripple(x), w / steps + 0.6, Math.max(1.4, flagH * 0.13));
+    }
+    ctx.restore();
+  };
+  shown.bannersA.forEach((banner) => drawBanner(banner, images.colourA));
+  shown.bannersD.forEach((banner) => drawBanner(banner, images.colourD));
+
+  // Runners carrying orders between the line and the guns: small figures of
+  // the side's own soldiers, half the size of the rank.
+  const drawRunner = (runner, image) => {
+    if (!image?.complete || !image.naturalWidth) return;
+    const size = runner.size;
+    ctx.save();
+    ctx.globalAlpha = runner.opacity ?? 1;
+    ctx.translate(runner.x, runner.y);
+    ctx.scale(runner.flip ?? 1, 1);
+    ctx.drawImage(image, -size / 2, -size / 2, size, size);
+    ctx.restore();
+  };
+  shown.runnersA.forEach((runner) => drawRunner(runner, images.tokenA));
+  shown.runnersD.forEach((runner) => drawRunner(runner, images.tokenD));
+
+  // Shot in the air: a stone, an iron ball, or a shell with a smoky tail.
   for (const ball of shown.balls) {
     ctx.save();
     ctx.globalAlpha = ball.opacity ?? 1;
-    ctx.fillStyle = ball.kind === "stone" ? "#6b7280" : "#1f2937";
+    ctx.fillStyle = ball.kind === "stone" ? "#6b7280" : ball.kind === "shell" ? "#3f2a1c" : "#1f2937";
     ctx.strokeStyle = "rgba(247, 246, 240, 0.75)";
     ctx.lineWidth = 1;
+    if (ball.kind === "shell") {
+      // A short trail of smoke behind a shell, flat and thin.
+      ctx.strokeStyle = "rgba(230, 229, 224, 0.5)";
+      ctx.lineWidth = Math.max(1, ball.size * 0.32);
+      ctx.beginPath();
+      ctx.moveTo(ball.x, ball.y);
+      ctx.lineTo(ball.x - (ball.dirX ?? 0) * ball.size * 2.2, ball.y - (ball.dirY ?? 0) * ball.size * 2.2);
+      ctx.stroke();
+    }
     ctx.beginPath();
     ctx.arc(ball.x, ball.y, ball.size / 2, 0, Math.PI * 2);
     ctx.fill();
@@ -709,7 +807,7 @@ const BattleWatch = () => {
   // events are read may not hold it yet): kept as the fallback record.
   const requestedRef = useRef(null);
   const canvasRef = useRef(null);
-  const imagesRef = useRef({ tokenA: null, tokenD: null, cannonA: null, cannonD: null });
+  const imagesRef = useRef({ tokenA: null, tokenD: null, pieces: { a: {}, d: {} }, colourA: ARMY_FALLBACK_COLOR, colourD: ARMY_FALLBACK_COLOR });
   const backgroundRef = useRef(null);
 
   // The two sides' nation colours, read the same way the map reads them.
@@ -786,21 +884,29 @@ const BattleWatch = () => {
     [battle, size],
   );
 
-  // The pictures of the two sides' soldiers and guns, made once per battle.
+  // The pictures of the two sides' soldiers and the pieces of this age, made
+  // once per battle: every gun, forward piece and truck the age fields.
   const sources = useMemo(() => {
     if (!battle) return null;
     const colourFor = (side) => ownerDisplayCss(resolveOwnerRgb, side?.country, ARMY_FALLBACK_COLOR);
     const tokenFor = (side, routed) => armyTokenDataUrl({ rgb: colourFor(side), routed, era });
-    const cannonFor = (side) => (era <= 0
-      ? armyCatapultDataUrl({ rgb: colourFor(side) })
-      : armyCannonDataUrl({ rgb: colourFor(side), era }));
+    const style = battleFxGunStyle(era);
+    const kinds = [style.main, style.forward, style.truck].filter(Boolean);
+    const piecesFor = (side) => {
+      const rgb = colourFor(side);
+      const out = {};
+      for (const kind of kinds) out[kind] = armyPieceDataUrl(kind, { rgb, era });
+      return out;
+    };
     // The beaten side is shown routed from the start of the ending only; the
     // tokens in the line are the same pictures as before.
     return {
       tokenA: tokenFor(battle.sides?.attacker, false),
       tokenD: tokenFor(battle.sides?.defender, false),
-      cannonA: cannonFor(battle.sides?.attacker),
-      cannonD: cannonFor(battle.sides?.defender),
+      piecesA: piecesFor(battle.sides?.attacker),
+      piecesD: piecesFor(battle.sides?.defender),
+      colourA: colourFor(battle.sides?.attacker),
+      colourD: colourFor(battle.sides?.defender),
     };
   }, [battle, resolveOwnerRgb, era]);
 
@@ -808,14 +914,21 @@ const BattleWatch = () => {
     if (!sources) return undefined;
     let cancelled = false;
     setAssetsReady(false);
+    const pieceJobs = [];
+    for (const side of ["A", "D"]) {
+      for (const [kind, url] of Object.entries(sources[`pieces${side}`])) {
+        pieceJobs.push(loadImage(url).then((image) => ({ side: side.toLowerCase(), kind, image })));
+      }
+    }
     Promise.all([
       loadImage(sources.tokenA),
       loadImage(sources.tokenD),
-      loadImage(sources.cannonA),
-      loadImage(sources.cannonD),
-    ]).then(([tokenA, tokenD, cannonA, cannonD]) => {
+      ...pieceJobs,
+    ]).then(([tokenA, tokenD, ...loaded]) => {
       if (cancelled) return;
-      imagesRef.current = { tokenA, tokenD, cannonA, cannonD };
+      const pieces = { a: {}, d: {} };
+      for (const entry of loaded) pieces[entry.side][entry.kind] = entry.image;
+      imagesRef.current = { tokenA, tokenD, pieces, colourA: sources.colourA, colourD: sources.colourD };
       setAssetsReady(true);
     });
     return () => { cancelled = true; };

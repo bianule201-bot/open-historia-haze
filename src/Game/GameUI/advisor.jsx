@@ -1,7 +1,7 @@
 /*! Open Historia — portions (drawer close/slide + mobile layout) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { useState, useRef, useEffect } from "react";
 import { Chart, registerables } from "chart.js";
-import { sendMessage, startChat, loadHistory } from "../AI/main.jsx";
+import { checkAdvisorActionCompleteness, sendMessage, startChat, loadHistory } from "../AI/main.jsx";
 import { requestDiplomaticChat } from "./chat.jsx";
 import { JSON_URLS, readJson } from "../../runtime/assets.js";
 import { formatReportFields, logDebugEvent } from "../../runtime/debugLog.js";
@@ -25,6 +25,7 @@ import { sentLetterDate, splitAtBlockquotes } from "./advisorDrafts.js";
 import { repeatedOrder } from "../AI/playerFocus.js";
 import { institutionDraftButtonLabel } from "./advisorInstitutionDrafts.js";
 import { parseAdvisorReply } from "./advisorReply.js";
+import { completeAdvisorActionReply } from "./advisorActionCompleteness.js";
 import { ADVISOR_SLIDE } from "./advisorSlide.js";
 import Markdown, { MarkdownStyleInjector } from "./markdown.jsx";
 import "./advisorDossier.css";
@@ -1256,7 +1257,8 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             updateMessages(selectedMessages);
             setInput(contactDraftsRef.current.get(id) || "");
             setVisibleMessageLimit(ADVISOR_INITIAL_RENDER_WINDOW);
-            loadHistory(selectedMessages, id);
+            loadHistory(selectedMessages, id, { character: advisorContacts(saved).some((contact) =>
+                contact.id === id && advisorRecipientType(contact) !== ADVISOR_RECIPIENT_TYPES.MINISTER) });
             shouldAutoScrollRef.current = true;
         } catch (error) {
             setLoadFailed(true);
@@ -1430,7 +1432,29 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             // The hidden ADVISOR_MEMORY line (AI/advisorMemory.js) is kept on the
             // message, never in its text: loadHistory sends the newest one ahead
             // of the history after a reload.
-            const { reply, memory } = splitAdvisorMemory(raw);
+            const { reply: rawReply, memory } = splitAdvisorMemory(raw);
+            // A chief or minister can have promised a reviewable Action but
+            // omitted its structured fence. A bounded format check repairs
+            // only that missing paperwork, or reports an unresolved omission.
+            // Characters keep their current native rules and never use this path.
+            const canProposeActions = threadId === CHIEF_ADVISOR_THREAD
+                || advisorRecipientType(recipient) === ADVISOR_RECIPIENT_TYPES.MINISTER;
+            const completion = await completeAdvisorActionReply({
+                reply: rawReply,
+                canPropose: canProposeActions,
+                allowedUnitTypes: Array.isArray(moment.world?.allowedUnitTypes) ? moment.world.allowedUnitTypes : null,
+                check: ({ delivered }) => checkAdvisorActionCompleteness({
+                    playerRequest: text,
+                    advisorReply: parseAdvisorReply(rawReply).text,
+                    delivered,
+                }),
+            });
+            if (leftCampaign()) return;
+            const reply = completion.reply;
+            logDebugEvent("advisor", "Advisor Action completeness reviewed.", {
+                status: completion.status,
+                problem: completion.problem || "(none)",
+            }, { verbose: true });
             // No reply is authority to write an Action. Persist one durable
             // message-bound proposal per valid fenced op, then wait for Proceed.
             const replyId = `advisor-reply-${globalThis.crypto?.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`}`;
@@ -1580,7 +1604,8 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             setContacts(advisorContacts(saved));
             setChiefProfile(chiefAdvisorProfile(saved));
             updateMessages(merged);
-            loadHistory(merged, threadId);
+            loadHistory(merged, threadId, { character: advisorContacts(saved).some((contact) =>
+                contact.id === threadId && advisorRecipientType(contact) !== ADVISOR_RECIPIENT_TYPES.MINISTER) });
             if (said.length) await saveMessages(merged, threadId);
         } finally {
             setStorageRetrying(false);

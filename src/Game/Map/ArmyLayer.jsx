@@ -21,6 +21,7 @@ import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react
 import { Source, Layer, useMap } from "react-map-gl/maplibre";
 import { getNationColors } from "../../runtime/assets.js";
 import { armyMen } from "../../runtime/armies.js";
+import { normalizeArmyObjectives } from "../../runtime/armyObjectives.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { eraOf } from "../../runtime/unitMotion.js";
 import { eraSettingOf } from "../../runtime/warSettings.js";
@@ -60,6 +61,8 @@ const LAYERS = [
   "armies-selected",
   "armies-name",
   "armies-siege-label",
+  "armies-objective-mark",
+  "armies-objective-label",
 ];
 
 const selectDate = (game) => String(game?.gameDate || game?.startDate || "");
@@ -92,7 +95,7 @@ const reachRing = (place, km, steps = 48) => {
 };
 
 const ArmiesLayer = () => {
-  const { armies, wars = [], polityOverrides, armySieges = [] } = useWorldState();
+  const { armies, wars = [], polityOverrides, armySieges = [], armyObjectives = [] } = useWorldState();
   const date = useRuntimeState("game", selectDate);
   const eraSetting = useRuntimeState("world", selectEraSetting);
   // The soldier marker follows the game's age: ancient, black powder,
@@ -397,6 +400,25 @@ const ArmiesLayer = () => {
     return features.length ? { type: "FeatureCollection", features } : null;
   }, [selectedArmy, selectedPlace, armies, shownPositions, wars]);
 
+  // The player's marked regions (world.armyObjectives): a numbered gold disc
+  // on each enemy province the armies are told to take. The disc is numbered
+  // in the order the player marked them.
+  const objectiveData = useMemo(() => {
+    const marks = normalizeArmyObjectives(armyObjectives);
+    const features = [];
+    marks.forEach((entry, index) => {
+      const lng = Number(entry?.lng);
+      const lat = Number(entry?.lat);
+      if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
+      features.push({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [lng, lat] },
+        properties: { kind: "objective", label: String(index + 1), regionId: entry.regionId || "" },
+      });
+    });
+    return features.length ? { type: "FeatureCollection", features } : null;
+  }, [armyObjectives]);
+
   // The token images, the name plates, the arrowheads and the marks: added to
   // the map's image atlas. Re-added when the map rebuilds its style.
   useEffect(() => {
@@ -447,9 +469,9 @@ const ArmiesLayer = () => {
   // Hold the army layers above the political fills in the map's canonical
   // stack (mapLayerOrder.js): a late fill or tint would otherwise paint over
   // the tokens and make them look transparent.
-  useLayerOrder(map, LAYERS, data.features.length > 0 || Boolean(arrowData) || Boolean(selectedData));
+  useLayerOrder(map, LAYERS, data.features.length > 0 || Boolean(arrowData) || Boolean(selectedData) || Boolean(objectiveData));
 
-  if (!data.features.length && !selectedData) return null;
+  if (!data.features.length && !selectedData && !objectiveData) return null;
 
   return (
     <>
@@ -642,6 +664,36 @@ const ArmiesLayer = () => {
               "icon-allow-overlap": true,
               "icon-ignore-placement": true,
             }}
+          />
+        </Source>
+      ) : null}
+
+      {objectiveData ? (
+        <Source id="armies-objectives-source" type="geojson" data={objectiveData}>
+          <Layer
+            id="armies-objective-mark"
+            type="circle"
+            filter={["==", ["get", "kind"], "objective"]}
+            paint={{
+              "circle-radius": 10,
+              "circle-color": "#f5c451",
+              "circle-opacity": 0.95,
+              "circle-stroke-color": "rgba(5, 8, 12, 0.9)",
+              "circle-stroke-width": 2,
+            }}
+          />
+          <Layer
+            id="armies-objective-label"
+            type="symbol"
+            filter={["==", ["get", "kind"], "objective"]}
+            layout={{
+              "text-field": ["get", "label"],
+              "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
+              "text-size": 11,
+              "text-allow-overlap": true,
+              "text-ignore-placement": true,
+            }}
+            paint={{ "text-color": "#1c1917" }}
           />
         </Source>
       ) : null}

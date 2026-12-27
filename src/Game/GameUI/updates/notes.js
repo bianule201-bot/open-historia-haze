@@ -54,6 +54,50 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // The Forces panel split into three tabs with the mobilisation cap and a
+    // "Mobilise new army" button, the shared list of marked regions the armies
+    // take by the "objective" order (runtime/armyObjectives.js,
+    // AI/armyField.js, Map/ArmyLayer.jsx), and the busier battle view by age
+    // (runtime/armyFxScene.js, Map/ArmyBattleFx.jsx).
+    id: "2026-12-mobilise-marked-regions-battlefield",
+    kind: "minor",
+    date: "2026-12-27",
+    banners: [
+      {
+        title: "Raise armies, mark your targets, and watch a busier battle",
+        items: [
+          "The Forces panel is now shorter and split into three tabs: Mobilise, Deploy and Units. Your army limit and the men you can still raise sit at the top, with one button to raise a new army.",
+          "You can mark enemy provinces on the map, then order your armies to take them. Each army goes for the nearest free marked province, then the next. An army will not march on a marked province that a stronger enemy force defends.",
+          "Each army card has a new order: Take marked regions.",
+          "Battles in See battle now show more pieces by age: catapults and bolt throwers before 1500, cannons and small forward guns to 1849, rifled guns and machine guns to 1944, and low guns, mortars and trucks from 1945.",
+          "The battlefield is busier: banners, runners, recoil, smoke that hangs and drifts, dirt thrown up by shells, and more groups that break and run. Reduce motion still calms the effects.",
+        ],
+      },
+    ],
+  },
+  {
+    // Event dates in order, same-day army happenings in one card, fleets shown
+    // as ships (Map/unitShipIcons.js, Map/Units.jsx), and the advisor reading its
+    // past action paperwork and your diplomacy (AI/advisorActionHistory.js,
+    // AI/advisorDiplomaticContext.js, AI/advisorActionCompletion.js).
+    id: "2026-12-turn-order-ships-advisor",
+    kind: "minor",
+    date: "2026-12-27",
+    banners: [
+      {
+        title: "In order, on the map, and better advised",
+        items: [
+          "Events in the Events panel now follow their dates. A battle fought on the 16th shows on the 16th, never after news from the 31st, and the map moves in that same order.",
+          "Short army news of one day, such as provinces occupied, or armies raised, ready, routed, destroyed or disbanded, now stand as one open card for that day. A short event alone on its date keeps its own card.",
+          "Fleets now show on the map as ships in their country's colour. The ship follows the age: a galley before 1500, a sailing ship to 1849, a steam warship to 1944, and a modern warship from 1945.",
+          "Your advisor now knows your diplomatic ties and talks, and can look up an exact earlier message when you ask about it.",
+          "Your advisor no longer copies old action lists from its own earlier replies, so it stops offering orders that can no longer be changed.",
+          "When a reply promises an action but has no action card, the advisor checks once more and says so plainly.",
+        ],
+      },
+    ],
+  },
+  {
     // The "army" war style (runtime/armies.js, AI/armyTurn.js, Map/ArmyLayer.jsx,
     // Selection/Armies.jsx): named armies, square blocks in the nation's colour,
     // their card with divisions and orders, and the battle report.

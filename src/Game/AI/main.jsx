@@ -147,7 +147,7 @@ import { describeDocumentsForAdvisor } from "../../runtime/reportDelivery.js";
 import { viewAsSeen } from "../../runtime/gameState.js";
 import { withCatchUp } from "./conversationCatchUp.js";
 import { ADVISOR_MEMORY_DIRECTIVE, advisorMemoryContextEntry, latestAdvisorMemory, splitAdvisorMemory } from "./advisorMemory.js";
-import { ADVISOR_RECIPIENT_TYPES, advisorOfficeStatus, advisorRecipientForReply, advisorRecipientType, assertAdvisorRecipientCanReply, chiefAdvisorProfile } from "../../runtime/advisorThreads.js";
+import { ADVISOR_RECIPIENT_TYPES, CHIEF_ADVISOR_THREAD, advisorOfficeStatus, advisorRecipientForReply, advisorRecipientType, assertAdvisorRecipientCanReply, chiefAdvisorProfile } from "../../runtime/advisorThreads.js";
 import { describeChiefAdvisorOverride } from "./advisorPersona.js";
 import { buildCharacterSystemPrompt } from "./characterConversations.js";
 import { createConversationGeneration, removeEntry } from "./liveConversation.js";
@@ -157,6 +157,9 @@ import { buildAdvisorPoliticalDiplomacyContext } from "./advisorPoliticalDiploma
 import { describeWeatherForAdvisor } from "./advisorWeather.js";
 import { describeWarsForAdvisor } from "./advisorWars.js";
 import { describeArmiesForAdvisor } from "./advisorArmies.js";
+import { ADVISOR_ACTION_COMPLETION_MAX_TOKENS, ADVISOR_ACTION_COMPLETION_SYSTEM, buildAdvisorActionCompletionQuestion } from "./advisorActionCompletion.js";
+import { pendingAdvisorActionDrafts, redactHistoricalAdvisorActionBlocks, renderHistoricalAdvisorReply, renderPendingAdvisorActionDrafts, sanitizeAdvisorModelHistory } from "./advisorActionHistory.js";
+import { advisorDiplomaticLookups, renderAdvisorDiplomaticContext } from "./advisorDiplomaticContext.js";
 import { describeLeaderStanding, describeOurFigures, describeTerritoryForConversation } from "./standingContext.js";
 import { OWN_WARS_HEADING, buildWarStatsBlock, describePeaceTalk } from "./warStatsPrompt.js";
 import { beginAiRequestScope } from "./aiRequestControl.js";
@@ -3716,9 +3719,15 @@ async function buildAdvisorSystemPrompt({ recipient = null } = {}) {
             worldData,
             requiredKeys: chatPromptDemand(promptPack.advisor, {
                 extra: ["plannedActionsWithIds", "projectsSummary"],
-                exclude: ["advisorMessages"],
+                exclude: ["advisorMessages", "chatHistoryLong"],
             }),
         })),
+        // Individual advisors receive their own bounded diplomatic view, with a
+        // native exact-message retrieval path across both active and archived
+        // chats (advisorDiplomaticContext.js).
+        chatHistoryLong: renderAdvisorDiplomaticContext({
+            chats: chatData, world: worldData, game: gameData, pastTalks,
+        }),
         advisorMessages: CONVERSATION_IN_TURNS,
         plannedActions: PLANNED_ACTIONS_IN_ACTION_PLANNING,
     };
@@ -3732,6 +3741,13 @@ async function buildAdvisorSystemPrompt({ recipient = null } = {}) {
         variables,
     );
     const groupLookups = advisorGroupLookups({ world: worldData, player: gameData?.country || "" });
+    const diplomaticLookups = advisorDiplomaticLookups({ chats: chatData });
+    const lookups = groupLookups && diplomaticLookups ? {
+        tools: [...groupLookups.tools, ...diplomaticLookups.tools],
+        maxRounds: Math.max(groupLookups.maxRounds, diplomaticLookups.maxRounds),
+        execute: (name, args) => diplomaticLookups.tools.some((tool) => tool.name === name)
+            ? diplomaticLookups.execute(name, args) : groupLookups.execute(name, args),
+    } : groupLookups || diplomaticLookups;
     const groupsListed = groupLookups ? "" : await describeAdvisorGroups({ world: worldData, player: gameData?.country || "" });
     const advisorPoliticalDiplomacy = buildAdvisorPoliticalDiplomacyContext({
         world: worldData,
@@ -3770,6 +3786,10 @@ async function buildAdvisorSystemPrompt({ recipient = null } = {}) {
         // (The seasons and the weather, which the map shows with no words:
         // advisorWeather.js.)
         buildAdvisorActionsDirective(variables.plannedActionsWithIds),
+        // Unapproved Action drafts from persisted review cards, kept apart from
+        // the canonical queued Actions list (advisorActionHistory.js).
+        renderPendingAdvisorActionDrafts(
+            pendingAdvisorActionDrafts(advisorData, actionData, recipient?.id || CHIEF_ADVISOR_THREAD)),
         ADVISOR_MESSAGE_DRAFT_DIRECTIVE,
         ADVISOR_INSTITUTION_DRAFT_DIRECTIVE,
         ADVISOR_DEPLOY_DIRECTIVE,
@@ -3819,7 +3839,7 @@ ${officeContext}
 ${recipient.personality ? `Personality and operating principles: ${recipient.personality}\n` : ""}Maintain this identity across turns. Speak within your actual knowledge and office; do not invent appointments or authority. You may propose Actions for human review using fenced actions blocks, but they are NOT queued until the player explicitly selects Proceed; never claim to have executed one. You may also create or update Projects with fenced projects blocks once the player has clearly committed to the sustained effort, or when recording substantiated progress; those Project edits go directly to the existing board without an extra approval. Recommend potential Projects freely in prose, but do not open speculative ones or claim institutional powers merely from your typed title. No other canonical government mutations are authorized by this conversation.`
         : "";
     const chiefIdentity = recipient ? "" : describeChiefAdvisorOverride(chiefAdvisorProfile(advisorData));
-    return { systemPrompt: `${rendered}\n\n${[...directives, identity, chiefIdentity].filter(Boolean).join("\n\n")}`, lookups: groupLookups };
+    return { systemPrompt: `${rendered}\n\n${[...directives, identity, chiefIdentity].filter(Boolean).join("\n\n")}`, lookups };
 }
 
 // `speakingAs` names the polity whose leader is about to reply. It decides both
@@ -4050,7 +4070,9 @@ export async function sendMessage(userMessage, options) {
     // The conversation this reply is for, and its history, taken before the
     // first await. Another contact can be opened without replacing this state.
     const conversation = state.conversation.current();
-    const priorHistory = state.history;
+    // Old Action JSON blocks describe previous proposals, not editable queue state.
+    // Filter only provider-bound minister/chief history; retain the saved transcript.
+    const priorHistory = character ? state.history : sanitizeAdvisorModelHistory(state.history);
     const memoryContext = advisorMemoryContextEntry(state.memory);
     const { systemPrompt, lookups } = await buildAdvisorSystemPrompt({ recipient: storedRecipient });
     const asked = { role: "user", parts: [{ text: withCatchUp(userMessage, catchUp) }] };
@@ -4080,7 +4102,8 @@ export async function sendMessage(userMessage, options) {
         const { reply: shown, memory } = splitAdvisorMemory(reply);
         if (state.conversation.isCurrent(conversation)) {
             if (memory) state.memory = memory;
-            state.history.push({ role: "model", parts: [{ text: shown }] });
+            // Keep the next in-session turn safe from historical Action fences.
+            state.history.push({ role: "model", parts: [{ text: character ? shown : redactHistoricalAdvisorActionBlocks(shown) }] });
         }
         // The raw reply, before advisor.jsx strips its ```actions / ```projects /
         // ```deploy blocks out of it. A block that was malformed, or that the UI
@@ -4098,18 +4121,34 @@ export async function sendMessage(userMessage, options) {
     }
 }
 
-export function loadHistory(savedMessages, threadId = "chief") {
+// A second, bounded provider request verifies an omitted Action proposal
+// without sending the entire campaign prompt again. The UI owns the final
+// parser and native review state; this function creates NO canonical changes.
+export async function checkAdvisorActionCompleteness({ playerRequest, advisorReply, delivered } = {}) {
+    const result = await callAI(ADVISOR_ACTION_COMPLETION_SYSTEM, [
+        { role: "user", parts: [{ text: buildAdvisorActionCompletionQuestion({ playerRequest, advisorReply, delivered }) }] },
+    ], {
+        maxTokens: ADVISOR_ACTION_COMPLETION_MAX_TOKENS,
+        taskKey: "advisor", logLabel: "advisor Action completeness", languageMode: "none",
+    });
+    return result;
+}
+
+export function loadHistory(savedMessages, threadId = "chief", { character = false } = {}) {
     const state = advisorState(threadId);
     state.conversation.replace();
     state.memory = latestAdvisorMemory(savedMessages);
-    state.history = savedMessages
+    const restoredHistory = savedMessages
     .filter((msg) => msg.role === "user" || msg.role === "advisor")
     .map((msg) => ({
         role: msg.role === "user" ? "user" : "model",
         // Preserve the question's original catch-up across reloads.
-        parts: [{ text: msg.role === "user" ? withCatchUp(msg.text, msg.catchUp) : msg.text }],
+        parts: [{ text: msg.role === "user" ? withCatchUp(msg.text, msg.catchUp)
+            : character ? msg.text : renderHistoricalAdvisorReply(msg) }],
     }));
-    state.history = compactConversationHistory(state.history);
+    // Redact historical machine instructions BEFORE older turns are compacted
+    // into a synthetic user-side summary. Characters do not have Action authority.
+    state.history = compactConversationHistory(character ? restoredHistory : sanitizeAdvisorModelHistory(restoredHistory));
     logDebugEvent("advisor",
         `Advisor history restored for ${threadId}: ${state.history.length} message(s) from a ${savedMessages.length}-message transcript.`,
         undefined, { verbose: true });

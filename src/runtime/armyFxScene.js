@@ -7,9 +7,14 @@
 // rows behind the front, split into left flank, centre and right flank. The
 // number of markers and rows grows with the army's real men, so a great army
 // fills the field with more markers and a small one stays small; the soldier
-// models themselves are the same size on both sides. Small Napoleonic-style
-// cannons from 1500 (catapults before 1500) stand behind the line and fire
-// over it.
+// models themselves are the same size on both sides. Behind the line stand
+// the age's main guns, with smaller forward pieces between the front rank and
+// the guns (BATTLE_FX_GUN_STYLES): catapults and ballistae before 1500,
+// cannons and falconets from 1500, rifled guns and machine-gun nests from
+// 1850, howitzers, mortars and a truck or two from 1945. Each side also
+// carries two banners, and a pair of runners trots between the line and the
+// guns. Guns fire in pairs and kick back with recoil; smoke hangs and drifts;
+// shells from 1850 throw up flame and dirt.
 //
 // A full battle lasts about ten seconds and nothing is rushed.
 //
@@ -96,9 +101,42 @@ export const battleFxSize = (men) => {
   const n = Math.max(1, Number(men) || 0);
   const cols = n < 5000 ? 4 : n < 15000 ? 5 : n < 30000 ? 6 : n < 60000 ? 7 : n < 100000 ? 8 : n < 180000 ? 10 : 12;
   const rows = n < 10000 ? 2 : n < 45000 ? 3 : 4;
-  const guns = n < 20000 ? 1 : n < 60000 ? 2 : n < 150000 ? 3 : 4;
+  // The main guns behind the line: a bigger army brings more of them, and
+  // every age fields more than the last (the forward pieces match them).
+  const guns = n < 20000 ? 2 : n < 60000 ? 3 : n < 150000 ? 5 : 7;
   return { cols, rows, guns };
 };
+
+// The guns of each age (the game's era: 0 before 1500, 1 to 3 after). A side
+// has main pieces behind its line and smaller forward pieces between its front
+// rank and the guns; from 1945 it also parks a truck or two behind the line.
+// The names are the pictures armyTokens.js draws and ArmyBattleFx.jsx loads.
+// The last two are where the muzzle sits on the 96 by 72 picture, up and to the
+// right of its centre (the sprite faces right; the defender's is mirrored).
+export const BATTLE_FX_GUN_STYLES = Object.freeze({
+  0: Object.freeze({ style: "ancient", main: "catapult", forward: "ballista", truck: "" }),
+  1: Object.freeze({ style: "blackpowder", main: "cannon", forward: "falconet", truck: "" }),
+  2: Object.freeze({ style: "industrial", main: "rifle", forward: "machinegun", truck: "" }),
+  3: Object.freeze({ style: "modern", main: "howitzer", forward: "mortar", truck: "truck" }),
+});
+
+export const battleFxGunStyle = (era) => BATTLE_FX_GUN_STYLES[clamp(Math.round(Number(era) || 0), 0, 3)];
+
+// Where each piece's muzzle sits on its picture, as shares of its width and
+// height from the centre, and how big it is drawn against a marker (in units).
+const PIECE_SPECS = Object.freeze({
+  catapult: Object.freeze({ muzzleX: 32 / 96, muzzleY: -18 / 72, size: 1.3, fires: true }),
+  ballista: Object.freeze({ muzzleX: 36 / 96, muzzleY: -8 / 72, size: 0.86, fires: true }),
+  cannon: Object.freeze({ muzzleX: 36 / 96, muzzleY: -10 / 72, size: 1.22, fires: true }),
+  falconet: Object.freeze({ muzzleX: 36 / 96, muzzleY: -6 / 72, size: 0.82, fires: true }),
+  rifle: Object.freeze({ muzzleX: 38 / 96, muzzleY: -12 / 72, size: 1.24, fires: true }),
+  machinegun: Object.freeze({ muzzleX: 34 / 96, muzzleY: -6 / 72, size: 0.78, fires: true }),
+  howitzer: Object.freeze({ muzzleX: 36 / 96, muzzleY: -8 / 72, size: 1.14, fires: true }),
+  mortar: Object.freeze({ muzzleX: 27 / 96, muzzleY: -12 / 72, size: 0.8, fires: true }),
+  truck: Object.freeze({ muzzleX: 0, muzzleY: 0, size: 1.15, fires: false }),
+});
+
+export const battleFxPieceSpec = (piece) => PIECE_SPECS[piece] || PIECE_SPECS.cannon;
 
 // Flank, centre and flank groups as counts of markers across.
 const GROUP_PATTERN = Object.freeze({
@@ -141,10 +179,12 @@ const acrossSpanUnits = (cols) => (cols - 1) + ((GROUP_PATTERN[cols] || [cols]).
 
 // Build one army's formation about its front-centre anchor at a stop.
 // Returns world places for the start and the fight, for markers and engines.
-const buildSide = ({ anchorStart, anchorStop, cols, rows, guns, unit, ux, uy, px, py, away, angle, side, engine }) => {
+//   guns       the main pieces behind the line
+//   style      the age's gun style (BATTLE_FX_GUN_STYLES)
+const buildSide = ({ anchorStart, anchorStop, cols, rows, guns, unit, ux, uy, px, py, away, angle, side, style }) => {
   const rowDepth = unit * 0.68;
   const face = side === "a" ? 1 : -1;
-  const catapult = engine === "catapult";
+  const catapult = style.main === "catapult";
   const along = alongPositions(cols, unit);
   const at = (anchor, across, back) => ({
     x: anchor.x + px * across + ux * away * back,
@@ -168,35 +208,64 @@ const buildSide = ({ anchorStart, anchorStop, cols, rows, guns, unit, ux, uy, px
     }
   }
   const span = along[along.length - 1] - along[0];
-  const gunAlong = guns <= 0
-    ? []
-    : guns === 1
-      ? [0]
-      : guns === 2
-        ? [-span * 0.28, span * 0.28]
-        : guns === 3
-          ? [-span * 0.36, 0, span * 0.36]
-          : [-span * 0.42, -span * 0.14, span * 0.14, span * 0.42];
-  const backGun = (rows - 1) * rowDepth + unit * 1.0;
-  // A small field piece: a Napoleonic gun sits lower and smaller than a
-  // marker's rank. A catapult stays a little larger than the gun.
-  const cannonSize = unit * (catapult ? 1.3 : 1.22);
-  const cannons = gunAlong.map((across) => {
-    const start = at(anchorStart, across, backGun);
-    const stop = at(anchorStop, across, backGun);
-    // Where the shot leaves: a cannon's muzzle, or a catapult's cup. A sprite
-    // faces right; the defender's is mirrored left.
-    const localX = face * ((catapult ? 32 : 36) / 96) * cannonSize;
-    const localY = (-(catapult ? 18 : 10) / 72) * cannonSize * 0.75;
+  // One piece, anywhere across the line and any depth behind the front rank:
+  // its start and fight places, and the muzzle of its picture where the shot
+  // leaves it.
+  const addPiece = (piece, across, back, role) => {
+    const spec = battleFxPieceSpec(piece);
+    const size = unit * spec.size;
+    const start = at(anchorStart, across, back);
+    const stop = at(anchorStop, across, back);
+    const localX = face * spec.muzzleX * size;
+    const localY = spec.muzzleY * size * 0.75;
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
     const muzzle = {
       x: stop.x + cos * localX - sin * localY,
       y: stop.y + sin * localX + cos * localY,
     };
-    return { side, start, stop, angle, face, aimAngle: angle + (face === 1 ? 0 : Math.PI), size: cannonSize, muzzle };
-  });
-  return { side, unit, cols, rows, engine, blocks, cannons, replacements: [], frontWidth: span + unit };
+    return { side, piece, role, fires: spec.fires, start, stop, angle, face, aimAngle: angle + (face === 1 ? 0 : Math.PI), size, muzzle, shots: [] };
+  };
+  const spread = (count, share) => {
+    if (count <= 0) return [];
+    if (count === 1) return [0];
+    const out = [];
+    for (let index = 0; index < count; index += 1) {
+      out.push(-span * share + (span * share * 2 * index) / (count - 1));
+    }
+    return out;
+  };
+  const cannons = [];
+  // The main guns stand behind the last rank.
+  const backMain = (rows - 1) * rowDepth + unit * 1.0;
+  spread(guns, 0.43).forEach((across) => cannons.push(addPiece(style.main, across, backMain, "main")));
+  // The smaller forward pieces sit between the front rank and the guns.
+  const forwardBack = rows > 1 ? rowDepth * 0.45 : unit * 0.35;
+  spread(Math.max(2, guns), 0.3).forEach((across) => cannons.push(addPiece(style.forward, across, forwardBack, "forward")));
+  // From 1945 a truck or two waits behind the guns, out of the firing line.
+  if (style.truck) {
+    spread(guns >= 5 ? 2 : 1, 0.34).forEach((across) => cannons.push(addPiece(style.truck, across, backMain + unit * 0.92, "support")));
+  }
+  // Two banners in the side's own colour, behind the line near its flanks.
+  const banners = [
+    { side, across: -span * 0.46, back: (rows - 1) * rowDepth + unit * 0.35, delay: 0 },
+    { side, across: span * 0.46, back: (rows - 1) * rowDepth + unit * 0.35, delay: 1.7 },
+  ].map((banner) => ({
+    ...banner,
+    start: at(anchorStart, banner.across, banner.back),
+    stop: at(anchorStop, banner.across, banner.back),
+  }));
+  // Runners carrying orders between the line and the guns, out and back again.
+  const bannerSpan = Math.max(1, span);
+  const runners = [
+    { side, across: -bannerSpan * 0.22, delay: 120, period: 3000 },
+    { side, across: bannerSpan * 0.18, delay: 1500, period: 3400 },
+  ].map((runner) => ({
+    ...runner,
+    backFrom: unit * 0.25,
+    backTo: backMain + unit * 0.35,
+  }));
+  return { side, unit, cols, rows, engine: catapult ? "catapult" : "cannon", style, blocks, cannons, banners, runners, replacements: [], frontWidth: span + unit };
 };
 
 // A plan for one battle's show.
@@ -241,6 +310,8 @@ export const planBattleFx = ({
   const sizeA = battleFxSize(menAValue);
   const sizeD = battleFxSize(menDValue);
 
+  const pieceEra = clamp(Math.round(Number(era) || 0), 0, 3);
+  const style = battleFxGunStyle(pieceEra);
   const engine = melee ? "catapult" : "cannon";
   // A smaller army is shown by fewer markers and rows, never by smaller
   // soldier models: both sides use the same marker size on screen.
@@ -250,9 +321,9 @@ export const planBattleFx = ({
   // window's width, with room for the advance and the melee heave. A line
   // never runs off the screen at any window size, phones included.
   const spanUnits = Math.max(acrossSpanUnits(sizeA.cols), acrossSpanUnits(sizeD.cols));
-  // The room a side needs behind its front: its rows, its small engine and a
-  // little lean of the line.
-  const backUnits = (size) => (size.rows - 1) * 0.68 + 1.0 + 0.65 + 0.4;
+  // The room a side needs behind its front: its rows, its guns and forward
+  // pieces, the trucks behind them and a little lean of the line.
+  const backUnits = (size) => (size.rows - 1) * 0.68 + 2.0 + 0.55 + 0.4;
   const heaveUnits = melee ? 1.1 : 0.4;
   const fieldWidth = Number(width) > 0 ? Number(width) : 1280;
   const fieldHeight = Number(height) > 0 ? Number(height) : 720;
@@ -298,10 +369,10 @@ export const planBattleFx = ({
 
   const baseAngle = Math.atan2(uy, ux);
   const sideA = buildSide({
-    anchorStart: a, anchorStop: aStop, ...sizeA, unit: unitA, ux, uy, px, py, away: -1, angle: baseAngle, side: "a", engine,
+    anchorStart: a, anchorStop: aStop, ...sizeA, unit: unitA, ux, uy, px, py, away: -1, angle: baseAngle, side: "a", style,
   });
   const sideD = buildSide({
-    anchorStart: d, anchorStop: dStop, ...sizeD, unit: unitD, ux, uy, px, py, away: 1, angle: baseAngle, side: "d", engine,
+    anchorStart: d, anchorStop: dStop, ...sizeD, unit: unitD, ux, uy, px, py, away: 1, angle: baseAngle, side: "d", style,
   });
   const sides = { a: sideA, d: sideD };
   const flee = Math.max(420, Number(diagonal) || 900) * 1.15 + 220;
@@ -319,6 +390,8 @@ export const planBattleFx = ({
   const flashes = [];
   const bursts = [];
   const balls = [];
+  // The firing pieces of a side: every gun but a parked truck.
+  const firingPieces = (side) => sides[side].cannons.filter((piece) => piece.fires);
 
   // The front marker of each side, left to right, for volleys and targets.
   const frontBlocks = (side) => sides[side].blocks.filter((block) => block.row === 0);
@@ -330,7 +403,7 @@ export const planBattleFx = ({
     const formation = sides[side];
     const sideBlocks = formation.blocks;
     if (!sideBlocks.length) return;
-    const count = Math.max(1, Math.round(sideBlocks.length * (isLoser ? 0.18 : 0.06)));
+    const count = Math.max(1, Math.round(sideBlocks.length * (isLoser ? 0.24 : 0.09)));
     const pool = [...sideBlocks];
     for (let index = pool.length - 1; index > 0; index -= 1) {
       const swap = Math.floor(random() * (index + 1));
@@ -377,30 +450,51 @@ export const planBattleFx = ({
   planBreaks("a", loserIsAttacker, reinforceA);
   planBreaks("d", !loserIsAttacker, reinforceD);
 
-  // Engine fire: the catapults or cannons behind each line lob shot over at
-  // the enemy front and raise smoke and dust where the shot lands.
-  const shotTimes = melee
-    ? (full ? [1700, 2600, 3500, 4400, 5300, 6200, 7000] : [1200, 1900, 2600, 3300, 4000])
-    : (full ? [1600, 2450, 3300, 4150, 5000, 5850, 6600] : [1100, 1750, 2400, 3050, 3700]);
-  shotTimes.forEach((t, index) => {
-    const side = index % 2 === 0 ? "a" : "d";
+  // Engine fire: the pieces behind each line loose shot over at the enemy
+  // front and raise smoke and dirt where the shot lands, each in the manner of
+  // its age. Every shot is fired at once by a main gun and a second gun (a
+  // forward piece or a neighbour), so the field is never still.
+  const fireShot = (side, piece, t, { arcScale = 1, dirJitter = 0.2 } = {}) => {
     const enemy = side === "a" ? "d" : "a";
-    const guns = sides[side].cannons;
-    if (!guns.length) return;
-    const cannon = guns[index % guns.length];
+    const toward = side === "a" ? 1 : -1;
+    const kind = piece.piece;
+    const from = { x: piece.muzzle.x, y: piece.muzzle.y };
+    piece.shots.push(t);
+    if (kind === "machinegun") {
+      // A machine-gun nest chatters: a run of small flashes and thin smoke,
+      // no ball and no shell burst, low along the ground toward the enemy.
+      for (let n = 0; n < 5; n += 1) {
+        const at = t + n * 85;
+        const drift = (random() - 0.5) * unit * 0.2;
+        const mx = from.x + ux * toward * n * unit * 0.16 + px * drift;
+        const my = from.y + uy * toward * n * unit * 0.16 + py * drift;
+        flashes.push({ kind: "muzzle", t: at, life: 90, x: mx, y: my, size: clamp(unit * 0.55, 8, 15), angle: piece.aimAngle });
+        puffs.push({
+          kind: "gunsmoke",
+          tone: n % GUNSMOKE_COLORS.length,
+          x: mx + ux * toward * unit * 0.2,
+          y: my + uy * toward * unit * 0.2,
+          size: unit * (0.34 + random() * 0.14),
+          delay: at + 10,
+          life: 900 + Math.round(random() * 250),
+          rise: unit * (0.5 + random() * 0.3),
+          driftX: ux * toward * unit * (0.6 + random() * 0.3),
+          driftY: -unit * (0.2 + random() * 0.2),
+        });
+      }
+      return;
+    }
     const enemies = frontBlocks(enemy);
     const targetBlock = enemies[Math.floor(random() * enemies.length)];
     const jitter = unit * 0.28;
-    const from = { x: cannon.muzzle.x, y: cannon.muzzle.y };
     const to = {
-      x: targetBlock.stop.x + px * (random() - 0.5) * jitter * 2 + (enemy === "a" ? ux : -ux) * unit * 0.2,
-      y: targetBlock.stop.y + py * (random() - 0.5) * jitter * 2 + (enemy === "a" ? uy : -uy) * unit * 0.2,
+      x: targetBlock.stop.x + px * (random() - 0.5) * jitter * 2 + (enemy === "a" ? ux : -ux) * unit * dirJitter,
+      y: targetBlock.stop.y + py * (random() - 0.5) * jitter * 2 + (enemy === "a" ? uy : -uy) * unit * dirJitter,
     };
-    const flight = full ? 560 : 480;
-    const arc = unit * (2.1 + random() * 0.8);
-    const toward = side === "a" ? 1 : -1;
-    const catapult = sides[side].engine === "catapult";
-    if (catapult) {
+    const flight = kind === "mortar" ? (full ? 720 : 600) : kind === "ballista" ? (full ? 440 : 380) : (full ? 560 : 480);
+    const arc = unit * ((kind === "mortar" ? 3.4 : kind === "howitzer" ? 2.6 : kind === "catapult" ? 2.3 : kind === "ballista" ? 1.5 : 2.1) + random() * 0.8) * arcScale;
+    const thrown = kind === "catapult" || kind === "ballista";
+    if (thrown) {
       // The throwing arm looses its stone amid a little dust off the frame.
       for (let n = 0; n < 2; n += 1) {
         puffs.push({
@@ -417,67 +511,114 @@ export const planBattleFx = ({
         });
       }
     } else {
-      // A cannon's muzzle flash and a rolling cloud of powder smoke.
-      flashes.push({ kind: "cannon", t, life: 240, x: from.x, y: from.y, size: clamp(unit * 1.0, 16, 28), angle: cannon.aimAngle });
-      for (let n = 0; n < 3; n += 1) {
+      // A muzzle flash and a rolling cloud of smoke that hangs and drifts.
+      const big = kind === "cannon" || kind === "rifle" || kind === "howitzer";
+      flashes.push({ kind: "cannon", t, life: big ? 240 : 180, x: from.x, y: from.y, size: clamp(unit * (big ? 1.0 : 0.72), 12, 28), angle: piece.aimAngle });
+      const cloud = kind === "rifle" ? 4 : 3;
+      for (let n = 0; n < cloud; n += 1) {
         puffs.push({
           kind: "smoke",
           tone: n % SMOKE_COLORS.length,
           x: from.x + (random() - 0.5) * unit * 0.3 - ux * toward * (4 + random() * 8),
           y: from.y + (random() - 0.5) * unit * 0.2,
-          size: unit * (0.9 + random() * 0.45),
+          size: unit * ((big ? 0.9 : 0.6) + random() * 0.45),
           delay: t + 25 + Math.round(random() * 70),
-          life: 1500 + Math.round(random() * 400),
+          life: 2200 + Math.round(random() * 700),
           rise: unit * (1.7 + random() * 0.9),
-          driftX: ux * toward * unit * (0.45 + random() * 0.35),
-          driftY: -unit * (0.4 + random() * 0.3) + uy * toward * unit * 0.3,
+          driftX: ux * toward * unit * (0.55 + random() * 0.45),
+          driftY: -unit * (0.5 + random() * 0.35) + uy * toward * unit * 0.3,
         });
       }
     }
-    // The shot in the air: an iron ball, or a stone from a catapult.
+    // The shot in the air: an iron ball, a stone, or a shell.
+    const shell = kind === "howitzer" || kind === "mortar" || kind === "rifle";
     balls.push({
       t,
-      kind: catapult ? "stone" : "ball",
+      kind: thrown ? "stone" : shell ? "shell" : "ball",
       x1: from.x,
       y1: from.y,
       x2: to.x,
       y2: to.y,
       flight,
       arc,
-      size: catapult ? clamp(unit * 0.3, 6, 10) : clamp(unit * 0.22, 4, 7),
+      size: thrown ? clamp(unit * 0.3, 6, 10) : shell ? clamp(unit * 0.26, 5, 8) : clamp(unit * 0.22, 4, 7),
     });
-    // Where it comes down: flash of the hit, smoke and dirt.
+    // Where it comes down: flash of the hit, smoke and dirt. A shell throws a
+    // tall fountain of dirt and a burst of flame and smoke.
     const hit = t + flight;
-    bursts.push({ kind: "impact", t: hit, life: 340, x: to.x, y: to.y, size: clamp(unit * (0.55 + random() * 0.15), 14, 26), rotation: Math.round(random() * 90) });
-    for (let n = 0; n < 3; n += 1) {
+    const modernHit = kind === "howitzer" || kind === "mortar";
+    bursts.push({
+      kind: modernHit ? "shell" : "impact",
+      t: hit,
+      life: modernHit ? 420 : 340,
+      x: to.x,
+      y: to.y,
+      size: clamp(unit * ((modernHit ? 0.9 : 0.55) + random() * 0.15), 14, modernHit ? 36 : 26),
+      rotation: Math.round(random() * 90),
+    });
+    const smokeCount = modernHit ? 4 : 3;
+    for (let n = 0; n < smokeCount; n += 1) {
       puffs.push({
         kind: "smoke",
         tone: (n + 1) % SMOKE_COLORS.length,
         x: to.x + (random() - 0.5) * unit * 0.5,
         y: to.y + (random() - 0.5) * unit * 0.35,
-        size: unit * (0.8 + random() * 0.4),
+        size: unit * ((modernHit ? 1.0 : 0.8) + random() * 0.4),
         delay: hit + 5 + Math.round(random() * 40),
-        life: 1250 + Math.round(random() * 350),
+        life: 1800 + Math.round(random() * 600),
         rise: unit * (1.4 + random() * 0.8),
         driftX: (random() - 0.5) * unit * 0.8,
         driftY: -unit * 0.3,
       });
     }
-    for (let n = 0; n < 2; n += 1) {
+    const dirtCount = modernHit ? 5 : 2;
+    for (let n = 0; n < dirtCount; n += 1) {
       puffs.push({
         kind: "dust",
         tone: n % DUST_COLORS.length,
         x: to.x + (random() - 0.5) * unit * 0.7,
         y: to.y + unit * 0.2 + (random() - 0.5) * unit * 0.2,
-        size: unit * (0.45 + random() * 0.25),
+        size: unit * ((modernHit ? 0.6 : 0.45) + random() * 0.25),
         delay: hit + Math.round(random() * 30),
-        life: 650 + Math.round(random() * 200),
-        rise: unit * (0.3 + random() * 0.3),
+        life: 750 + Math.round(random() * 250),
+        rise: unit * ((modernHit ? 0.9 : 0.3) + random() * 0.3),
         driftX: (random() - 0.5) * unit * 0.9,
-        driftY: -unit * 0.15,
+        driftY: -unit * (modernHit ? 0.35 : 0.15),
       });
     }
+  };
+  const shotTimes = melee
+    ? (full ? [1500, 2200, 2900, 3600, 4300, 5000, 5700, 6400, 7100] : [1100, 1700, 2300, 2900, 3500, 4100])
+    : (full ? [1400, 2100, 2800, 3500, 4200, 4900, 5600, 6300, 6900] : [1000, 1550, 2100, 2650, 3200, 3750]);
+  shotTimes.forEach((t, index) => {
+    const side = index % 2 === 0 ? "a" : "d";
+    const guns = firingPieces(side);
+    if (!guns.length) return;
+    const main = guns[index % Math.max(1, Math.min(guns.length, 4))];
+    fireShot(side, main, t);
+    // A second piece of the same side fires with it, a breath later.
+    const others = guns.filter((piece) => piece !== main);
+    if (others.length) {
+      const second = others[Math.floor(random() * others.length)];
+      fireShot(side, second, t + 70 + Math.round(random() * 50), { arcScale: 0.92, dirJitter: 0.36 });
+    }
+    // A third, smaller piece joins every other shot.
+    if (index % 2 === 0 && others.length > 1) {
+      const third = others[Math.floor(random() * others.length)];
+      if (third !== main) fireShot(side, third, t + 160 + Math.round(random() * 70), { arcScale: 0.82, dirJitter: 0.5 });
+    }
   });
+  // The machine-gun nests chatter through the firefight, their runs of small
+  // flashes and thin smoke low over the ground.
+  if (!melee && pieceEra === 2) {
+    const nests = [...firingPieces("a"), ...firingPieces("d")].filter((piece) => piece.piece === "machinegun");
+    const chatterTimes = full ? [1500, 2700, 3900, 5100, 6200] : [1300, 2400, 3500, 4500];
+    nests.forEach((piece) => {
+      chatterTimes.forEach((t, index) => {
+        if ((index + (piece.side === "a" ? 0 : 2)) % 2 === 0) fireShot(piece.side, piece, t + Math.round(random() * 120));
+      });
+    });
+  }
 
   // The fight itself.
   if (melee) {
@@ -569,6 +710,8 @@ export const planBattleFx = ({
     }
   }
 
+  const banners = [...sideA.banners, ...sideD.banners];
+  const runners = [...sideA.runners, ...sideD.runners];
   return {
     a: { x: Number(a.x), y: Number(a.y) },
     d: { x: Number(d.x), y: Number(d.y) },
@@ -583,6 +726,11 @@ export const planBattleFx = ({
     sideD,
     mode,
     melee,
+    pieceEra,
+    gunStyle: style.style,
+    style,
+    banners,
+    runners,
     outcome,
     loserIsAttacker,
     verdict: String(verdict || "Victory"),
@@ -777,6 +925,16 @@ export const battleFxFrame = (plan, tMs) => {
           pos = { x: cannon.stop.x + plan.ux * toward * step, y: cannon.stop.y + plan.uy * toward * step };
         }
       }
+      // Recoil: a piece that has just fired kicks back along the way it faces
+      // and settles again. Its shots are fixed in the plan, so every replay is
+      // the same.
+      let kick = 0;
+      for (const shotAt of cannon.shots || []) {
+        const age = effT - shotAt;
+        if (age >= 0 && age < 280) kick = Math.max(kick, 1 - age / 280);
+      }
+      const recoil = kick * plan.unit * 0.24;
+      pos = { x: pos.x + plan.ux * away * recoil, y: pos.y + plan.uy * away * recoil };
       cannonsOut.push({
         x: pos.x + shakeX,
         y: pos.y + shakeY,
@@ -786,9 +944,43 @@ export const battleFxFrame = (plan, tMs) => {
         flip,
         opacity: 1,
         side,
+        piece: cannon.piece,
+        role: cannon.role,
+        recoil,
       });
     }
-    return { blocks: blocksOut, cannons: cannonsOut };
+
+    // The banners behind the line shift with it; their cloth waves in the
+    // drawing, from the wave phase given here.
+    const advAll = easeOut(clamp01(effT / Math.max(1, plan.chargeEnd)));
+    const bannersOut = formation.banners.map((banner) => ({
+      x: lerp(banner.start.x, banner.stop.x, advAll) + heaveX + shakeX,
+      y: lerp(banner.start.y, banner.stop.y, advAll) + heaveY + shakeY,
+      side,
+      unit: plan.unit,
+      wave: effT / 1000 + banner.delay,
+      opacity: 1,
+    }));
+
+    // Runners: small figures trotting between the line and the guns, out and
+    // back again. Reduce motion keeps them moving, as the show plays in full.
+    const runnersOut = formation.runners.map((runner) => {
+      const cycle = ((effT + runner.delay) / runner.period) % 1;
+      const p = cycle < 0 ? cycle + 1 : cycle;
+      const out = p < 0.5 ? p * 2 : (1 - p) * 2;
+      const back = lerp(runner.backFrom, runner.backTo, out);
+      const stop = side === "a" ? anchors.a.stopAnchor : anchors.d.stopAnchor;
+      return {
+        x: stop.x + plan.px * runner.across + plan.ux * away * back + heaveX * 0.5 + shakeX,
+        y: stop.y + plan.py * runner.across + plan.uy * away * back + heaveY * 0.5 + shakeY,
+        size: plan.unit * 0.52,
+        side,
+        running: out,
+        flip: 1,
+        opacity: 1,
+      };
+    });
+    return { blocks: blocksOut, cannons: cannonsOut, banners: bannersOut, runners: runnersOut };
   };
   const sideOut = {
     a: placeSide("a"),
@@ -855,12 +1047,18 @@ export const battleFxFrame = (plan, tMs) => {
     const age = effT - shot.t;
     if (age < 0 || age > shot.flight) continue;
     const p = age / shot.flight;
+    const flight = Math.max(1, shot.flight);
+    const vx = (shot.x2 - shot.x1) / flight;
+    const vy = (shot.y2 - shot.y1) / flight - (Math.cos(p * Math.PI) * Math.PI * shot.arc) / flight;
+    const length = Math.hypot(vx, vy) || 1;
     balls.push({
       kind: shot.kind,
       x: lerp(shot.x1, shot.x2, p),
       y: lerp(shot.y1, shot.y2, p) - Math.sin(p * Math.PI) * shot.arc,
       size: shot.size,
       opacity: 1,
+      dirX: vx / length,
+      dirY: vy / length,
     });
   }
 
@@ -882,6 +1080,10 @@ export const battleFxFrame = (plan, tMs) => {
     blocksD: sideOut.d.blocks,
     cannonsA: sideOut.a.cannons,
     cannonsD: sideOut.d.cannons,
+    bannersA: sideOut.a.banners,
+    bannersD: sideOut.d.banners,
+    runnersA: sideOut.a.runners,
+    runnersD: sideOut.d.runners,
     a: anchors.a.stopAnchor,
     d: anchors.d.stopAnchor,
     shake: { x: shakeX, y: shakeY },

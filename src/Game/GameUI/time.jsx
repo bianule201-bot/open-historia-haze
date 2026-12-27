@@ -42,6 +42,8 @@ import { armyBattleEventDescription } from "../../runtime/armies.js";
 import { normalizeEventQuote } from "../../runtime/eventQuote.js";
 import { playerFacingJumpError } from "./jumpErrorCopy.js";
 import { filedFateLabel, normalizeFiledEvents } from "../../runtime/filedEvents.js";
+import { sortTimelineEventsChronologically } from "../../runtime/timelineOrder.js";
+import { groupTurnEvents, nextRevealCount, visibleThrough } from "./turnEventGroups.js";
 import { useUnseenEventIds } from "./useUnseenEvents.js";
 import { isMainMenuOpen, useMainMenuOpen } from "./libraryBar";
 import {
@@ -551,7 +553,11 @@ const buildTurnRecord = ({ entry, index, history, eventLookup, game }) => {
     entry.date;
     const toDate = entry.toDate || entry.date || game?.gameDate || "";
     const fromDate = fallbackStartDate || toDate;
-    const events = (entry.eventIds ?? []).map((eventId) => eventLookup.get(eventId)).filter(Boolean);
+    // Older saves list the army's events after the story's own, out of date
+    // order. Show and reveal the turn in date order, as a new turn is saved.
+    const eventsInDateOrder = { events: (entry.eventIds ?? []).map((eventId) => eventLookup.get(eventId)).filter(Boolean) };
+    sortTimelineEventsChronologically(eventsInDateOrder);
+    const events = eventsInDateOrder.events;
     const plannedActions = filterPlannedActions(entry.plannedActions || entry.actions);
     const primaryEvent = events.find((event) => String(event.importance).toLowerCase() === "major") || events[0];
 
@@ -945,6 +951,74 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
         </div>
     );
 };
+
+// Short army happenings of one day in one card (turnEventGroups.js): the date
+// once at the top, then each happening as its own short entry. The card is open
+// and gives the day's news together, as one event of that day.
+const TurnEventDayCard = ({ group, lookups }) => (
+    <div
+    data-oh-part="timeline.dayCard"
+    style={{
+        background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.045))",
+        border: "1px solid rgba(255,255,255,0.08)",
+        borderRadius: "16px",
+        boxShadow: "inset 0 1px 0 rgba(255,255,255,0.03)",
+        overflow: "hidden",
+    }}
+    >
+    <div
+    style={{
+        alignItems: "center",
+        background: "var(--oh-ui-overlay-header, rgba(255,255,255,0.02))",
+        borderBottom: "1px solid var(--oh-ui-line, rgba(255,255,255,0.05))",
+        display: "flex",
+        flexWrap: "wrap",
+        gap: "0.45rem",
+        padding: "0.85rem 1rem 0.7rem",
+    }}
+    >
+    <MetricPill icon={<CalendarIcon />} tone="default">
+    {formatDate(group.date)}
+    </MetricPill>
+    </div>
+    <div style={{ display: "flex", flexDirection: "column", padding: "0.2rem 1rem 0.35rem" }}>
+    {group.events.map((event, index) => {
+        const links = typeof lookups?.eventLinks === "function" ? lookups.eventLinks(event) : null;
+        const tags = [...(Array.isArray(event.tags) ? event.tags : []), ...(links ? [] : collectEventTags(event, lookups))];
+        const written = isAuthoredEvent(event) ? undefined : "";
+        return (
+            <div
+            key={event.id}
+            data-event-part="dayEntry"
+            style={{
+                borderTop: index === 0 ? "none" : "1px solid rgba(255,255,255,0.07)",
+                display: "flex",
+                flexDirection: "column",
+                gap: "0.45rem",
+                padding: "0.7rem 0",
+            }}
+            >
+            {tags.length > 0 && (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
+                {tags.map((tag) => (
+                    <TagPill key={`${event.id}-${tag}`}>{tag}</TagPill>
+                ))}
+                </div>
+            )}
+            <div data-no-translate={written} style={{ color: "rgba(255,255,255,0.94)", fontSize: "0.82rem", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase" }}>
+            {event.title}
+            </div>
+            {event.description && (
+                <Markdown bare className="timeline-markdown" written={written !== undefined} style={{ color: "rgba(228,228,231,0.82)", fontSize: "0.77rem", lineHeight: "1.58" }}>
+                {event.description}
+                </Markdown>
+            )}
+            </div>
+        );
+    })}
+    </div>
+    </div>
+);
 
 // Opens the interactive event panel (main.jsx listens): on the offer, or on
 // the scene in progress.
@@ -2140,10 +2214,16 @@ const TimelineHistoryPanel = ({
             : events;
     }, [record?.events, categoryFilter]);
     const totalEvents = filteredEvents.length;
+    // A day of short army happenings is shown whole, as one card for the day.
+    const shownEventCount = totalEvents > 0 ? visibleThrough(filteredEvents, visibleEventCount) : 0;
     const visibleEvents =
     totalEvents > 0
-    ? filteredEvents.slice(0, Math.min(visibleEventCount, totalEvents))
+    ? filteredEvents.slice(0, Math.min(shownEventCount, totalEvents))
     : [];
+    const visibleGroups = useMemo(
+        () => groupTurnEvents(filteredEvents).filter((group) => (group.merged ? group.end <= shownEventCount : group.start < shownEventCount)),
+        [filteredEvents, shownEventCount],
+    );
     const hasMoreEvents = visibleEvents.length < totalEvents;
     const scrollAnchorRef = React.useRef(null);
     const scrollAnchorIndex = pastTurn ? 0 : visibleEvents.length - 1;
@@ -2216,7 +2296,8 @@ const TimelineHistoryPanel = ({
         }
         handledFocusRef.current = focusRequest.seq;
         const card = Array.from(listRef.current?.querySelectorAll("[data-event-id]") ?? [])
-            .find((node) => node.dataset.eventId === focusId);
+            .find((node) => node.dataset.eventId === focusId
+                || String(node.dataset.eventIds ?? "").split(",").includes(focusId));
         card?.scrollIntoView({ behavior: "smooth", block: "start" });
         setMarkedEventId(focusId);
     }, [categoryFilter, focusId, focusInRecord, focusOnScreen, focusRequest?.seq, isOpen, record?.id]);
@@ -2378,9 +2459,27 @@ const TimelineHistoryPanel = ({
                 })}
                 </div>
             )}
-            {visibleEvents.map((event, index) => {
-                const isScrollAnchor = index === scrollAnchorIndex;
-
+            {visibleGroups.map((group) => {
+                const isScrollAnchor = scrollAnchorIndex >= group.start && scrollAnchorIndex < group.end;
+                if (group.merged) {
+                    const marked = group.events.some((event) => event.id === markedEventId);
+                    return (
+                        <div
+                        key={group.key}
+                        ref={isScrollAnchor ? scrollAnchorRef : null}
+                        data-event-id={group.events[0]?.id ?? ""}
+                        data-event-ids={group.events.map((event) => event?.id).filter(Boolean).join(",")}
+                        style={{
+                            borderRadius: "16px",
+                            boxShadow: marked ? "0 0 0 2px rgba(43,193,243,0.75)" : "0 0 0 2px rgba(43,193,243,0)",
+                            transition: "box-shadow 0.4s ease",
+                        }}
+                        >
+                        <TurnEventDayCard group={group} lookups={lookups} />
+                        </div>
+                    );
+                }
+                const event = group.events[0];
                 const openKey = eventDisclosureKey(event);
 
                 return (
@@ -3424,7 +3523,7 @@ const DateWidget = ({
             showTurn(index);
             if (index === 0) {
                 const ids = (latestTurnRecord?.events ?? []).map((event) => event?.id).filter(Boolean);
-                const through = ids.indexOf(eventId) + 1;
+                const through = visibleThrough(latestTurnRecord?.events ?? [], ids.indexOf(eventId) + 1);
                 if (through > visibleEventCount) {
                     setVisibleEventCount(through);
                     unseenEvents.markSeenThrough(ids, through);
@@ -3595,7 +3694,7 @@ const DateWidget = ({
         if (carried && ids.length) {
             // The furthest event they reached, found again; one event when none
             // of them survived, since this is then not the round they were reading.
-            const keep = Math.max(1, Math.min(ids.length, resolveRevealCarry(carried, latestTurnRecord?.events)));
+            const keep = visibleThrough(latestTurnRecord?.events ?? [], Math.max(1, Math.min(ids.length, resolveRevealCarry(carried, latestTurnRecord?.events))));
             unseenEvents.markSeenThrough(ids, keep);
             setVisibleEventCount(keep);
             // The engine screens the payload and the curator drops events, so a
@@ -3610,7 +3709,7 @@ const DateWidget = ({
             }
             return;
         }
-        setVisibleEventCount(Math.max(1, ids.length - unseenEvents.unseenInTurn(ids).size));
+        setVisibleEventCount(visibleThrough(latestTurnRecord?.events ?? [], Math.max(1, ids.length - unseenEvents.unseenInTurn(ids).size)));
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [latestTurnRecord?.id, writtenEventCount, skipInFlight]);
 
@@ -3753,7 +3852,8 @@ const DateWidget = ({
             setVisibleEventCount(1);
             return;
         }
-        const next = Math.min(totalVisibleEvents, visibleEventCount + 1);
+        // A merged day is revealed whole: the map moves once for that day.
+        const next = Math.min(totalVisibleEvents, nextRevealCount(displayRecord?.events ?? [], visibleEventCount));
         setVisibleEventCount(next);
         unseenEvents.markSeenThrough(turnEventIdsInOrder(), next);
     };

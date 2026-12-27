@@ -999,6 +999,653 @@ export const drawCatapultCanvas = ({ rgb = ARMY_FALLBACK_COLOR } = {}) => {
 
 export const armyCatapultDataUrl = (options = {}) => drawCatapultCanvas(options)?.toDataURL?.("image/png") ?? "";
 
+// ---- the other battlefield pieces each age puts on the field ---------------------
+// Every picture is 96 by 72 and points right, as the cannon and catapult do:
+// the battle view turns and mirrors it to face the enemy. Flat shapes, no
+// gradients, with a band or cheek in the nation's colour so a side's pieces
+// read as its own. See runtime/armyFxScene.js for where each age uses them.
+
+const pieceCanvas = (draw) => {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = 96;
+  canvas.height = 72;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 96, 72);
+  draw(ctx);
+  return canvas;
+};
+const pieceUrl = (canvas) => canvas?.toDataURL?.("image/png") ?? "";
+const PIECE_OUTLINE = "#05080c";
+const PIECE_WOOD = "#6b4a2e";
+const PIECE_STEEL = "#4b5563";
+const PIECE_LIGHT_STEEL = "#9aa3ad";
+
+// A ballista before 1500: a low wooden frame on small wheels, bow arms drawn
+// back with a bolt lying along the stock, its tip toward the enemy.
+export const drawBallistaCanvas = ({ rgb = ARMY_FALLBACK_COLOR } = {}) => pieceCanvas((ctx) => {
+  const outline = PIECE_OUTLINE;
+  // Ground shadow.
+  ctx.fillStyle = "rgba(5, 8, 12, 0.2)";
+  ctx.beginPath();
+  ctx.ellipse(46, 65, 30, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // The base beam.
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 9;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(16, 58);
+  ctx.lineTo(74, 58);
+  ctx.stroke();
+  ctx.strokeStyle = PIECE_WOOD;
+  ctx.lineWidth = 5.4;
+  ctx.beginPath();
+  ctx.moveTo(16, 58);
+  ctx.lineTo(74, 58);
+  ctx.stroke();
+  // Painted band in the nation's colour.
+  ctx.fillStyle = rgb;
+  ctx.fillRect(34, 55.6, 20, 4.8);
+  // The stock rising toward the muzzle and the bolt on it.
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 7.4;
+  ctx.beginPath();
+  ctx.moveTo(30, 46);
+  ctx.lineTo(82, 36);
+  ctx.stroke();
+  ctx.strokeStyle = "#5a4630";
+  ctx.lineWidth = 4.2;
+  ctx.beginPath();
+  ctx.moveTo(30, 46);
+  ctx.lineTo(82, 36);
+  ctx.stroke();
+  ctx.strokeStyle = "#e9eef2";
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(44, 43);
+  ctx.lineTo(88, 34.6);
+  ctx.stroke();
+  // The bow arms and their string, swept back.
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 7;
+  for (const sign of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(62, 36);
+    ctx.quadraticCurveTo(56, 36 + sign * 14, 44, 36 + sign * 20);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = "#7a5533";
+  ctx.lineWidth = 3.6;
+  for (const sign of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(62, 36);
+    ctx.quadraticCurveTo(56, 36 + sign * 14, 44, 36 + sign * 20);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = "rgba(247, 246, 240, 0.7)";
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(45, 18);
+  ctx.lineTo(46, 52);
+  ctx.stroke();
+  // Two small wheels.
+  for (const cx of [24, 62]) {
+    ctx.fillStyle = outline;
+    ctx.beginPath();
+    ctx.arc(cx, 58, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = PIECE_WOOD;
+    ctx.beginPath();
+    ctx.arc(cx, 58, 5.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#e9eef2";
+    ctx.beginPath();
+    ctx.arc(cx, 58, 1.9, 0, Math.PI * 2);
+    ctx.fill();
+  }
+});
+export const armyBallistaDataUrl = (options = {}) => pieceUrl(drawBallistaCanvas(options));
+
+// A falconet from 1500 to 1849: a light muzzle-loading gun, smaller and lower
+// than the cannon, on a short trail with one small wheel.
+export const drawFalconetCanvas = ({ rgb = ARMY_FALLBACK_COLOR } = {}) => pieceCanvas((ctx) => {
+  const outline = PIECE_OUTLINE;
+  ctx.fillStyle = "rgba(5, 8, 12, 0.2)";
+  ctx.beginPath();
+  ctx.ellipse(46, 64, 27, 3.8, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // The short trail.
+  ctx.lineCap = "round";
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.moveTo(42, 52);
+  ctx.lineTo(18, 62);
+  ctx.stroke();
+  ctx.strokeStyle = PIECE_WOOD;
+  ctx.lineWidth = 3.8;
+  ctx.beginPath();
+  ctx.moveTo(42, 52);
+  ctx.lineTo(19, 61.6);
+  ctx.stroke();
+  // The carriage cheek in the nation's colour.
+  ctx.fillStyle = outline;
+  ctx.beginPath();
+  ctx.moveTo(32, 52);
+  ctx.lineTo(46, 38);
+  ctx.lineTo(58, 41);
+  ctx.lineTo(55, 52);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = rgb;
+  ctx.beginPath();
+  ctx.moveTo(35, 50);
+  ctx.lineTo(46.5, 40.5);
+  ctx.lineTo(55.5, 42.6);
+  ctx.lineTo(53, 50.2);
+  ctx.closePath();
+  ctx.fill();
+  // The slender barrel, tipped up a little.
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.moveTo(46, 41);
+  ctx.lineTo(80, 33);
+  ctx.stroke();
+  ctx.strokeStyle = "#b08d57";
+  ctx.lineWidth = 4.4;
+  ctx.beginPath();
+  ctx.moveTo(46, 41);
+  ctx.lineTo(80, 33);
+  ctx.stroke();
+  ctx.fillStyle = outline;
+  ctx.beginPath();
+  ctx.arc(83, 32.4, 4.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#1f2937";
+  ctx.beginPath();
+  ctx.arc(83.6, 32.2, 2, 0, Math.PI * 2);
+  ctx.fill();
+  // One small spoked wheel.
+  const wx = 44;
+  const wy = 53;
+  const wr = 11.5;
+  ctx.fillStyle = outline;
+  ctx.beginPath();
+  ctx.arc(wx, wy, wr + 2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = PIECE_WOOD;
+  ctx.beginPath();
+  ctx.arc(wx, wy, wr, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(247, 246, 240, 0.75)";
+  ctx.lineWidth = 1.3;
+  for (let index = 0; index < 8; index += 1) {
+    const angle = (index / 8) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(wx + Math.cos(angle) * 2.6, wy + Math.sin(angle) * 2.6);
+    ctx.lineTo(wx + Math.cos(angle) * (wr - 2.4), wy + Math.sin(angle) * (wr - 2.4));
+    ctx.stroke();
+  }
+  ctx.fillStyle = outline;
+  ctx.beginPath();
+  ctx.arc(wx, wy, 3.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#d9bd85";
+  ctx.beginPath();
+  ctx.arc(wx, wy, 1.7, 0, Math.PI * 2);
+  ctx.fill();
+});
+export const armyFalconetDataUrl = (options = {}) => pieceUrl(drawFalconetCanvas(options));
+
+// A rifled field gun from 1850 to 1944: a long steel barrel on a carriage
+// with two tall spoked wheels, a low gun shield in the nation's colour.
+export const drawRifleGunCanvas = ({ rgb = ARMY_FALLBACK_COLOR } = {}) => pieceCanvas((ctx) => {
+  const outline = PIECE_OUTLINE;
+  ctx.fillStyle = "rgba(5, 8, 12, 0.2)";
+  ctx.beginPath();
+  ctx.ellipse(48, 65, 31, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // The split trail behind.
+  ctx.lineCap = "round";
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 7.4;
+  ctx.beginPath();
+  ctx.moveTo(38, 50);
+  ctx.lineTo(10, 62);
+  ctx.stroke();
+  ctx.strokeStyle = "#4f3a26";
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(38, 50);
+  ctx.lineTo(11, 61.6);
+  ctx.stroke();
+  // The low shield plate in the nation's colour.
+  ctx.fillStyle = outline;
+  ctx.beginPath();
+  ctx.moveTo(46, 22);
+  ctx.lineTo(64, 24);
+  ctx.lineTo(58, 50);
+  ctx.lineTo(42, 50);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = rgb;
+  ctx.beginPath();
+  ctx.moveTo(48.5, 25);
+  ctx.lineTo(61.5, 26.6);
+  ctx.lineTo(56.6, 47.6);
+  ctx.lineTo(44.6, 47.6);
+  ctx.closePath();
+  ctx.fill();
+  // The long steel barrel.
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 7.6;
+  ctx.beginPath();
+  ctx.moveTo(38, 38);
+  ctx.lineTo(86, 24);
+  ctx.stroke();
+  ctx.strokeStyle = PIECE_STEEL;
+  ctx.lineWidth = 4.2;
+  ctx.beginPath();
+  ctx.moveTo(38, 38);
+  ctx.lineTo(86, 24);
+  ctx.stroke();
+  ctx.strokeStyle = PIECE_LIGHT_STEEL;
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.moveTo(42, 35.2);
+  ctx.lineTo(83, 22);
+  ctx.stroke();
+  // Recoil cylinder under the barrel.
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 4.4;
+  ctx.beginPath();
+  ctx.moveTo(46, 43);
+  ctx.lineTo(64, 38);
+  ctx.stroke();
+  ctx.fillStyle = outline;
+  ctx.beginPath();
+  ctx.arc(88, 23.4, 4.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#1f2937";
+  ctx.beginPath();
+  ctx.arc(88.4, 23.2, 1.9, 0, Math.PI * 2);
+  ctx.fill();
+  // Two tall spoked wheels.
+  for (const wx of [36, 56]) {
+    const wy = 52;
+    const wr = 12.5;
+    ctx.fillStyle = outline;
+    ctx.beginPath();
+    ctx.arc(wx, wy, wr + 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#3f3a33";
+    ctx.beginPath();
+    ctx.arc(wx, wy, wr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = PIECE_WOOD;
+    ctx.beginPath();
+    ctx.arc(wx, wy, wr - 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(247, 246, 240, 0.78)";
+    ctx.lineWidth = 1.3;
+    for (let index = 0; index < 10; index += 1) {
+      const angle = (index / 10) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(wx + Math.cos(angle) * 2.6, wy + Math.sin(angle) * 2.6);
+      ctx.lineTo(wx + Math.cos(angle) * (wr - 3.2), wy + Math.sin(angle) * (wr - 3.2));
+      ctx.stroke();
+    }
+    ctx.fillStyle = outline;
+    ctx.beginPath();
+    ctx.arc(wx, wy, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = PIECE_LIGHT_STEEL;
+    ctx.beginPath();
+    ctx.arc(wx, wy, 1.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+});
+export const armyRifleGunDataUrl = (options = {}) => pieceUrl(drawRifleGunCanvas(options));
+
+// A machine-gun nest from 1850 to 1944: a water-cooled gun on a low tripod
+// behind a sandbag, with an ammunition box in the nation's colour.
+export const drawMachineGunCanvas = ({ rgb = ARMY_FALLBACK_COLOR } = {}) => pieceCanvas((ctx) => {
+  const outline = PIECE_OUTLINE;
+  // Sandbags along the ground.
+  for (const [x, y, w] of [[16, 58, 26], [38, 61, 30], [62, 58, 22]]) {
+    ctx.fillStyle = outline;
+    ctx.beginPath();
+    if (typeof ctx.roundRect === "function") ctx.roundRect(x - 2, y - 8, w + 4, 14, 6);
+    else ctx.rect(x - 2, y - 8, w + 4, 14);
+    ctx.fill();
+    ctx.fillStyle = "#b09a78";
+    ctx.beginPath();
+    if (typeof ctx.roundRect === "function") ctx.roundRect(x, y - 6, w, 10, 5);
+    else ctx.rect(x, y - 6, w, 10);
+    ctx.fill();
+  }
+  // The tripod.
+  ctx.lineCap = "round";
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 5.4;
+  for (const [x2, y2] of [[24, 57], [52, 57], [40, 58]]) {
+    ctx.beginPath();
+    ctx.moveTo(44, 38);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = PIECE_STEEL;
+  ctx.lineWidth = 2.6;
+  for (const [x2, y2] of [[24, 57], [52, 57], [40, 58]]) {
+    ctx.beginPath();
+    ctx.moveTo(44, 38);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  }
+  // The thick cooling jacket and the barrel.
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 9.6;
+  ctx.beginPath();
+  ctx.moveTo(44, 31);
+  ctx.lineTo(66, 29);
+  ctx.stroke();
+  ctx.strokeStyle = PIECE_STEEL;
+  ctx.lineWidth = 5.6;
+  ctx.beginPath();
+  ctx.moveTo(44, 31);
+  ctx.lineTo(66, 29);
+  ctx.stroke();
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(66, 29);
+  ctx.lineTo(84, 30);
+  ctx.stroke();
+  ctx.strokeStyle = PIECE_LIGHT_STEEL;
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(66, 29);
+  ctx.lineTo(84, 30);
+  ctx.stroke();
+  // The ammunition box beside the breech.
+  ctx.fillStyle = outline;
+  ctx.fillRect(20, 41, 15, 12);
+  ctx.fillStyle = rgb;
+  ctx.fillRect(22, 43, 11, 8);
+  ctx.fillStyle = "rgba(5, 8, 12, 0.35)";
+  ctx.fillRect(22, 46.4, 11, 1.4);
+});
+export const armyMachineGunDataUrl = (options = {}) => pieceUrl(drawMachineGunCanvas(options));
+
+// A howitzer from 1945: a short, thick, low gun on small wheels with a split
+// trail, its shield in the nation's colour. Smaller and lower than the cannon.
+export const drawHowitzerCanvas = ({ rgb = ARMY_FALLBACK_COLOR } = {}) => pieceCanvas((ctx) => {
+  const outline = PIECE_OUTLINE;
+  ctx.fillStyle = "rgba(5, 8, 12, 0.22)";
+  ctx.beginPath();
+  ctx.ellipse(46, 64, 31, 4.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // The split trail legs.
+  ctx.lineCap = "round";
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 7.8;
+  for (const [x2, y2] of [[10, 63], [17, 58]]) {
+    ctx.beginPath();
+    ctx.moveTo(40, 51);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = "#4f5d3a";
+  ctx.lineWidth = 4.2;
+  for (const [x2, y2] of [[11, 62.6], [18, 57.8]]) {
+    ctx.beginPath();
+    ctx.moveTo(40, 51);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  }
+  // The low shield plate.
+  ctx.fillStyle = outline;
+  ctx.beginPath();
+  ctx.moveTo(48, 31);
+  ctx.lineTo(64, 33);
+  ctx.lineTo(60, 52);
+  ctx.lineTo(44, 52);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = rgb;
+  ctx.beginPath();
+  ctx.moveTo(50.4, 33.6);
+  ctx.lineTo(61.6, 35);
+  ctx.lineTo(58.4, 49.8);
+  ctx.lineTo(46.4, 49.8);
+  ctx.closePath();
+  ctx.fill();
+  // The thick short barrel.
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 11;
+  ctx.beginPath();
+  ctx.moveTo(42, 41);
+  ctx.lineTo(78, 34);
+  ctx.stroke();
+  ctx.strokeStyle = "#56633f";
+  ctx.lineWidth = 6.6;
+  ctx.beginPath();
+  ctx.moveTo(42, 41);
+  ctx.lineTo(78, 34);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(247, 246, 240, 0.35)";
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(46, 38);
+  ctx.lineTo(75, 32.2);
+  ctx.stroke();
+  // The muzzle brake.
+  ctx.fillStyle = outline;
+  ctx.beginPath();
+  if (typeof ctx.roundRect === "function") ctx.roundRect(76, 26, 12, 14, 3);
+  else ctx.rect(76, 26, 12, 14);
+  ctx.fill();
+  ctx.fillStyle = "#1f2937";
+  ctx.fillRect(80.5, 29, 4, 8);
+  // Two low wheels.
+  for (const [wx, wy, wr] of [[34, 53, 11], [54, 54, 11]]) {
+    ctx.fillStyle = outline;
+    ctx.beginPath();
+    ctx.arc(wx, wy, wr + 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#2f2f2a";
+    ctx.beginPath();
+    ctx.arc(wx, wy, wr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = PIECE_STEEL;
+    ctx.beginPath();
+    ctx.arc(wx, wy, wr - 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = outline;
+    ctx.beginPath();
+    ctx.arc(wx, wy, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = PIECE_LIGHT_STEEL;
+    ctx.beginPath();
+    ctx.arc(wx, wy, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+});
+export const armyHowitzerDataUrl = (options = {}) => pieceUrl(drawHowitzerCanvas(options));
+
+// A mortar from 1945: a short tube on a baseplate, pointing high toward the
+// enemy, braced by a bipod with a sight in the nation's colour.
+export const drawMortarCanvas = ({ rgb = ARMY_FALLBACK_COLOR } = {}) => pieceCanvas((ctx) => {
+  const outline = PIECE_OUTLINE;
+  // The baseplate on the ground.
+  ctx.fillStyle = outline;
+  ctx.beginPath();
+  if (typeof ctx.roundRect === "function") ctx.roundRect(24, 56, 40, 10, 4);
+  else ctx.rect(24, 56, 40, 10);
+  ctx.fill();
+  ctx.fillStyle = PIECE_STEEL;
+  ctx.beginPath();
+  if (typeof ctx.roundRect === "function") ctx.roundRect(26, 58, 36, 6, 3);
+  else ctx.rect(26, 58, 36, 6);
+  ctx.fill();
+  // The bipod legs.
+  ctx.lineCap = "round";
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(54, 44);
+  ctx.lineTo(38, 59);
+  ctx.moveTo(55, 44);
+  ctx.lineTo(56, 58);
+  ctx.stroke();
+  ctx.strokeStyle = PIECE_STEEL;
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(54, 44);
+  ctx.lineTo(38, 59);
+  ctx.moveTo(55, 44);
+  ctx.lineTo(56, 58);
+  ctx.stroke();
+  // The tube, leaning up toward the enemy.
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 12;
+  ctx.beginPath();
+  ctx.moveTo(44, 56);
+  ctx.lineTo(70, 27);
+  ctx.stroke();
+  ctx.strokeStyle = "#3c4a3a";
+  ctx.lineWidth = 7.4;
+  ctx.beginPath();
+  ctx.moveTo(44, 56);
+  ctx.lineTo(70, 27);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(247, 246, 240, 0.3)";
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.moveTo(46.4, 51);
+  ctx.lineTo(68.6, 25.6);
+  ctx.stroke();
+  // The dark bore at the muzzle.
+  ctx.fillStyle = "#1f2937";
+  ctx.beginPath();
+  ctx.ellipse(72.4, 24.6, 5.6, 3.4, -0.85, 0, Math.PI * 2);
+  ctx.fill();
+  // A band in the nation's colour on the tube.
+  ctx.strokeStyle = rgb;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(51.5, 47.6);
+  ctx.lineTo(58.5, 39.6);
+  ctx.stroke();
+  // The sight on the bipod.
+  ctx.fillStyle = outline;
+  ctx.fillRect(44, 36, 7, 9);
+  ctx.fillStyle = "#e9eef2";
+  ctx.fillRect(45.6, 37.6, 3.8, 4);
+});
+export const armyMortarDataUrl = (options = {}) => pieceUrl(drawMortarCanvas(options));
+
+// A truck from 1945: a canvas-backed lorry with a cab, parked behind the guns,
+// a stripe in the nation's colour along its side.
+export const drawTruckCanvas = ({ rgb = ARMY_FALLBACK_COLOR } = {}) => pieceCanvas((ctx) => {
+  const outline = PIECE_OUTLINE;
+  ctx.fillStyle = "rgba(5, 8, 12, 0.2)";
+  ctx.beginPath();
+  ctx.ellipse(48, 65, 34, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // The load bed and its canvas cover.
+  ctx.fillStyle = outline;
+  ctx.beginPath();
+  if (typeof ctx.roundRect === "function") ctx.roundRect(12, 24, 52, 32, 5);
+  else ctx.rect(12, 24, 52, 32);
+  ctx.fill();
+  ctx.fillStyle = "#5c6640";
+  ctx.beginPath();
+  if (typeof ctx.roundRect === "function") ctx.roundRect(14.5, 26.5, 47, 27, 3.4);
+  else ctx.rect(14.5, 26.5, 47, 27);
+  ctx.fill();
+  // Frame ribs of the canvas cover.
+  ctx.strokeStyle = "rgba(5, 8, 12, 0.35)";
+  ctx.lineWidth = 1.6;
+  for (const x of [24, 36, 48]) {
+    ctx.beginPath();
+    ctx.moveTo(x, 27.5);
+    ctx.lineTo(x, 52.5);
+    ctx.stroke();
+  }
+  // The stripe in the nation's colour.
+  ctx.fillStyle = rgb;
+  ctx.fillRect(15, 43.5, 46, 4.6);
+  // The cab at the front.
+  ctx.fillStyle = outline;
+  ctx.beginPath();
+  ctx.moveTo(62, 32);
+  ctx.lineTo(80, 34);
+  ctx.lineTo(84, 46);
+  ctx.lineTo(84, 56);
+  ctx.lineTo(62, 56);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "#5c6640";
+  ctx.beginPath();
+  ctx.moveTo(64, 34.5);
+  ctx.lineTo(78.5, 36.2);
+  ctx.lineTo(81.5, 46);
+  ctx.lineTo(81.5, 53.6);
+  ctx.lineTo(64, 53.6);
+  ctx.closePath();
+  ctx.fill();
+  // The windscreen.
+  ctx.fillStyle = "#b9c8d4";
+  ctx.beginPath();
+  ctx.moveTo(68, 37.5);
+  ctx.lineTo(77, 38.6);
+  ctx.lineTo(79, 44.5);
+  ctx.lineTo(68, 44.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "rgba(5, 8, 12, 0.25)";
+  ctx.fillRect(73.6, 38, 1.6, 6.4);
+  // Two wheels.
+  for (const [wx, wy, wr] of [[26, 55, 8.6], [70, 55, 8.6]]) {
+    ctx.fillStyle = outline;
+    ctx.beginPath();
+    ctx.arc(wx, wy, wr + 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#2f2f2a";
+    ctx.beginPath();
+    ctx.arc(wx, wy, wr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = PIECE_STEEL;
+    ctx.beginPath();
+    ctx.arc(wx, wy, wr - 3.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = PIECE_LIGHT_STEEL;
+    ctx.beginPath();
+    ctx.arc(wx, wy, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+});
+export const armyTruckDataUrl = (options = {}) => pieceUrl(drawTruckCanvas(options));
+
+// One picture for any piece the battle view asks for, by the name the scene
+// plan gives it (runtime/armyFxScene.js BATTLE_FX_GUN_STYLES).
+export const armyPieceDataUrl = (piece, options = {}) => {
+  if (piece === "catapult") return armyCatapultDataUrl(options);
+  if (piece === "cannon") return armyCannonDataUrl(options);
+  if (piece === "ballista") return armyBallistaDataUrl(options);
+  if (piece === "falconet") return armyFalconetDataUrl(options);
+  if (piece === "rifle") return armyRifleGunDataUrl(options);
+  if (piece === "machinegun") return armyMachineGunDataUrl(options);
+  if (piece === "howitzer") return armyHowitzerDataUrl(options);
+  if (piece === "mortar") return armyMortarDataUrl(options);
+  if (piece === "truck") return armyTruckDataUrl(options);
+  return "";
+};
+
 // The barbed head of an army's movement arrow, pointing north: a broad filled
 // head with swept-back barbs and a hollow notch, inked like a stroke drawn on a
 // commander's campaign map. It is wider than the old plain pointer so it reads

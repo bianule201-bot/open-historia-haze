@@ -25,7 +25,7 @@ test("Advisor runs each recipient using isolated AI conversation state and persi
   assert.match(main, /advisorState\(threadId\)/);
   assert.match(main, /buildAdvisorSystemPrompt\(\{ recipient: storedRecipient \}\)/);
   assert.match(main, /recipient\.personality/);
-  assert.match(main, /loadHistory\(savedMessages, threadId = "chief"\)/);
+  assert.match(main, /loadHistory\(savedMessages, threadId = "chief", \{ character = false \} = \{\}\)/);
 });
 
 test("Chief and minister Actions require player review while both can auto-apply Projects", () => {

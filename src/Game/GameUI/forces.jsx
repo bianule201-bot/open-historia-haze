@@ -18,7 +18,10 @@ import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { TURN_RUNNING_NOTE } from "../AI/simulationStatus.js";
 import { useTurnRunning } from "./useTurnRunning.js";
-import { manpowerStateFor } from "../AI/armyTurn.js";
+import { armyLimitsFor, manpowerStateFor } from "../AI/armyTurn.js";
+import { normalizeArmies, setArmyOrder } from "../../runtime/armies.js";
+import { normalizeArmyObjectives, withoutArmyObjective } from "../../runtime/armyObjectives.js";
+import { mutateWorldState } from "../../runtime/gameState.js";
 import { loadRegionCatalog } from "../../runtime/assets.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 
@@ -62,6 +65,7 @@ const MODE_HINT = {
   deploy: "Click the map to place your unit",
   "army-place": "Click the map to muster your army there",
   "army-order-place": "Click the map to send this army there",
+  "army-objective-pick": "Click enemy land to mark it for your armies. Click it again to unmark it.",
   "admin-place": "Click the map to move this unit",
   "structure-place": "Click the map where this structure really is",
 };
@@ -70,6 +74,7 @@ const TOUCH_MODE_HINT = {
   deploy: "Tap the map to place your unit",
   "army-place": "Tap the map to muster your army there",
   "army-order-place": "Tap the map to send this army there",
+  "army-objective-pick": "Tap enemy land to mark it for your armies. Tap it again to unmark it.",
   "admin-place": "Tap the map to move this unit",
   "structure-place": "Tap the map where this structure really is",
 };
@@ -252,13 +257,13 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
   const [armyInfantry, setArmyInfantry] = useState(12000);
   const [armyCavalry, setArmyCavalry] = useState(2000);
   const [armyArtillery, setArmyArtillery] = useState(1000);
+  // The panel's three short tabs, the muster form (closed until asked for)
+  // and the line that says what the last "take the marked regions" order did.
+  const [tab, setTab] = useState("mobilise");
+  const [showMuster, setShowMuster] = useState(false);
+  const [orderNote, setOrderNote] = useState("");
   const isMobile = useIsMobile();
   const isTouch = useTouchPrimary();
-  // On a phone, either way up, the deploy form scrolls with the units under
-  // the header. With the form held fixed and every field finger-sized, a
-  // landscape screen had no room left for the list, and the form spilled out
-  // of the panel.
-  const scrollAsOne = isMobile || isTouch;
   // A unit placed while a turn runs would be gone when it lands
   // (unitsController.js), so placing waits for it.
   const turnRunning = useTurnRunning(open);
@@ -326,6 +331,62 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
   const armyRequested = [armyInfantry, armyCavalry, armyArtillery]
     .reduce((sum, value) => sum + Math.max(0, Math.floor(Number(value) || 0)), 0);
   const armyOverBudget = raiseAvailable !== null && armyRequested > raiseAvailable;
+
+  // The cap of men and armies (AI/armyTurn.js): the age's field force and
+  // army count, the men in the player's armies now, and the shared list of
+  // enemy provinces marked for the "objective" order.
+  const foldCode = (value) => String(value ?? "").trim().toLowerCase();
+  const world = worldForManpower;
+  const limits = world ? armyLimitsFor(world, gameDate) : null;
+  const playerArmies = normalizeArmies(world?.armies).filter((army) => foldCode(army.owner) === foldCode(playerCode));
+  const activeArmies = playerArmies.filter((army) => army.status !== "routed");
+  const armiesMost = limits?.armiesMost ?? null;
+  const armyRoom = armiesMost === null ? null : Math.max(0, armiesMost - playerArmies.length);
+  const menCap = manpower ? Math.max(0, Math.round(Number(manpower.field) || 0)) : null;
+  const menInArmies = manpower ? Math.max(0, Math.round(Number(manpower.inArmies) || 0)) : 0;
+  const objectives = normalizeArmyObjectives(world?.armyObjectives);
+  const menLeftToRaise = raiseAvailable === null ? null : Math.max(0, raiseAvailable - armyRequested);
+
+  const removeObjective = (regionId) => {
+    setOrderNote("");
+    void mutateWorldState((current) => ({
+      ...current,
+      armyObjectives: withoutArmyObjective(current?.armyObjectives, regionId),
+    })).catch((error) => console.error("Failed to unmark region:", error));
+  };
+  const clearObjectives = () => {
+    setOrderNote("");
+    void mutateWorldState((current) => ({ ...current, armyObjectives: [] }))
+      .catch((error) => console.error("Failed to clear marked regions:", error));
+  };
+  const startMarking = () => {
+    if (turnRunning) return;
+    setOrderNote("");
+    setInteractionMode({ kind: "army-objective-pick", params: {} });
+    setOpen(false);
+  };
+  // Every army of the player that is not routed takes the "objective" order:
+  // each marches on the nearest free marked region, then the next.
+  const orderObjectives = () => {
+    if (turnRunning || !objectives.length || !activeArmies.length) return;
+    let ordered = 0;
+    setOrderNote("");
+    void mutateWorldState((current) => {
+      const list = normalizeArmies(current?.armies);
+      let changed = false;
+      const next = list.map((army) => {
+        if (foldCode(army.owner) !== foldCode(playerCode) || army.status === "routed" || army.order === "objective") return army;
+        const withOrder = setArmyOrder(army, "objective");
+        if (!withOrder || withOrder === army) return army;
+        changed = true;
+        ordered += 1;
+        return withOrder;
+      });
+      return changed ? { ...current, armies: next } : current;
+    }).then(() => {
+      if (ordered > 0) setOrderNote(`${ordered} ${ordered === 1 ? "army takes" : "armies take"} the marked regions.`);
+    }).catch((error) => console.error("Failed to order armies:", error));
+  };
 
   const flyTo = useCallback(
     (unit) => {
@@ -482,169 +543,280 @@ export const ForcesPanel = ({ mapRef, topOffset = "0px", open = false, onToggle 
             </button>
           </div>
 
-          {/* On a phone, one scroller for the form and the units. On a desktop
-              it is not there as far as layout goes (display: contents), so its
-              children keep the panel's indentation. */}
-          <div style={scrollAsOne ? { flex: 1, minHeight: 0, overflowY: "auto" } : { display: "contents" }}>
-          {/* Deploy controls */}
-          <div style={{ background: "rgba(255,255,255,0.05)", borderRadius: "8px", padding: "8px", marginBottom: "10px" }}>
-            <div style={{ fontSize: "11px", color: "rgba(255,255,255,0.6)", marginBottom: "6px" }}>Deploy a unit</div>
-            <div style={{ display: "flex", gap: "5px", marginBottom: "6px" }}>
-              <select
+          {/* Three short tabs: the panel held a deploy form, a muster form and
+              the forces list at once, which read as one long mess on a phone. */}
+          <div role="tablist" aria-label="Forces tabs" style={{ display: "flex", gap: "4px", marginBottom: "8px" }}>
+            {[["mobilise", "Mobilise"], ["deploy", "Deploy"], ["units", "Units"]].map(([key, label]) => (
+              <button
+                key={key}
                 className="oh-tap-row"
-                value={deployType}
-                onChange={(e) => setDeployType(e.target.value)}
-                style={{ flex: 1, background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "12px" }}
+                onClick={() => setTab(key)}
+                style={{
+                  flex: 1,
+                  background: tab === key ? "rgba(192,57,43,0.45)" : "rgba(255,255,255,0.06)",
+                  border: "1px solid rgba(255,255,255,0.14)",
+                  borderRadius: "6px",
+                  color: tab === key ? "white" : "rgba(255,255,255,0.7)",
+                  cursor: "pointer",
+                  fontSize: "11px",
+                  fontWeight: 700,
+                  padding: "4px 0",
+                }}
               >
-                {availableTypes.map((t) => (
-                  <option key={t} value={t} style={{ color: "black" }}>
-                    {TYPE_LABEL[t] ?? t}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="number"
-                className="oh-tap-row"
-                min={1}
-                max={100}
-                value={deployStrength}
-                onChange={(e) => setDeployStrength(e.target.value)}
-                title="Strength, as a percentage of the formation's established strength"
-                style={{ width: "4rem", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "12px" }}
-              />
-            </div>
-            <input
-              type="text"
-              className="oh-tap-row"
-              value={deployName}
-              placeholder="Unit name (optional)"
-              onChange={(e) => setDeployName(e.target.value)}
-              style={{ width: "100%", boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "12px", marginBottom: "6px" }}
-            />
-            {/* What the formation actually IS. A counter that only says "Naval, 78%"
-                tells the player nothing; "1 aircraft carrier, 2 frigates" does. */}
-            <input
-              type="text"
-              className="oh-tap-row"
-              value={deployComposition}
-              placeholder="Composition, e.g. 2 frigates (optional)"
-              onChange={(e) => setDeployComposition(e.target.value)}
-              style={{ width: "100%", boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "12px", marginBottom: "6px" }}
-            />
-            <button
-              className="oh-tap-row"
-              onClick={startDeploy}
-              disabled={turnRunning}
-              style={{ width: "100%", background: "rgba(59,130,246,0.35)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", color: turnRunning ? "rgba(255,255,255,0.4)" : "white", cursor: turnRunning ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: 600, padding: "6px 0" }}
-            >
-              Place on map →
-            </button>
-            {turnRunning && (
-              <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.45)", marginTop: "5px" }}>
-                {TURN_RUNNING_NOTE}
-              </div>
-            )}
+                {label}
+              </button>
+            ))}
           </div>
 
-          {/* Named army muster (the "army" war style): one block on the map with
-              its divisions, commander and objective. */}
-          <div style={{ background: "rgba(255,255,255,0.05)", borderRadius: "8px", padding: "8px", marginBottom: "10px" }}>
-            <div style={{ fontSize: "11px", color: "rgba(255,255,255,0.6)", marginBottom: "6px" }}>Muster an army</div>
-            {/* The player's manpower: what the country has to fight with, what
-                stands in its armies, what waits in reserve and what is lost. */}
-            {manpower ? (
-              <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.6)", marginBottom: "6px", lineHeight: 1.5 }}>
-                {[["Men fit to fight", manpower.fit], ["In armies", manpower.inArmies], ["In reserve", manpower.reserve], ["Lost", manpower.lost]].map(([label, value]) => (
-                  <div key={label} style={{ display: "flex", justifyContent: "space-between", gap: "6px" }}>
-                    <span>{label}</span>
-                    <span style={{ color: label === "Lost" ? "#fca5a5" : "rgba(255,255,255,0.9)", fontVariantNumeric: "tabular-nums" }}>
-                      {Math.max(0, Math.round(Number(value) || 0)).toLocaleString()}
-                    </span>
+          <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
+            {tab === "mobilise" && (
+              <>
+                {/* The cap: the age's army count and field force (AI/armyTurn.js),
+                    then the men still to raise and the men lost. */}
+                <div style={{ background: "rgba(255,255,255,0.05)", borderRadius: "8px", padding: "8px", marginBottom: "8px" }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px 8px", fontSize: "10px" }}>
+                    <div title="Armies you have, and the most this age allows">
+                      <div style={{ color: "rgba(255,255,255,0.5)" }}>Armies</div>
+                      <div style={{ fontSize: "12px", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
+                        {playerArmies.length}{armiesMost === null ? "" : ` / ${armiesMost}`}
+                      </div>
+                    </div>
+                    <div title="Men now in your armies, and the most your country can field">
+                      <div style={{ color: "rgba(255,255,255,0.5)" }}>Men in armies</div>
+                      <div style={{ fontSize: "12px", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
+                        {menInArmies.toLocaleString()}{menCap === null ? "" : ` / ${menCap.toLocaleString()}`}
+                      </div>
+                    </div>
+                    <div title="Men you can still put into a new army">
+                      <div style={{ color: "rgba(255,255,255,0.5)" }}>Can still raise</div>
+                      <div style={{ fontSize: "12px", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
+                        {raiseAvailable === null ? "—" : raiseAvailable.toLocaleString()}
+                      </div>
+                    </div>
+                    <div title="Men lost in battle and not yet replaced">
+                      <div style={{ color: "rgba(255,255,255,0.5)" }}>Lost</div>
+                      <div style={{ fontSize: "12px", fontWeight: 700, color: manpower && Number(manpower.lost) > 0 ? "#fca5a5" : "white", fontVariantNumeric: "tabular-nums" }}>
+                        {manpower ? Math.max(0, Math.round(Number(manpower.lost) || 0)).toLocaleString() : "—"}
+                      </div>
+                    </div>
                   </div>
-                ))}
-              </div>
-            ) : null}
-            <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.65)", marginBottom: "6px" }}>
-              Available to raise: {raiseAvailable === null ? "—" : `${raiseAvailable.toLocaleString()} men`}
-            </div>
-            {armyOverBudget ? (
-              <div role="alert" style={{ color: "#fca5a5", fontSize: "10px", marginBottom: "6px" }}>
-                Too many men: you can raise at most {raiseAvailable.toLocaleString()} men.
-              </div>
-            ) : null}
-            <input
-              type="text"
-              className="oh-tap-row"
-              value={armyName}
-              placeholder="Army name, e.g. 1st Army (optional)"
-              onChange={(e) => setArmyName(e.target.value)}
-              style={{ width: "100%", boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "12px", marginBottom: "6px" }}
-            />
-            <input
-              type="text"
-              className="oh-tap-row"
-              value={armyCommander}
-              placeholder="Commander (optional)"
-              onChange={(e) => setArmyCommander(e.target.value)}
-              style={{ width: "100%", boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "12px", marginBottom: "6px" }}
-            />
-            <input
-              type="text"
-              className="oh-tap-row"
-              value={armyObjective}
-              placeholder="Objective (optional)"
-              onChange={(e) => setArmyObjective(e.target.value)}
-              style={{ width: "100%", boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "12px", marginBottom: "6px" }}
-            />
-            <div style={{ display: "flex", gap: "4px", marginBottom: "6px" }}>
-              {[["Infantry", armyInfantry, setArmyInfantry], ["Cavalry", armyCavalry, setArmyCavalry], ["Artillery", armyArtillery, setArmyArtillery]].map(([label, value, setter]) => (
-                <label key={label} style={{ flex: 1, fontSize: "10px", color: "rgba(255,255,255,0.55)" }}>
-                  {label}
+                  <button
+                    className="oh-tap-row"
+                    onClick={() => setShowMuster((value) => !value)}
+                    disabled={turnRunning || (armyRoom !== null && armyRoom <= 0) || raiseAvailable === 0}
+                    aria-expanded={showMuster}
+                    style={{ width: "100%", marginTop: "7px", background: "rgba(192,57,43,0.4)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", color: turnRunning || (armyRoom !== null && armyRoom <= 0) || raiseAvailable === 0 ? "rgba(255,255,255,0.4)" : "white", cursor: turnRunning || (armyRoom !== null && armyRoom <= 0) || raiseAvailable === 0 ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: 600, padding: "5px 0" }}
+                  >
+                    {showMuster ? "Close the form" : "Mobilise new army"}
+                  </button>
+                  {armyRoom !== null && armyRoom <= 0 ? (
+                    <div style={{ fontSize: "10px", color: "#fdba74", marginTop: "4px" }}>
+                      You already have the most armies this age allows ({armiesMost}).
+                    </div>
+                  ) : null}
+                  {showMuster && (
+                    <div style={{ marginTop: "7px" }}>
+                      <input
+                        type="text"
+                        className="oh-tap-row"
+                        value={armyName}
+                        placeholder="Army name, e.g. 1st Army (optional)"
+                        onChange={(e) => setArmyName(e.target.value)}
+                        style={{ width: "100%", boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "12px", marginBottom: "5px" }}
+                      />
+                      <div style={{ display: "flex", gap: "4px", marginBottom: "5px" }}>
+                        <input
+                          type="text"
+                          className="oh-tap-row"
+                          value={armyCommander}
+                          placeholder="Commander (optional)"
+                          onChange={(e) => setArmyCommander(e.target.value)}
+                          style={{ flex: 1, minWidth: 0, boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "11px" }}
+                        />
+                        <input
+                          type="text"
+                          className="oh-tap-row"
+                          value={armyObjective}
+                          placeholder="Objective (optional)"
+                          onChange={(e) => setArmyObjective(e.target.value)}
+                          style={{ flex: 1, minWidth: 0, boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "11px" }}
+                        />
+                      </div>
+                      <div style={{ display: "flex", gap: "4px", marginBottom: "5px" }}>
+                        {[["Infantry", armyInfantry, setArmyInfantry], ["Cavalry", armyCavalry, setArmyCavalry], ["Artillery", armyArtillery, setArmyArtillery]].map(([label, value, setter]) => (
+                          <label key={label} style={{ flex: 1, fontSize: "10px", color: "rgba(255,255,255,0.55)" }}>
+                            {label}
+                            <input
+                              type="number"
+                              className="oh-tap-row"
+                              min={0}
+                              value={value}
+                              onChange={(e) => setter(String(Math.max(0, Math.floor(Number(e.target.value) || 0))))}
+                              style={{ width: "100%", boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "3px", fontSize: "11px", marginTop: "2px" }}
+                            />
+                          </label>
+                        ))}
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: "6px", fontSize: "10px", color: "rgba(255,255,255,0.6)", marginBottom: "4px" }}>
+                        <span>New army: {armyRequested.toLocaleString()} men</span>
+                        <span>Left: {menLeftToRaise === null ? "—" : menLeftToRaise.toLocaleString()}</span>
+                      </div>
+                      {armyOverBudget ? (
+                        <div role="alert" style={{ color: "#fca5a5", fontSize: "10px", marginBottom: "4px" }}>
+                          Too many men: you can raise at most {raiseAvailable.toLocaleString()} men.
+                        </div>
+                      ) : null}
+                      <button
+                        className="oh-tap-row"
+                        onClick={startArmyDeploy}
+                        disabled={turnRunning || armyOverBudget || armyRequested <= 0}
+                        style={{ width: "100%", background: "rgba(192,57,43,0.4)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", color: turnRunning || armyOverBudget || armyRequested <= 0 ? "rgba(255,255,255,0.4)" : "white", cursor: turnRunning || armyOverBudget || armyRequested <= 0 ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: 600, padding: "6px 0" }}
+                      >
+                        Muster on map →
+                      </button>
+                      <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.45)", marginTop: "4px" }}>
+                        A new army starts at 35% of its strength and fills up each day.
+                      </div>
+                    </div>
+                  )}
+                  {turnRunning && !showMuster && (
+                    <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.45)", marginTop: "5px" }}>{TURN_RUNNING_NOTE}</div>
+                  )}
+                </div>
+
+                {/* Marked regions: one shared list (world.armyObjectives) that
+                    the armies with the "objective" order take in turn. */}
+                <div style={{ background: "rgba(255,255,255,0.05)", borderRadius: "8px", padding: "8px" }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px", marginBottom: "5px" }}>
+                    <span style={{ fontSize: "11px", fontWeight: 700 }}>Marked regions ({objectives.length})</span>
+                    {objectives.length > 0 ? (
+                      <button className="oh-tap-row" onClick={clearObjectives} disabled={turnRunning} style={{ ...smallButtonStyle, fontSize: "10px", padding: "2px 7px" }}>Clear</button>
+                    ) : null}
+                  </div>
+                  <button
+                    className="oh-tap-row"
+                    onClick={startMarking}
+                    disabled={turnRunning}
+                    style={{ width: "100%", background: "rgba(245,196,81,0.22)", border: "1px solid rgba(245,196,81,0.5)", borderRadius: "6px", color: "white", cursor: turnRunning ? "not-allowed" : "pointer", fontSize: "11px", fontWeight: 600, padding: "5px 0" }}
+                  >
+                    Mark enemy land on map
+                  </button>
+                  {objectives.length ? (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "4px", marginTop: "6px" }}>
+                      {objectives.map((entry, index) => (
+                        <button
+                          key={entry.regionId}
+                          className="oh-tap"
+                          title={`Unmark ${entry.regionName || entry.regionId}`}
+                          onClick={() => removeObjective(entry.regionId)}
+                          style={{ background: "rgba(245,196,81,0.16)", border: "1px solid rgba(245,196,81,0.35)", borderRadius: "999px", color: "rgba(255,255,255,0.9)", cursor: "pointer", fontSize: "10px", padding: "2px 7px" }}
+                        >
+                          {index + 1}. {entry.regionName || entry.regionId} ✕
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.45)", marginTop: "5px", lineHeight: 1.4 }}>
+                      Mark enemy provinces, then order your armies to take them. Each army goes for the nearest free marked province.
+                    </div>
+                  )}
+                  <button
+                    className="oh-tap-row"
+                    onClick={orderObjectives}
+                    disabled={turnRunning || !objectives.length || activeArmies.length === 0}
+                    style={{ width: "100%", marginTop: "6px", background: "rgba(192,57,43,0.4)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", color: turnRunning || !objectives.length || activeArmies.length === 0 ? "rgba(255,255,255,0.4)" : "white", cursor: turnRunning || !objectives.length || activeArmies.length === 0 ? "not-allowed" : "pointer", fontSize: "11px", fontWeight: 600, padding: "5px 0" }}
+                  >
+                    {activeArmies.length === 0 ? "No armies to order" : `Order ${activeArmies.length} ${activeArmies.length === 1 ? "army" : "armies"} to take them`}
+                  </button>
+                  {orderNote ? <div style={{ fontSize: "10px", color: "#86efac", marginTop: "5px" }}>{orderNote}</div> : null}
+                </div>
+              </>
+            )}
+
+            {tab === "deploy" && (
+              /* Deploy controls */
+              <div style={{ background: "rgba(255,255,255,0.05)", borderRadius: "8px", padding: "8px" }}>
+                <div style={{ display: "flex", gap: "5px", marginBottom: "6px" }}>
+                  <select
+                    className="oh-tap-row"
+                    value={deployType}
+                    onChange={(e) => setDeployType(e.target.value)}
+                    style={{ flex: 1, background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "12px" }}
+                  >
+                    {availableTypes.map((t) => (
+                      <option key={t} value={t} style={{ color: "black" }}>
+                        {TYPE_LABEL[t] ?? t}
+                      </option>
+                    ))}
+                  </select>
                   <input
                     type="number"
                     className="oh-tap-row"
-                    min={0}
-                    value={value}
-                    onChange={(e) => setter(String(Math.max(0, Math.floor(Number(e.target.value) || 0))))}
-                    style={{ width: "100%", boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "3px", fontSize: "11px", marginTop: "2px" }}
+                    min={1}
+                    max={100}
+                    value={deployStrength}
+                    onChange={(e) => setDeployStrength(e.target.value)}
+                    title="Strength, as a percentage of the formation's established strength"
+                    style={{ width: "4rem", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "12px" }}
                   />
-                </label>
-              ))}
-            </div>
-            <button
-              className="oh-tap-row"
-              onClick={startArmyDeploy}
-              disabled={turnRunning || armyOverBudget || armyRequested <= 0}
-              style={{ width: "100%", background: "rgba(192,57,43,0.4)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", color: turnRunning || armyOverBudget || armyRequested <= 0 ? "rgba(255,255,255,0.4)" : "white", cursor: turnRunning || armyOverBudget || armyRequested <= 0 ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: 600, padding: "6px 0" }}
-            >
-              Muster on map →
-            </button>
-            <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.45)", marginTop: "5px" }}>
-              A new army starts at 35% of its strength and fills up each day.
-            </div>
-          </div>
-
-          <div style={scrollAsOne ? undefined : { overflowY: "auto", flex: 1 }}>
-            <div style={{ fontSize: "11px", color: "rgba(255,255,255,0.6)", margin: "0 0 5px" }}>
-              Your units ({myUnits.length})
-            </div>
-            {myUnits.length === 0 && (
-              <div style={{ fontSize: "11px", color: "rgba(255,255,255,0.35)", marginBottom: "8px" }}>
-                None yet — deploy a unit above, or jump time to let the war unfold.
+                </div>
+                <input
+                  type="text"
+                  className="oh-tap-row"
+                  value={deployName}
+                  placeholder="Unit name (optional)"
+                  onChange={(e) => setDeployName(e.target.value)}
+                  style={{ width: "100%", boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "12px", marginBottom: "6px" }}
+                />
+                {/* What the formation actually IS. A counter that only says "Naval, 78%"
+                    tells the player nothing; "1 aircraft carrier, 2 frigates" does. */}
+                <input
+                  type="text"
+                  className="oh-tap-row"
+                  value={deployComposition}
+                  placeholder="Composition, e.g. 2 frigates (optional)"
+                  onChange={(e) => setDeployComposition(e.target.value)}
+                  style={{ width: "100%", boxSizing: "border-box", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", padding: "4px", fontSize: "12px", marginBottom: "6px" }}
+                />
+                <button
+                  className="oh-tap-row"
+                  onClick={startDeploy}
+                  disabled={turnRunning}
+                  style={{ width: "100%", background: "rgba(59,130,246,0.35)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "6px", color: turnRunning ? "rgba(255,255,255,0.4)" : "white", cursor: turnRunning ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: 600, padding: "6px 0" }}
+                >
+                  Place on map →
+                </button>
+                {turnRunning && (
+                  <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.45)", marginTop: "5px" }}>
+                    {TURN_RUNNING_NOTE}
+                  </div>
+                )}
               </div>
             )}
-            {myUnits.map((u) => renderUnit(u, false))}
 
-            {otherUnits.length > 0 && (
+            {tab === "units" && (
               <>
-                <div style={{ fontSize: "11px", color: "rgba(255,255,255,0.6)", margin: "8px 0 5px" }}>
-                  Other forces ({otherUnits.length})
+                <div style={{ fontSize: "11px", color: "rgba(255,255,255,0.6)", margin: "0 0 5px" }}>
+                  Your units ({myUnits.length})
                 </div>
-                {otherUnits.map((u) => renderUnit(u, true))}
+                {myUnits.length === 0 && (
+                  <div style={{ fontSize: "11px", color: "rgba(255,255,255,0.35)", marginBottom: "8px" }}>
+                    None yet — deploy a unit, or jump time to let the war unfold.
+                  </div>
+                )}
+                {myUnits.map((u) => renderUnit(u, false))}
+
+                {otherUnits.length > 0 && (
+                  <>
+                    <div style={{ fontSize: "11px", color: "rgba(255,255,255,0.6)", margin: "8px 0 5px" }}>
+                      Other forces ({otherUnits.length})
+                    </div>
+                    {otherUnits.map((u) => renderUnit(u, true))}
+                  </>
+                )}
               </>
             )}
           </div>
-          </div>{/* the phone scroller */}
         </div>
       )}
     </>

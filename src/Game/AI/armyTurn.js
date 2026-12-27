@@ -40,6 +40,7 @@ import { resolveStockCountryCode } from "../../runtime/polityIdentity.js";
 import { regionBaseOwner } from "../../runtime/ownerNames.js";
 import { eraSettingOf, warSettingsOf, warfareOf } from "../../runtime/warSettings.js";
 import { runArmyField } from "./armyField.js";
+import { normalizeArmyObjectives } from "../../runtime/armyObjectives.js";
 import { ARMY_BLOCKADE_SUPPLY_SHARE, ARMY_SUPPLY_KM, seaPowerFor, suppliedAt } from "../../runtime/armyManoeuvre.js";
 import { runArmyBlockade } from "../../runtime/naval/armyBlockade.js";
 import { normalizeBlockades } from "../../runtime/naval/blockade.js";
@@ -876,6 +877,7 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], ci
     occupationOf,
     occupationsNow: () => occupations,
     eventDates,
+    objectives: normalizeArmyObjectives(world.armyObjectives),
     objectiveAfter: (army) => {
       const own = atWar(army);
       return own ? objectiveFor(own, null, own.enemyNames) : army.objective;

@@ -277,7 +277,7 @@ test("the world's battle list keeps only its newest records", () => {
 });
 
 test("orders are kept on the army, with the commander's reply, and survive the normalizer", () => {
-  assert.deepEqual([...ARMY_ORDER_TYPES].sort(), ["advance", "attack", "dig", "hold", "retreat", "seize"]);
+  assert.deepEqual([...ARMY_ORDER_TYPES].sort(), ["advance", "attack", "dig", "hold", "objective", "retreat", "seize"]);
   const army = prussian();
   const advancing = setArmyOrder(army, "advance", { lng: 8.5, lat: 50.1, placeName: "Reims" });
   assert.equal(advancing.order, "advance");
@@ -311,6 +311,13 @@ test("orders are kept on the army, with the commander's reply, and survive the n
   assert.equal(seizing.orderTarget, null);
   assert.equal(seizing.orderTargetArmyId, "");
   assert.match(seizing.orderReply, /seize/i);
+  // Take marked regions needs no target either; its commander answers.
+  const marking = setArmyOrder(seizing, "objective");
+  assert.equal(marking.order, "objective");
+  assert.equal(marking.marchTo, null);
+  assert.equal(marking.orderTarget, null);
+  assert.deepEqual(marking.route, []);
+  assert.match(marking.orderReply, /marked regions/i);
   // A routed army still answers, with a warning first.
   assert.match(commanderReply("hold", { status: "routed" }), /shaken/);
   assert.equal(commanderReply("dance", army), "");

@@ -25,6 +25,8 @@ import { warfareOf } from "../../runtime/warSettings.js";
 import { mapRing } from "../../../server/mapDistance.js";
 import { currentMapMeasure } from "../../runtime/mapMeasure.js";
 import { createOwnerRgbResolver, ownerDisplayCss } from "./ownerColors.js";
+import { syncUnitShipIcons, shipEraOf } from "./unitShipIcons.js";
+import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 
 export { shortUnitLabel };
 
@@ -147,8 +149,11 @@ const Units = () => {
   // references a renamed or custom-era polity's flag is found through.
   const { polityOverrides, worldState } = useWorldState();
   // In the "army" war style only the named army blocks show (ArmyLayer.jsx);
-  // the old unit counters stay hidden.
+  // the old unit counters stay hidden. Fleets are the exception: they are
+  // world units of type "naval" and have no army block, so they show as ships.
   const armyWar = warfareOf(worldState, "") === "army";
+  const gameDate = useRuntimeState("game", (game) => game?.gameDate || game?.startDate || "");
+  const shipEra = shipEraOf(gameDate);
   const resolveOwnerRgb = useMemo(
     () => createOwnerRgbResolver(colorMap, polityOverrides),
     [colorMap, polityOverrides],
@@ -165,6 +170,8 @@ const Units = () => {
   const startedRef = useRef(0);
   // ownerCode -> flag icon id, for owners whose flag is on the map right now.
   const flagIconsRef = useRef({});
+  // ownerCode -> ship icon id, for fleets whose ship is on the map right now.
+  const shipIconsRef = useRef({});
   // Where flags come from. Held in a ref rather than effect deps so a flag
   // arriving cannot tear down and restart the tween mid-glide.
   const flagSourcesRef = useRef({ customFlags: {}, polities: {} });
@@ -295,6 +302,10 @@ const Units = () => {
               status: unit.status,
               covert: unit.covert === true,
               glyph: TYPE_GLYPH[unit.type] ?? "I",
+              // A fleet is drawn as a ship in its owner's colour, never as a
+              // counter; `naval` tells the counter layers to stand down for it.
+              naval: String(unit.type ?? "").toLowerCase() === "naval",
+              shipIcon: shipIconsRef.current[unit.ownerCode] ?? "",
               // "" is how MapLibre spells "no icon" (ResolvedImage.fromString
               // returns null for it), so an owner whose flag has not loaded —
               // or has no flag at all — falls back to the type glyph.
@@ -362,6 +373,21 @@ const Units = () => {
           if (!rafRef.current) paint(1);
         },
       );
+      // Fleets get a ship icon in their owner's colour for the game's age.
+      const navalOwners = [...new Set(unitsRef.current
+        .filter((unit) => String(unit.type ?? "").toLowerCase() === "naval")
+        .map((unit) => unit.ownerCode)
+        .filter(Boolean))];
+      shipIconsRef.current = navalOwners.length
+        ? syncUnitShipIcons(
+          mapInstance,
+          navalOwners.map((ownerCode) => ({
+            ownerCode,
+            era: shipEra,
+            rgb: ownerDisplayCss(ownerRgbRef.current, ownerCode, UNOWNED_UNIT_COLOR),
+          })),
+        )
+        : {};
     };
     flagRefreshRef.current = () => {
       refreshFlagIcons();
@@ -370,8 +396,12 @@ const Units = () => {
 
     const sync = () => {
       // A formation that has gone to a battlefield is drawn there, among its
-      // troops (FrontLayers.jsx).
-      const next = armyWar ? [] : getUnits().filter((unit) => !isAtTheFront(unit));
+      // troops (FrontLayers.jsx). In the army war style only fleets remain on
+      // this layer: the named army blocks draw the land war.
+      const onMap = getUnits().filter((unit) => !isAtTheFront(unit));
+      const next = armyWar
+        ? onMap.filter((unit) => String(unit.type ?? "").toLowerCase() === "naval")
+        : onMap;
       unitsRef.current = next;
       setOrders(getPendingUnitOrders());
       refreshFlagIcons();
@@ -446,13 +476,15 @@ const Units = () => {
       stop();
       stopFronts();
     };
-  }, [map, armyWar]);
+  }, [map, armyWar, shipEra]);
 
   // Heading lines and station rings. Rebuilt only when the standing orders
   // change — they are static between turns, unlike the counters themselves.
   const orderData = useMemo(() => {
-    if (armyWar) return EMPTY_FEATURE_COLLECTION;
-    const units = new Map(unitsRef.current.map((unit) => [unit.id, unit]));
+    const shown = armyWar
+      ? unitsRef.current.filter((unit) => String(unit.type ?? "").toLowerCase() === "naval")
+      : unitsRef.current;
+    const units = new Map(shown.map((unit) => [unit.id, unit]));
     const features = [];
     for (const order of orders) {
       const unit = units.get(order.unitId);
@@ -521,6 +553,9 @@ const Units = () => {
           id="units-fill"
           beforeId={labelBeforeId}
           type="circle"
+          // A fleet with a ship icon is drawn by units-ships instead; a fleet
+          // whose ship could not be made keeps the old counter.
+          filter={["any", ["!=", ["get", "naval"], true], ["==", ["get", "shipIcon"], ""]]}
           paint={{
             // An unconfirmed contact draws smaller as well as fainter — it reads
             // as a report rather than an established presence. Built from
@@ -554,9 +589,31 @@ const Units = () => {
           }}
         />
         <Layer
+          id="units-ships"
+          beforeId={labelBeforeId}
+          type="symbol"
+          filter={["all", ["==", ["get", "naval"], true], ["!=", ["get", "shipIcon"], ""]]}
+          layout={{
+            "symbol-sort-key": ["-", ["get", "strength"]],
+            "icon-image": ["get", "shipIcon"],
+            "icon-size": ["interpolate", ["linear"], ["zoom"], 2, 0.78, 6, 0.98, 12, 1.22],
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
+          }}
+          paint={{
+            "icon-opacity": [
+              "case",
+              ["==", ["get", "status"], "pending"], 0.5,
+              ["get", "covert"], 0.6,
+              1,
+            ],
+          }}
+        />
+        <Layer
           id="units-icons"
           beforeId={labelBeforeId}
           type="symbol"
+          filter={["any", ["!=", ["get", "naval"], true], ["==", ["get", "shipIcon"], ""]]}
           layout={{
             "symbol-sort-key": ["-", ["get", "strength"]],
             // The owner's flag, cropped round to sit inside the counter. Empty
@@ -567,7 +624,8 @@ const Units = () => {
             "icon-size": FLAG_ICON_SIZE,
             "icon-allow-overlap": true,
             "icon-ignore-placement": true,
-            "text-field": ["case", ["==", ["get", "flagIcon"], ""], ["get", "glyph"], ""],
+            // A fleet drawn as a ship shows no type letter on top of it.
+            "text-field": ["case", ["all", ["==", ["get", "naval"], true], ["!=", ["get", "shipIcon"], ""]], "", ["==", ["get", "flagIcon"], ""], ["get", "glyph"], ""],
             "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
             "text-allow-overlap": true,
             "text-ignore-placement": true,

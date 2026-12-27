@@ -27,8 +27,8 @@ const DIVISION_WEIGHT = Object.freeze({
 });
 
 const ARMY_STATUSES = Object.freeze(["ready", "marching", "battle", "routed", "destroyed"]);
-export const ARMY_ORDER_TYPES = Object.freeze(["advance", "hold", "retreat", "dig", "attack", "seize"]);
-export const ORDER_LABELS = Object.freeze({ advance: "Advance", hold: "Hold position", retreat: "Retreat", dig: "Dig in", attack: "Attack", seize: "Seize towns and provinces" });
+export const ARMY_ORDER_TYPES = Object.freeze(["advance", "hold", "retreat", "dig", "attack", "seize", "objective"]);
+export const ORDER_LABELS = Object.freeze({ advance: "Advance", hold: "Hold position", retreat: "Retreat", dig: "Dig in", attack: "Attack", seize: "Seize towns and provinces", objective: "Take marked regions" });
 
 // How battle-hardened an army is, from its experience points. Each level above
 // Green adds a little to its fighting strength (armyStrength).
@@ -602,6 +602,7 @@ export const commanderReply = (orderType, army, context = {}) => {
   else if (type === "retreat") line = "We fall back to keep the army whole.";
   else if (type === "attack") line = `We march on ${target || "the enemy"}. They will not hold.`;
   else if (type === "seize") line = "We will seize the enemy's towns and provinces as we find them. We take no ground that a stronger force can hold against us.";
+  else if (type === "objective") line = "We march on the marked regions, one after another, and take each in turn. We will not dash ourselves on a stronger force.";
   else return "";
   if (text(army?.status).toLowerCase() === "routed") line = `The men are shaken, but it will be done. ${line}`;
   return line;

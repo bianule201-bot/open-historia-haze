@@ -9,6 +9,7 @@ import { battlefieldHeldClaimants } from "../../runtime/fronts/heldRegions.js";
 import { mapViewOf, projectionIsDefault, sheetBounds } from "../../../server/mapProjection.js";
 import { noteMapMeasure } from "../../runtime/mapMeasure.js";
 import { normalizeArmyBattles } from "../../runtime/armies.js";
+import { normalizeArmyObjectives } from "../../runtime/armyObjectives.js";
 
 // Map-facing world store — R5.0 event-driven edition.
 //
@@ -223,6 +224,9 @@ const deriveMapState = (state) => ({
   armyBattles: Array.isArray(state?.armyBattles) ? normalizeArmyBattles(state.armyBattles) : EMPTY_ARRAY,
   armyOccupations: Array.isArray(state?.armyOccupations) ? state.armyOccupations : EMPTY_ARRAY,
   armySieges: Array.isArray(state?.armySieges) ? state.armySieges : EMPTY_ARRAY,
+  // The player's marked regions: one shared list the armies with the
+  // "objective" order take (runtime/armyObjectives.js, ArmyLayer.jsx).
+  armyObjectives: Array.isArray(state?.armyObjectives) ? normalizeArmyObjectives(state.armyObjectives) : EMPTY_ARRAY,
   relations: Array.isArray(state?.relations) ? state.relations : EMPTY_ARRAY,
   agreements: Array.isArray(state?.agreements) ? state.agreements : EMPTY_ARRAY,
   // The scenario's region types (runtime/regionTypes.js), whose look the map
@@ -267,6 +271,7 @@ const sameMapState = (prev, next) =>
   prev.armyBattles === next.armyBattles &&
   prev.armyOccupations === next.armyOccupations &&
   prev.armySieges === next.armySieges &&
+  prev.armyObjectives === next.armyObjectives &&
   prev.relations === next.relations &&
   prev.agreements === next.agreements &&
   prev.regionTypes === next.regionTypes &&
@@ -317,6 +322,9 @@ const stabilizeMapStateReferences = (prev, next) => {
     armySieges: areEqualStructured(prev.armySieges, next.armySieges)
       ? prev.armySieges
       : next.armySieges,
+    armyObjectives: areEqualStructured(prev.armyObjectives, next.armyObjectives)
+      ? prev.armyObjectives
+      : next.armyObjectives,
     relations: areEqualStructured(prev.relations, next.relations)
       ? prev.relations
       : next.relations,
