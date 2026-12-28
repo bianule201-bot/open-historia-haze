@@ -150,6 +150,7 @@ import { compareGameDates, diffGameDays, normalizeGameDate } from "./gameDates.j
 import { normalizeBattlefields, withWarIdFrontsRenamed } from "./fronts/record.js";
 import { normalizeTransports } from "./fronts/transports.js";
 import { normalizeForces, renameInForces, withPartHandedOver, withoutPolityInForces } from "./forces/state.js";
+import { normalizeBattleSystemState } from "./battleSystem/state.js";
 import { normalizeForcesWarLog } from "./forces/warLog.js";
 import { WING_MISSIONS as UNIT_AIR_MISSIONS } from "./forces/wings.js";
 import { sharesHeld } from "./dividedRegions.js";
@@ -363,6 +364,10 @@ export const WORLD_DEFAULTS = {
   // armies and orders, the supply lines laid and the regions being occupied
   // (runtime/forces/state.js). Written by the forces engine and the war room.
   forces: null,
+  // The Battle System's own record (runtime/battleSystem/state.js): armies,
+  // wars, occupations, battles, intel, call-ups and a paused time skip. Null
+  // until the feature is used. The old machinery never reads or writes it.
+  battleSystem: null,
   // The transporters carrying troops to where their side holds no land
   // (fronts/transports.js): ordered, under way, and those that ended last turn.
   transports: [],
@@ -4854,6 +4859,9 @@ export const normalizeWorldState = (world) => {
     battlefields: normalizeBattlefields(nextWorld.battlefields),
     // (Read through its bounds once: a record already read is handed back as it is.)
     forces: normalizeForces(nextWorld.forces),
+    // Explicit (not left to the WORLD_DEFAULTS spread): the documented new-
+    // world-field trap. Null until the Battle System first writes it.
+    battleSystem: normalizeBattleSystemState(nextWorld.battleSystem),
     transports: normalizeTransports(nextWorld.transports),
     strikes: normalizeStrikes(nextWorld.strikes),
     seaBattles: normalizeSeaBattles(nextWorld.seaBattles),

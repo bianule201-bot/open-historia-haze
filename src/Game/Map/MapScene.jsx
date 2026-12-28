@@ -5,6 +5,7 @@ import Nations from "./Nations";
 import Cities from "./Cities";
 import MarkersLayer from "./MarkersLayer.jsx";
 import Units from "./Units";
+import BattleSystemLayers from "./BattleSystemLayers.jsx";
 import FrontLayers from "./FrontLayers.jsx";
 import WarRoomLayers from "./WarRoomLayers.jsx";
 import WarRoomMarks from "./WarRoomMarks.jsx";
@@ -182,6 +183,7 @@ const MapScene = ({ isGlobe = false }) => {
       <ForcesTools />
       <AirLayers />
       <Units />
+      <BattleSystemLayers />
       <FrostLayer />
       <GlobeEffects active={isGlobe} />
       <RegionPopup />

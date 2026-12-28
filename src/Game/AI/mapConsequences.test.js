@@ -201,9 +201,23 @@ test("the Scene's map check is asked only on the answer's word: the wiring", asy
     assert.match(body("sceneMapConsequences"), /\n\s+mapChanged,\n/);
     const review = body("runSceneReview");
     assert.match(review, /const runSceneReview = async \(\{ context, merged, signal, state, mapChanged = false \}\) => \{/);
-    assert.match(review, /const unitInput = mapChanged \? buildUnitDirectorInput\(/);
-    assert.match(review, /const territoryInput = mapChanged \? await buildTerritoryDirectorInput\(/);
+    assert.match(review, /const warDirectors = !battleSystemOn\(\);/);
+    assert.match(review, /const unitInput = mapChanged && warDirectors \? buildUnitDirectorInput\(/);
+    assert.match(review, /const territoryInput = mapChanged && warDirectors \? await buildTerritoryDirectorInput\(/);
     assert.match(review, /const structureInput = mapChanged \? buildStructureDirectorInput\(/);
+});
+
+test("with the Battle System on, the old war Directors are not asked but Structures still are", async () => {
+    let asked = 0;
+    const counting = async () => { asked += 1; return { payload: { eventOrders: [] } }; };
+    const { events, structureLinks } = await consequences({
+        warDirectors: false,
+        analyze: { units: counting, territory: counting, structures: structureAnswer },
+    });
+    assert.equal(asked, 0, "neither the old unit Director nor the old territory Director runs");
+    assert.equal(events[0].impacts.unitOps, undefined);
+    assert.equal(events[0].impacts.markerOps?.length, 1, "a Structure is not war machinery");
+    assert.deepEqual(structureLinks, []);
 });
 
 test("a Director whose answer is unavailable (a failed review) changes nothing", async () => {

@@ -301,6 +301,7 @@ import {
   withIntelligenceRating,
   withSocialPosts,
   POLL_RESULTS_FIELD,
+  withoutBattleSystemWarOps,
   withoutGroupOps,
   withoutForceOrders,
   withoutEspionage,
@@ -312,6 +313,9 @@ import { placeRostraLines, readSkipPollResults, readSkipPosts, rostraRefreshRule
 import { hasComments, readCommentsAnswer, rostraCommentsRules, withPostComments } from "../../runtime/rostraComments.js";
 import { knownPolityNames } from "../../runtime/countryInfoPanel.js";
 import { airOn, frontsOn, strategyNetOn, transportMediaOn, warPartsOffBlock } from "./frontsGate.js";
+import { BATTLE_SYSTEM_PROMPT_BLOCK, stripBattleSystemEventWarOps } from "../../runtime/battleSystem/instructions.js";
+import { applyTurnBattleSystem } from "../../runtime/battleSystem/apply.js";
+import { battleSystemOccupationWorldPatch } from "../../runtime/battleSystem/occupation.js";
 import { placeStrikes } from "./frontTurn.js";
 import { engineerLines } from "../../runtime/fronts/engineer.js";
 import { buildStaffLines } from "../../runtime/forces/engineer.js";
@@ -630,7 +634,7 @@ import { assertCampaignUnchanged, campaignChanged } from "../../runtime/campaign
 import { HELD_TURN_STALE_NOTE, heldTurnOutdated, mergeActionsAtCommit, restorePointProblem, restorePointsFor, storedActionsForMerge } from "../../runtime/turnCommit.js";
 import { restoredAlone } from "../../runtime/seatsLeftBehind.js";
 import { getLibraryState, readGameParkedTurn, removeGameParkedTurn, writeGameParkedTurn } from "../../runtime/library.js";
-import { getActivePlayerFocus, getActiveWorldDirection, idleDiplomacyChancePerMinute, isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
+import { battleSystemOn, getActivePlayerFocus, getActiveWorldDirection, idleDiplomacyChancePerMinute, isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
 import { describeIntervention, journalTurn, truncateTurn } from "./intervene.js";
 import { applyChatActionBatch, describeChatActionFeedback, normalizeChatAction } from "./chatActions.js";
 import { partitionInstitutionChatActions } from "./institutionChatActions.js";
@@ -3236,7 +3240,7 @@ const buildJumpStaticRules = async (variables = {}) => {
     variables?.foldedSkip ? FOLDED_SKIP_CONSEQUENCES : "",
     unitsOnTheMapBlock(game?.gameDate, eraSettingOf(world), armsOf(world, { era: eraOf(String(game?.gameDate ?? ""), eraSettingOf(world)), date: String(game?.gameDate ?? "") }).shipping.km),
     `[Military Feasibility]\n${MILITARY_FEASIBILITY}`,
-    forcesOn(world) ? TAKING_GROUND_FORCES_BLOCK : TAKING_GROUND_BLOCK,
+    battleSystemOn() ? BATTLE_SYSTEM_PROMPT_BLOCK : forcesOn(world) ? TAKING_GROUND_FORCES_BLOCK : TAKING_GROUND_BLOCK,
     // How the board is kept (projectsDirective.js): always, since the engine runs
     // it and an empty board is where the first projects are opened.
     `${JUMP_PROJECTS_RULES_HEADING}\n${buildJumpProjectsRules({ folded: Boolean(variables?.foldedSkip) && variables?.foldedBoard !== false })}`,
@@ -3280,12 +3284,17 @@ const forActiveFeatures = (tool, engine = warEngineOf(null)) => {
   const grouped = isActiveFeatureEnabled("groups") ? decided : withoutGroupOps(decided);
   const shown = withEventImpacts(withEventAudience(withoutFeaturesOff(grouped), hostingSharedGame()));
   const directed = engine?.forces ? shown : withoutForceOrders(shown);
+  // The Battle System is offered none of the old story war operations at all.
+  if (battleSystemOn()) return withoutBattleSystemWarOps(directed);
   if (!frontsOn()) return directed;
   return withWarFigures(engine?.battlefields ? withFrontOrders(directed) : directed);
 };
 // The land war a world is fought by: { forces, battlefields } (frontsGate.js forcesOn). Without a world (a task that
 // has none in hand), as a new game would be.
 function warEngineOf(world) {
+  // The Battle System teaches neither old order language: its own orders come
+  // in a later step, and until then the story is told not to send old ones.
+  if (battleSystemOn()) return { forces: false, battlefields: false };
   const forces = forcesOn(world);
   return { forces, battlefields: frontsOn() && !forces };
 }
@@ -3467,8 +3476,8 @@ ${pending}`);
   // Units on the map and taking ground: above, with the rules, where the
   // template has them (buildJumpStaticRules); here otherwise.
   if (!rulesAbove) {
-    blocks.push(unitsOnTheMapBlock(game?.gameDate, eraSettingOf(world), armsOf(world, { era: eraOf(String(game?.gameDate ?? ""), eraSettingOf(world)), date: String(game?.gameDate ?? "") }).shipping.km));
-    blocks.push(forcesOn(world) ? TAKING_GROUND_FORCES_BLOCK : TAKING_GROUND_BLOCK);
+    if (!battleSystemOn()) blocks.push(unitsOnTheMapBlock(game?.gameDate, eraSettingOf(world), armsOf(world, { era: eraOf(String(game?.gameDate ?? ""), eraSettingOf(world)), date: String(game?.gameDate ?? "") }).shipping.km));
+    blocks.push(battleSystemOn() ? BATTLE_SYSTEM_PROMPT_BLOCK : forcesOn(world) ? TAKING_GROUND_FORCES_BLOCK : TAKING_GROUND_BLOCK);
   }
 
   // A folded skip keeps the board itself (projectsDirective.js), unless its
@@ -9729,6 +9738,17 @@ const applySimulationResult = async ({
   // be used is dropped with a log line, and the rest of the answer stands.
   const flagTurn = await takeFlagWork(canonicalEventIdentity.events);
   const freshEvents = flagTurn.events;
+  // The Battle System owns armies and occupied ground. A model may still write
+  // the old operations; empty them before receipts, ledgers or the map see them,
+  // so the story cannot command a war the engine is meant to decide.
+  if (battleSystemOn()) {
+    const guarded = stripBattleSystemEventWarOps(freshEvents);
+    if (guarded.changed) {
+      freshEvents.splice(0, freshEvents.length, ...guarded.events);
+      logDebugEvent("turn", "Battle System: the story's old war operations were removed.", { removed: guarded.removed }, { verbose: true });
+      noteReceipt(receipt, "dropped", "Battle System: old troop, strike and land changes written by the story were removed.");
+    }
+  }
   assertActorActionReferences(normalizeActions(baseActions),freshEvents,baseGame,baseWorld);
   const authoredNativeOutcomes = remapNativeScriptedOutcomes(result.scriptedNativeOutcomes, canonicalEventIdentity.idMap);
   const resolvedSceneEventId = result.sceneArchive
@@ -9851,6 +9871,26 @@ const applySimulationResult = async ({
     onDay: (day, days) => phases?.enter("recordingWar", { detail: `day ${day} of ${days}` }),
   });
   if (turnForces) freshEvents.splice(0, freshEvents.length, ...turnForces.events);
+  // The Battle System's land war, while it is on: every ordered army marches
+  // day by day over its saved route. Null when off or without an army, so an
+  // OFF game reads nothing here and its world is unchanged.
+  const turnBattle = battleSystemOn()
+    ? await applyTurnBattleSystem({
+      baseWorld,
+      baseGame,
+      nextGame,
+      requestedDays: result.requestedDays,
+      loadRegions: createRenderedRegionsReader(),
+      loadCities: () => readJson(JSON_URLS.citiesGeojson, { defaultValue: null, clone: false }).catch(() => null),
+      mapKey: JSON_URLS.regionsGeojson,
+    }).catch((error) => {
+      console.warn("[battleSystem] this turn's marches could not be run; the armies stay where they stood.", error);
+      return null;
+    })
+    : null;
+  // Finished occupations hand the region's control and striped legal owner to
+  // the world's sparse region ledger; released land goes back to its owner.
+  const turnBattleWorld = turnBattle ? battleSystemOccupationWorldPatch(baseWorld, turnBattle) : null;
   // What the period's fleets did at sea (runtime/forces/naval.js): its battles, and the blockades pressed, with the
   // days the period covered, for the world to keep and the economies to pay.
   const turnSea = turnForces?.seas ? { ...turnForces.seas, days: turnForces.days, fromDate: normalizeString(baseGame?.gameDate) } : null;
@@ -9992,6 +10032,9 @@ const applySimulationResult = async ({
       // And the armies as the forces engine left them, with the lines as its fighting left them. (Its troops
       // are not on battlefields: an old save's are carried over once, and its battlefields let go.)
       ...(turnForces ? { forces: turnForces.forces, battlefields: [], fortifications: turnForces.fortifications, formerUnits: withTurnForces(baseWorld, turnForces).formerUnits, startingForces: null } : null),
+      // And the Battle System's armies as their marches left them.
+      ...(turnBattleWorld ?? null),
+      ...(turnBattle ? { battleSystem: turnBattle } : null),
       // And what each war came to in the run, for its after-action report when it ends (runtime/forces/warLog.js).
       ...(turnForces ? { forcesWarLog: logForcesWars(baseWorld?.forcesWarLog, { wars: baseWorld?.wars, result: turnForces, date: nextGame.gameDate }) } : null),
       // And the transporters as the run left them, with those the answer ordered.
@@ -18480,6 +18523,7 @@ const sceneMapConsequences = async ({ bundle, outcome, generation, mapChanged = 
     findPlaces: null,
     resolveControl: (containers) => resolveRegionControlOps(containers, bundle.world),
     battlefieldRegions: () => frontRegionTest(bundle.world),
+    warDirectors: !battleSystemOn(),
   });
   // The Board moves only when the review answered for it, which it is asked to
   // only when the Scene concerns an entry on it. The calendar never asks after
@@ -20387,7 +20431,10 @@ const runSceneReview = async ({ context, merged, signal, state, mapChanged = fal
   };
 
   // --- units ---
-  const unitInput = mapChanged ? buildUnitDirectorInput({ events: merged.events, world: bundle.world }) : null;
+  // With the Battle System on, the old unit and territory Directors have no
+  // war to direct: only Structures still come from these checks.
+  const warDirectors = !battleSystemOn();
+  const unitInput = mapChanged && warDirectors ? buildUnitDirectorInput({ events: merged.events, world: bundle.world }) : null;
   // Read once for both directors, and only when one of them has a job.
   let typeRules = null;
   const typeRulesOnce = async () => (typeRules ??= await regionTypeRulesFor(bundle.world));
@@ -20398,7 +20445,7 @@ const runSceneReview = async ({ context, merged, signal, state, mapChanged = fal
   }
 
   // --- territory ---
-  const territoryInput = mapChanged ? await buildTerritoryDirectorInput({ events: merged.events, world: bundle.world, findPlaces: placeReaderFor(bundle) }) : null;
+  const territoryInput = mapChanged && warDirectors ? await buildTerritoryDirectorInput({ events: merged.events, world: bundle.world, findPlaces: placeReaderFor(bundle) }) : null;
   if (territoryInput) {
     reasons.push(`${territoryInput.candidates.length} event(s) may change who holds land`);
     await addJob({ key: "territory", taskKey: "territoryDirector", title: "occupied and disputed land", instruction: TERRITORY_DIRECTOR_INSTRUCTION },
@@ -20652,6 +20699,8 @@ const finishTimelineJump = async ({ context, signal, state }) => {
     resolveControl: (containers) => resolveRegionControlOps(containers, bundle.world),
     // A region on a battlefield is the front engine's to decide (frontApply.js).
     battlefieldRegions: () => frontRegionTest(bundle.world),
+    // The Battle System's own engine owns armies and occupied ground.
+    warDirectors: !battleSystemOn(),
     // The player's Cancel, handed on to each director (mapConsequences.js):
     // a cancelled skip ends here, not as a turn written without its checks.
     signal,

@@ -1,0 +1,45 @@
+/* Battle System army markers: drawn over the map, never taking its pointer. */
+.oh-bs-markers{position:absolute;inset:0;z-index:5;overflow:hidden;pointer-events:none;font-family:inherit;line-height:1}
+.oh-bs-marker{position:absolute;display:grid;justify-items:center;gap:2px;transform:translate(-50%,-50%);min-width:0;color:#fff}
+.oh-bs-blocks{display:flex;align-items:center;gap:2px;padding:2px 3px;border-radius:3px;background:rgba(5,8,13,.72);border:1px solid rgba(255,255,255,.24);box-shadow:0 2px 5px rgba(0,0,0,.45)}
+.oh-bs-block{display:block;width:15px;height:11px;border:1px solid rgba(5,8,13,.9);background:var(--oh-bs-color);border-radius:1px}
+.oh-bs-infantry{background:var(--oh-bs-color)}
+.oh-bs-cavalry{position:relative;overflow:hidden}
+.oh-bs-cavalry::after{content:"";position:absolute;left:50%;top:-3px;width:2px;height:17px;background:rgba(5,8,13,.92);transform:translateX(-50%) rotate(38deg)}
+.oh-bs-gun{display:inline-flex;align-items:center;justify-content:center;width:16px;height:13px;border:1px solid rgba(5,8,13,.9);border-radius:2px;background:rgba(5,8,13,.72)}
+.oh-bs-gun svg{width:12px;height:8px;display:block;fill:var(--oh-bs-color);stroke:var(--oh-bs-color);stroke-width:1.25;stroke-linecap:round;stroke-linejoin:round}
+.oh-bs-count{padding:1px 4px;border-radius:3px;border:1px solid rgba(255,255,255,.22);background:rgba(5,8,13,.82);color:#fff;font-size:10.5px;font-weight:800;letter-spacing:.01em;text-shadow:0 1px 1px #000;white-space:nowrap}
+.oh-bs-morale{width:34px;height:4px;border-radius:3px;border:1px solid rgba(0,0,0,.75);background:rgba(5,8,13,.82);overflow:hidden}
+.oh-bs-morale i{display:block;height:100%;background:var(--oh-bs-color);min-width:2px}
+.oh-bs-state{padding:1px 4px;border-radius:3px;background:rgba(5,8,13,.86);border:1px solid rgba(255,255,255,.2);color:#ffd24a;font-size:8.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+.oh-bs-marker.is-retreating .oh-bs-state{color:#ff9b9b}
+.oh-bs-supply{padding:1px 4px;border-radius:3px;background:rgba(5,8,13,.86);border:1px solid rgba(255,255,255,.2);color:#ffb86b;font-size:8.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+.oh-bs-marker.is-supply-short .oh-bs-supply{color:#ffd24a}
+.oh-bs-marker.is-supply-starving .oh-bs-supply{color:#ff9b6b}
+.oh-bs-marker.is-supply-cutoff .oh-bs-supply{color:#ff7b7b;border-color:rgba(255,123,123,.6)}
+.oh-bs-marker.is-marching .oh-bs-blocks{border-color:#ffd24a}
+.oh-bs-marker.is-retreating .oh-bs-blocks{border-color:#ff8b8b}
+.oh-bs-badge{display:inline-flex;align-items:center;gap:3px;padding:2px 5px 2px 3px;border-radius:11px;border:2px solid var(--oh-bs-color);background:rgba(5,8,13,.85);color:#fff;font-size:10px;font-weight:800;white-space:nowrap;box-shadow:0 2px 4px rgba(0,0,0,.45)}
+.oh-bs-badge-dot{display:block;width:8px;height:8px;border-radius:50%;background:var(--oh-bs-color)}
+.oh-bs-state-compact{font-size:7.5px;padding:0 3px}
+.oh-bs-marker.is-foreign .oh-bs-count,.oh-bs-marker.is-foreign .oh-bs-badge{border-style:dashed}
+@media (prefers-reduced-motion:no-preference){.oh-bs-marker.is-marching .oh-bs-state{animation:oh-bs-march 1.4s ease-in-out infinite}.oh-bs-marker.is-retreating .oh-bs-state{animation:oh-bs-retreat 1.4s ease-in-out infinite}}
+@keyframes oh-bs-march{50%{border-color:#ffd24a}}
+@keyframes oh-bs-retreat{50%{opacity:.65}}
+/* A battle already fought: a small crossed-swords pin, and its result card. */
+.oh-bs-battle-pin{position:absolute;z-index:7;display:flex;align-items:center;justify-content:center;width:27px;height:27px;padding:0;transform:translate(-50%,-50%);border:2px solid #ffd8c9;border-radius:50%;background:#7d1d1f;box-shadow:0 2px 6px rgba(0,0,0,.55);cursor:pointer;pointer-events:auto}
+.oh-bs-battle-pin svg{display:block;width:17px;height:17px;fill:none;stroke:#fff4e6;stroke-width:1.9;stroke-linecap:round}
+.oh-bs-battle-pin:hover,.oh-bs-battle-pin.is-picked{background:#a72729;border-color:#fff}
+.oh-bs-battle-pin:focus-visible{outline:2px solid #ffd24a;outline-offset:2px}
+.oh-bs-battle-card{position:absolute;z-index:9;display:grid;gap:5px;width:260px;max-width:calc(100% - 24px);padding:10px 11px;transform:translate(18px,-50%);border:1px solid rgba(255,214,160,.5);border-radius:8px;background:#1c1615;box-shadow:0 10px 28px rgba(0,0,0,.62);color:#f5eee2;pointer-events:auto;font-family:inherit;line-height:1.3}
+.oh-bs-battle-card.is-left{transform:translate(calc(-100% - 18px),-50%)}
+.oh-bs-battle-card.is-compact{width:auto;transform:none}
+.oh-bs-battle-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.oh-bs-battle-title{font-family:Georgia,"Times New Roman",serif;font-size:15px;font-weight:600;line-height:1.2}
+.oh-bs-battle-close{flex:none;width:24px;height:24px;padding:0;border:1px solid rgba(255,255,255,.2);border-radius:4px;background:rgba(255,255,255,.06);color:#f5eee2;font-size:16px;line-height:1;cursor:pointer}
+.oh-bs-battle-close:hover{background:rgba(255,255,255,.14)}
+.oh-bs-battle-date{font-size:11px;color:rgba(245,238,226,.62)}
+.oh-bs-battle-result{font-size:12px;font-weight:700;color:#ffd7a1}
+.oh-bs-battle-see{justify-self:start;margin-top:3px;padding:7px 12px;min-height:34px;border:1px solid #d2353d;border-radius:4px;background:#b3212a;color:#fff;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.oh-bs-battle-see:hover{background:#c82a34}
+.oh-bs-battle-see:focus-visible,.oh-bs-battle-close:focus-visible{outline:2px solid #ffd24a;outline-offset:2px}

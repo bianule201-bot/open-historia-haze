@@ -10,6 +10,7 @@ import {
   resolveFeatures,
 } from "../../runtime/gameFeatures.js";
 import { reviewScriptedEvents } from "../AI/worldDirection.js";
+import { battleSystemToggleBlock } from "../../runtime/battleSystem/gate.js";
 
 const IGNORED_LINE_REASONS = {
   "no-date": "No date at the start of this line (YYYY-MM-DD), so it is ignored.",
@@ -81,13 +82,23 @@ const FeaturesSectionEditor = ({ kind, features, scenarioFeatures, world, scenar
     onChange(next);
   };
 
-  const choice = (active) => ({
+  const choice = (active, disabled = false) => ({
     ...styles.actionButtonStyle,
     background: active ? "rgba(0,0,0,0.42)" : "rgba(255,255,255,0.04)",
     borderColor: active ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.1)",
+    cursor: disabled ? "not-allowed" : "pointer",
     minHeight: touch ? undefined : "2rem",
+    opacity: disabled ? 0.45 : 1,
     padding: "0 0.7rem",
   });
+
+  // Battle System is the one switch with a rule about when it may move: only
+  // a game in its era and at peace may enter it, and only once its live armies
+  // and occupations are gone may a game leave it. `current` is what the game
+  // effectively plays with now; a button's target is what pressing it would set.
+  const switchBlock = (definition, target) => (definition.key === "battleSystem"
+    ? battleSystemToggleBlock({ world, date: currentDate, target, current: effective[definition.key].enabled })
+    : "");
 
   return (
     <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "18px", marginBottom: "0.95rem", padding: "0.9rem" }}>
@@ -103,6 +114,10 @@ const FeaturesSectionEditor = ({ kind, features, scenarioFeatures, world, scenar
             ? (effective[definition.key].enabled ? "on" : "off")
             : override.enabled === undefined ? "default" : override.enabled ? "on" : "off";
           const scenarioSays = base[definition.key].enabled ? "On" : "Off";
+          const defaultBlock = switchBlock(definition, base[definition.key].enabled);
+          const onBlock = switchBlock(definition, true);
+          const offBlock = switchBlock(definition, false);
+          const shownBlock = effective[definition.key].enabled ? offBlock : onBlock;
           return (
             <div key={definition.key} style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "14px", padding: "0.72rem 0.78rem" }}>
               <div style={{ alignItems: "flex-start", display: "flex", flexWrap: "wrap", gap: "0.6rem", justifyContent: "space-between" }}>
@@ -114,15 +129,18 @@ const FeaturesSectionEditor = ({ kind, features, scenarioFeatures, world, scenar
                 {definition.toggleable !== false && (
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
                   {isGame && (
-                    <button type="button" className="oh-tap-row" style={choice(enabledState === "default")} onClick={() => setFeature(definition.key, { enabled: undefined })}>
+                    <button type="button" className="oh-tap-row" disabled={Boolean(defaultBlock)} title={defaultBlock || undefined} style={choice(enabledState === "default", Boolean(defaultBlock))} onClick={() => setFeature(definition.key, { enabled: undefined })}>
                       Scenario default ({scenarioSays})
                     </button>
                   )}
-                  <button type="button" className="oh-tap-row" style={choice(enabledState === "on")} onClick={() => setFeature(definition.key, { enabled: true })}>On</button>
-                  <button type="button" className="oh-tap-row" style={choice(enabledState === "off")} onClick={() => setFeature(definition.key, { enabled: false })}>Off</button>
+                  <button type="button" className="oh-tap-row" disabled={Boolean(onBlock)} title={onBlock || undefined} style={choice(enabledState === "on", Boolean(onBlock))} onClick={() => setFeature(definition.key, { enabled: true })}>On</button>
+                  <button type="button" className="oh-tap-row" disabled={Boolean(offBlock)} title={offBlock || undefined} style={choice(enabledState === "off", Boolean(offBlock))} onClick={() => setFeature(definition.key, { enabled: false })}>Off</button>
                 </div>
                 )}
               </div>
+              {definition.key === "battleSystem" && shownBlock && (
+                <div role="note" style={{ color: "#fde68a", fontSize: "0.74rem", lineHeight: 1.45, marginTop: "0.5rem" }}>{shownBlock}</div>
+              )}
               {definition.settings.length > 0 && (
                 <div style={{ display: "grid", gap: "0.6rem", marginTop: "0.6rem" }}>
                   {definition.settings.filter(setting=>!setting.hidden&&(!settingKeys||settingKeys.includes(setting.key))).map((setting) => {

@@ -97,6 +97,19 @@ export const FEATURE_DEFINITIONS = Object.freeze([
       }),
     ]),
   }),
+  // The Battle System (src/runtime/battleSystem/): a new land-war engine. It is
+  // the one feature that ships off by default (defaultEnabled: false), so an
+  // older scenario that has never heard of it keeps the game it always had.
+  // When on, every old war path is switched off at its own gate: the Wars
+  // feature, the War Room, old unit and aircraft operations, and the story's
+  // captures and land transfers. Diplomacy, economy and story stay.
+  Object.freeze({
+    key: "battleSystem",
+    label: "Battle System",
+    defaultEnabled: false,
+    description: "Land wars fought by the Battle System: armies with orders, day-by-day marches, supply, scouting, battles, retreats and occupation, all decided by the game. On: the old land, air and sea war controls are off, and the story cannot move troops or land. Diplomacy, economy and story stay. Off: the game is unchanged. Only for games dated 1500 to 1849.",
+    settings: Object.freeze([]),
+  }),
   // Rostra, the social network (src/runtime/socialFeed.js, src/Game/GameUI/social.jsx):
   // "make sure the social media feature is disableable in the scenario editor"
   // (the owner, 2026-11-02). It costs no request either way: the posts ride in
@@ -542,7 +555,8 @@ const readEntry = (entry, definition = null) => {
   return { ...read, [legacy]: readBoolean(read.enabled) };
 };
 
-// The built-in defaults: everything on, every setting at its default.
+// The built-in defaults: every feature at its default (on unless its definition
+// says defaultEnabled: false), every setting at its default.
 export const featureDefaults = () => normalizeFeatureSettings(null);
 
 // A scenario's configuration, made complete: every feature and every setting
@@ -552,8 +566,10 @@ export const normalizeFeatureSettings = (raw) => {
   const settings = {};
   for (const definition of FEATURE_DEFINITIONS) {
     const entry = readEntry(source[definition.key], definition);
-    // A feature with no on/off is always on, whatever an older save stored.
-    const resolved = { enabled: definition.toggleable === false ? true : readBoolean(entry.enabled) ?? true };
+    // A feature with no on/off is always on, whatever an older save stored. A
+    // feature that ships off (defaultEnabled: false) stays off until the
+    // scenario or the game explicitly turns it on.
+    const resolved = { enabled: definition.toggleable === false ? true : readBoolean(entry.enabled) ?? definition.defaultEnabled !== false };
     for (const setting of definition.settings) {
       resolved[setting.key] = readSetting(entry[setting.key], setting) ?? setting.defaultValue;
     }

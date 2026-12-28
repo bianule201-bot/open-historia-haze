@@ -22,11 +22,12 @@ const groups = featureDefaults().groups;
 const fronts = featureDefaults().fronts;
 const pregameHistory = featureDefaults().pregameHistory;
 const socialMedia = featureDefaults().socialMedia;
+const battleSystem = featureDefaults().battleSystem;
 
-test("the defaults switch every feature on with its settings at their defaults", () => {
+test("the defaults switch each feature to its own default with its settings at their defaults", () => {
   const defaults = featureDefaults();
   for (const definition of FEATURE_DEFINITIONS) {
-    assert.equal(defaults[definition.key].enabled, true, definition.key);
+    assert.equal(defaults[definition.key].enabled, definition.defaultEnabled !== false, definition.key);
     for (const setting of definition.settings) {
       assert.equal(defaults[definition.key][setting.key], setting.defaultValue, `${definition.key}.${setting.key}`);
     }
@@ -45,6 +46,7 @@ test("a scenario's configuration is made complete, with malformed values replace
     idleDiplomacy: { enabled: true, averageMinutes: 8 },
     groups,
     fronts,
+    battleSystem,
     socialMedia,
     pregameHistory,
     worldDirection,
@@ -56,6 +58,7 @@ test("a scenario's configuration is made complete, with malformed values replace
     idleDiplomacy: { enabled: true, averageMinutes: 720 },
     groups,
     fronts,
+    battleSystem,
     socialMedia,
     pregameHistory,
     worldDirection,
@@ -76,6 +79,21 @@ test("pre-game history is on by default, scenario-controlled, and game-overridab
     true,
     "a game can deliberately override its scenario like every other toggleable feature",
   );
+});
+
+test("the Battle System ships off and is turned on only by an explicit choice", () => {
+  const definition = FEATURE_DEFINITIONS.find((entry) => entry.key === "battleSystem");
+  assert.ok(definition, "the Features editor needs a definition for the switch");
+  assert.equal(definition.label, "Battle System");
+  assert.equal(definition.defaultEnabled, false);
+  assert.deepEqual(definition.settings, []);
+  assert.equal(featureDefaults().battleSystem.enabled, false);
+  assert.equal(normalizeFeatureSettings({ espionage: false }).battleSystem.enabled, false, "an older scenario keeps the old war game");
+  assert.equal(resolveFeatures({}, {}).battleSystem.enabled, false);
+  assert.equal(resolveFeatures({ battleSystem: { enabled: true } }, {}).battleSystem.enabled, true, "a scenario may choose it");
+  assert.equal(resolveFeatures({}, { battleSystem: { enabled: true } }).battleSystem.enabled, true, "a game may choose it for itself");
+  assert.equal(resolveFeatures({ battleSystem: { enabled: true } }, { battleSystem: { enabled: false } }).battleSystem.enabled, false);
+  assert.equal(normalizeFeatureOverrides({ battleSystem: { enabled: "maybe" } }).battleSystem, undefined);
 });
 
 test("a game's overrides keep only what it set", () => {

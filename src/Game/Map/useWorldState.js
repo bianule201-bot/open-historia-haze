@@ -218,6 +218,8 @@ const deriveMapState = (state) => ({
     const groups = normalizeGroups(state.groups);
     return { groups, groupAreas: normalizeGroupAreas(state.groupAreas, groups) };
   })(),
+  // The Battle System's saved armies and ground; null when the feature is unused.
+  battleSystem: state?.battleSystem ?? null,
   markers: Array.isArray(state?.markers) ? state.markers : EMPTY_MARKERS,
   puppets: Array.isArray(state?.puppets) ? state.puppets : EMPTY_ARRAY,
   wars: Array.isArray(state?.wars) ? state.wars : EMPTY_ARRAY,
@@ -265,6 +267,7 @@ const sameMapState = (prev, next) =>
   prev.labelTextColor === next.labelTextColor &&
   prev.regionOwnershipOverrides === next.regionOwnershipOverrides &&
   prev.regionClaimants === next.regionClaimants &&
+  prev.battleSystem === next.battleSystem &&
   prev.markers === next.markers &&
   prev.puppets === next.puppets &&
   prev.wars === next.wars &&
@@ -302,6 +305,9 @@ const stabilizeMapStateReferences = (prev, next) => {
     polityOverrides: areEqualStructured(prev.polityOverrides, next.polityOverrides)
       ? prev.polityOverrides
       : next.polityOverrides,
+    battleSystem: areEqualStructured(prev.battleSystem, next.battleSystem)
+      ? prev.battleSystem
+      : next.battleSystem,
     markers: areEqualStructured(prev.markers, next.markers)
       ? prev.markers
       : next.markers,

@@ -3,14 +3,15 @@ import React from "react";
 import {FEATURE_DEFINITIONS,normalizeFeatureSettings} from "../../runtime/gameFeatures.js";
 import {uiString} from "../../runtime/translator.js";
 import {patchScenarioFeatureDraft} from "./scriptedEventAuthoring.js";
+import {battleSystemToggleBlock} from "../../runtime/battleSystem/gate.js";
 import {NumericControl} from "./DesignerMilitaryControls.jsx";
 import {simulationGroups,simulationTransportAvailability} from "./designerSimulation.js";
 import "./designerSimulation.css";
 
 const definitions=new Map(FEATURE_DEFINITIONS.map(def=>[def.key,def]));
 const onOff=value=>uiString(value?"On":"Off");
-function Toggle({label,description,value,onChange,busy,note}){
- return <div className="oh-sim-toggle"><div><strong>{label}</strong>{description&&<p>{description}</p>}{note&&<small className="oh-sim-note">{note}</small>}</div><button type="button" className="oh-sim-switch" role="switch" aria-label={uiString(label)} aria-checked={value} disabled={busy} onClick={()=>onChange(!value)}><i/></button></div>;
+function Toggle({label,description,value,onChange,busy,note,disabled=false,title=""}){
+ return <div className="oh-sim-toggle"><div><strong>{label}</strong>{description&&<p>{description}</p>}{note&&<small className="oh-sim-note">{note}</small>}</div><button type="button" className="oh-sim-switch" role="switch" aria-label={uiString(label)} aria-checked={value} disabled={busy||disabled} title={title||undefined} onClick={()=>onChange(!value)}><i/></button></div>;
 }
 function GroupGlyph({kind}){
  return <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -23,12 +24,18 @@ function groupSummary(group,features,form){
  if(group.id==="economy")return [["Projects funding basis",uiString(form.projectFundingMode==="nonmonetary"?"Non-monetary time and effort":"Estimated national GDP allowance")]];
  return group.keys.map(key=>{const def=definitions.get(key),choice=def.settings.find(s=>s.type==="choice");return [def.label,def.toggleable!==false&&!features[key].enabled?onOff(false):choice?uiString(choice.options.find(o=>o.value===features[key][choice.key])?.label??"Not set"):onOff(features[key].enabled)];});
 }
-function Feature({definition,features,raw,patch,busy,onWorld,onPrompts}){
+function Feature({definition,features,raw,patch,busy,onWorld,onPrompts,world,currentDate}){
  const value=features[definition.key],set=(key,next)=>patch(definition.key,{[key]:next});
  const transport=simulationTransportAvailability(features);
+ // Battle System is the one switch with a rule about when it may move: only a
+ // peace in 1500-1849 may enter it, and only once its live work is gone may a
+ // game leave it. `current` is the scenario's current setting; the switch
+ // would move it to the opposite state.
+ const switchBlock=definition.key==="battleSystem"?battleSystemToggleBlock({world,date:currentDate,target:!value.enabled,current:value.enabled}):"";
  return <section className="oh-ad-card oh-sim-feature">
   <header><div><h2>{definition.label}</h2><p>{definition.description}</p></div></header>
-  {definition.toggleable!==false&&<Toggle label={definition.label} value={value.enabled} busy={busy} onChange={next=>set("enabled",next)}/>}
+  {definition.toggleable!==false&&<Toggle label={definition.label} value={value.enabled} busy={busy} disabled={Boolean(switchBlock)} title={switchBlock} onChange={next=>set("enabled",next)}/>}
+  {switchBlock&&<p className="oh-sim-note oh-sim-block" role="note">{switchBlock}</p>}
   {definition.toggleable!==false&&!value.enabled&&definition.settings.length>0&&<p className="oh-sim-note">These settings are retained while the feature is off.</p>}
   {definition.settings.filter(setting=>!setting.hidden).map(setting=>{
    const label=setting.label,v=value[setting.key];
@@ -47,13 +54,13 @@ function Feature({definition,features,raw,patch,busy,onWorld,onPrompts}){
   {definition.key==="worldDirection"&&<button type="button" className="oh-ad-link" disabled={busy} onClick={onPrompts}>Open Rules &amp; AI <span aria-hidden="true">&#8594;</span></button>}
  </section>;
 }
-export default function DesignerSimulationWorkspace({form,onChange,busy,onWorld,onWarfare,onStatistics,onPrompts,onStartingConditions,onHistory,selected}){
+export default function DesignerSimulationWorkspace({form,onChange,busy,onWorld,onWarfare,onStatistics,onPrompts,onStartingConditions,onHistory,selected,world={},currentDate=""}){
  const features=normalizeFeatureSettings(form.features),groups=simulationGroups(),group=groups.find(g=>g.id===selected)??groups[0];
  const patch=(key,fields)=>onChange("features",patchScenarioFeatureDraft(form.features,key,fields));
  return <div className="oh-sim-layout oh-sim">
    <div className="oh-sim-centre" key={group.id}>
      <header className="oh-sim-detail-heading"><GroupGlyph kind={group.id}/><div><h1>{group.title}</h1><p>{group.description}</p></div></header>
-     {group.keys.map(key=><Feature key={key} definition={definitions.get(key)} features={features} raw={form.features} patch={patch} busy={busy} onWorld={onWorld} onPrompts={onPrompts}/>)}
+     {group.keys.map(key=><Feature key={key} definition={definitions.get(key)} features={features} raw={form.features} patch={patch} busy={busy} onWorld={onWorld} onPrompts={onPrompts} world={world} currentDate={currentDate}/>)}
      {group.id==="economy"&&<section className="oh-ad-card oh-sim-feature"><header><div><h2>Projects funding basis</h2><p>GDP allowance is an estimate, not treasury cash. Non-monetary scenarios advance projects by time and capacity without recording financial payments; no GDP is required.</p></div></header><div className="oh-sim-options">{[["gdp-proxy","Estimated national GDP allowance"],["nonmonetary","Non-monetary time and effort"]].map(([value,label])=><button key={value} type="button" aria-pressed={(form.projectFundingMode||"gdp-proxy")===value} disabled={busy} onClick={()=>onChange("projectFundingMode",value)}>{label}</button>)}</div><button className="oh-ad-link" type="button" disabled={busy} onClick={onStatistics}>Open Statistics <span aria-hidden="true">&#8594;</span></button></section>}
      {group.id==="military"&&<section className="oh-ad-card oh-sim-related"><div><strong>Warfare rules</strong></div><button className="oh-ad-link" type="button" disabled={busy} onClick={onWarfare}>Open warfare rules <span aria-hidden="true">&#8594;</span></button></section>}
      {group.id==="campaign"&&<section className="oh-ad-card oh-sim-related"><div><strong>Starting history</strong><p>Author the opening chronology and canonical facts in World.</p></div><button className="oh-ad-link" type="button" disabled={busy} onClick={onHistory}>Open pre-history <span aria-hidden="true">&#8594;</span></button></section>}

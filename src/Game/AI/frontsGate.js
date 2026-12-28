@@ -5,6 +5,12 @@
 // no battlefield opens, and land war is the formations and control operations
 // it was before.
 //
+// The Battle System (key "battleSystem") sits above all of them: while it is on,
+// activeWars() answers every part off and activeTransportMedia() answers [],
+// so frontsOn, airOn, naviesOn, transportMediaOn, forcesAllowed and forcesOn all
+// close without a second switch in each engine. The Battle System's own engine
+// then owns the land war.
+//
 // A feature a build does not list reads as ON everywhere else
 // (isFeatureEnabled answers true for a key it has never heard of), which is
 // right for a feature that was removed and wrong for one a build does not
@@ -12,7 +18,7 @@
 // whose FEATURE_DEFINITIONS has no "fronts", fronts are off.
 
 import { FRONT_PACE_SHARE } from "../../runtime/fronts/constants.js";
-import { FEATURE_KEYS, activeTransportMedia, activeWars, getActiveFeatures } from "../../runtime/gameFeatures.js";
+import { FEATURE_KEYS, activeTransportMedia, activeWars, battleSystemOn, getActiveFeatures } from "../../runtime/gameFeatures.js";
 
 export const FRONTS_FEATURE = "fronts";
 
@@ -61,6 +67,9 @@ export const airTransportOn = () => transportMediaOn().includes("air");
 // leaves out what it writes of them all the same (gameState.js applyUnitOpBatch for aircraft; runtime/forces/storyOrders.js
 // and forcesApply.js for fleets).
 export const warPartsOffBlock = () => {
+  // The Battle System block already tells the model not to write the old air
+  // and sea war at all; the [Wars] line "tell its wars on land" would contradict it.
+  if (battleSystemOn()) return "";
   const off = [airOn() ? "" : "air units", naviesOn() ? "" : "navies"].filter(Boolean);
   if (off.length === 0) return "";
   const raise = [airOn() ? "" : "aircraft in unitOps", naviesOn() ? "" : "fleets in force lines"].filter(Boolean).join(" or ");

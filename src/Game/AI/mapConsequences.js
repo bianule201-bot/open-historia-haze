@@ -76,6 +76,9 @@ const withoutHints = (events) => asArray(events).map((event) => {
 // `battlefieldRegions`: in a game that fights its land wars on battlefields,
 // how the territory Director learns which regions are the front engine's to
 // decide (nativeTerritoryDirector.js); null everywhere else.
+// `warDirectors`: false with the Battle System on, whose own engine owns armies
+// and occupied ground. The unit and territory Directors are then not asked at
+// all; Structures and the Board still are.
 // -> { events, structureLinks }
 export const applyMapConsequences = async ({
     events = [],
@@ -86,6 +89,7 @@ export const applyMapConsequences = async ({
     findPlaces = null,
     resolveControl = async () => {},
     battlefieldRegions = null,
+    warDirectors = true,
     signal = null,
 } = {}) => {
     let current = asArray(events);
@@ -99,7 +103,7 @@ export const applyMapConsequences = async ({
     };
     const asking = (analyser) => (input) => analyser(input, current);
 
-    if (typeof analyze.units === "function") {
+    if (warDirectors && typeof analyze.units === "function") {
         try {
             current = await directGeneratedUnitOps({ events: current, game, world, signal, analyzeBatch: asking(analyze.units) });
         } catch (error) {
@@ -109,7 +113,7 @@ export const applyMapConsequences = async ({
 
     // Occupation only: the territory Director never invents a legal transfer. Land
     // a Scene trades by agreement arrives on the Scene outcome itself.
-    if (typeof analyze.territory === "function") {
+    if (warDirectors && typeof analyze.territory === "function") {
         try {
             const marked = await directGeneratedTerritoryOps({ events: current, world, findPlaces, signal, battlefieldRegions, analyzeBatch: asking(analyze.territory) });
             await resolveControl(marked.map((event, index) => ({ event, impacts: event?.impacts, path: `$.events[${index}].impacts` })));

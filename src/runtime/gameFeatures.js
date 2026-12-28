@@ -98,11 +98,18 @@ export const getActiveWorldDirection = () => worldDirectionOf(current());
 // the scenario's default under this game's own choice. Always a level.
 export const getActivePlayerFocus = () => playerFocusOf(current());
 
+// The Battle System feature ships off. Only an explicit true turns it on; an
+// unknown key or an older scenario must never start it by accident.
+export const battleSystemOn = () => current()?.battleSystem?.enabled === true;
+
 // What of its wars this game fights itself: { battlefields, air, navies } (the Wars feature).
-export const activeWars = () => warsOf(current());
+// With the Battle System on, all of that is off: its own engine, not the old
+// one beside it, decides when and how a war is fought.
+export const activeWars = () => (battleSystemOn() ? { battlefields: false, air: false, navies: false } : warsOf(current()));
 
 // What may carry troops in this game: "sea", "land" and "air", less what the Wars feature switched off.
-export const activeTransportMedia = () => transportMediaOf(current());
+// The Battle System moves armies over land only; old transports are not offered.
+export const activeTransportMedia = () => (battleSystemOn() ? [] : transportMediaOf(current()));
 
 // How Rostra is drawn in this game: "phone", "newspaper", "scroll" or "tablet" (the Social media feature).
 export const useRostraLook = () => rostraLookOf(useActiveFeatures());

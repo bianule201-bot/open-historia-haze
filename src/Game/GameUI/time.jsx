@@ -570,6 +570,22 @@ const buildTurnRecord = ({ entry, index, history, eventLookup, game }) => {
 
 // A copy, because this is the running game's own world and
 // applyEventImpactsToWorld is handed a snapshot everywhere else.
+// The Battle System's land war and occupied-ground ledger belong to the turn
+// just landed, not to the pre-jump staged base. Carry them into a staged map
+// preview so army markers and battle pins move when the skip lands, without
+// waiting for the reveal to finish or the page to reload.
+const withLiveBattleSlice = (staged, live) => {
+    if (!staged || !live?.battleSystem) return staged;
+    return {
+        ...staged,
+        battleSystem: live.battleSystem,
+        regionOwnershipOverrides: live.regionOwnershipOverrides,
+        regionSovereigntyOverrides: live.regionSovereigntyOverrides,
+        regionClaimants: live.regionClaimants,
+        settledRegionClaims: live.settledRegionClaims,
+    };
+};
+
 const cloneWorldForStaging = (world) => {
     if (!world || typeof world !== "object") return null;
     try {
@@ -2976,6 +2992,13 @@ const DateWidget = ({
         if (!gameData || days == null || isLoading || jumpAbortRef.current) {
             return;
         }
+        // A Battle System pause waits for the player's answer in the war panel;
+        // a skip would advance the calendar without moving the armies.
+        if (worldState?.battleSystem?.pendingSkip) {
+            setPanel("skip");
+            setError("Your skip is paused in the War panel. Resume it or settle there before skipping time.");
+            return;
+        }
         // A shared game's rounds are the host's (multiplayer/): each ends on the
         // host's timer, or sooner when enough players are ready.
         if (inSharedGame()) {
@@ -4089,7 +4112,7 @@ const DateWidget = ({
                         motion: { originDate: liveTurnRecord.fromDate || "", round: liveTurnRecord.round || 0, tick: 0 },
                         world: liveStageBase,
                     });
-                    setWorldStateOverride(livePreview);
+                    setWorldStateOverride(withLiveBattleSlice(livePreview, worldState));
                     // The orders of the same moment, so a patrol's ring and a
                     // march's heading move with their units (unitsController.js).
                     setUnitsOverride(livePreview.units ?? [], livePreview.pendingUnitOrders ?? []);
@@ -4151,7 +4174,7 @@ const DateWidget = ({
             },
             world: base,
         });
-        setWorldStateOverride(stagedWorld);
+        setWorldStateOverride(withLiveBattleSlice(stagedWorld, worldState));
         setUnitsOverride(stagedWorld.units ?? [], stagedWorld.pendingUnitOrders ?? []);
         // The battlefields as they stood at the event being read: the map
         // plays the days since the event before it, so the troops are seen
@@ -4161,7 +4184,7 @@ const DateWidget = ({
             revealed[revealed.length - 1]?.date,
             revealed.length > 1 ? revealed[revealed.length - 2]?.date : record.fromDate,
         ));
-    }, [foreseen, latestTurnRecord, liveStageBase, liveTurnRecord, olderTurnRecord, openPanel, skipInFlight, stagedBase, totalVisibleEvents, visibleEventCount, archiveMode]);
+    }, [foreseen, latestTurnRecord, liveStageBase, liveTurnRecord, olderTurnRecord, openPanel, skipInFlight, stagedBase, totalVisibleEvents, visibleEventCount, archiveMode, worldState]);
 
     // Never leave a stale override behind when this widget unmounts.
     useEffect(

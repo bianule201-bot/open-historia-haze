@@ -54,6 +54,28 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-battle-system",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "alpha",
+    banners: [
+      {
+        title: "The Battle System: war, peace and steady battle replays",
+        items: [
+          "The Battle System now runs a war from the first march to the peace table. A new war panel shows the goal, war support, allies, armies, call-ups and the demands of peace.",
+          "When a time skip pauses for a threat, the war panel now opens and says why. It shows how many days are left and offers to resume. You can change army orders first, or choose fight or surrender when surrounded.",
+          "Calling allies asks each ally once per war. A second call no longer drains trust or takes the ally off your side, and the ally's answer is shown. A marching army now says Marching in the war panel instead of Ready.",
+          "Peace may annex, return or trade land. Occupied land costs fewer war points than land never taken, and a capital costs more. Demands above a fair share anger other countries, and at 0 war support a country must accept. The war panel now lets you pick annex, return or trade for occupied land, choose regions to give back in a trade, see the cost and whether the enemy will accept, and confirm a settled peace with its terms.",
+          "On the built-in map, city data now marks each country's capital and region population, so capital peace costs, capital war-support loss and the AI's defence of its capital work there.",
+          "You can invite a country that is not yet in the war to join your side. A skip no longer starts while a Battle System pause waits for your answer, and army markers and battle pins update as soon as a skip lands.",
+          "Allies follow a shared target by their trust: full allies join, limited allies hold, and wavering allies refuse. Refusing costs trust, and you never command an ally's armies.",
+          "Countries nobody plays move by four priorities: defend the capital, rescue a cut-off army, attack an enemy known to be weaker, otherwise gather and feed.",
+          "Battle replays are calmer and easier to read. Every block starts in its pre-arranged place on the field, with more infantry than cavalry and more cavalry than artillery, and the fight moves at a steady pace.",
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-memory-fix",
     kind: "minor",
     date: "2026-12-27",

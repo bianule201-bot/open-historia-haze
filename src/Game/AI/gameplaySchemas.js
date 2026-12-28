@@ -4198,6 +4198,15 @@ export const withoutEspionage = (tool) => pruneTool(tool, {
   drop: (field, owner) => ESPIONAGE_FIELDS.has(field) || (field === "intelligence" && owner === "polityChanges"),
 });
 
+// The Battle System on: the story is offered no old war operation in its tool.
+// The same fields are removed from any answer by stripBattleSystemEventWarOps
+// (runtime/battleSystem/instructions.js), so a model that writes them anyway
+// changes nothing.
+const BATTLE_SYSTEM_WAR_FIELDS = new Set(["forces", "regionControlOps", "regionTransfers", "strikes", "unitOps"]);
+export const withoutBattleSystemWarOps = (tool) => pruneTool(tool, {
+  drop: (field, owner) => owner === "impacts" && BATTLE_SYSTEM_WAR_FIELDS.has(field),
+});
+
 // Air units off (the Wars feature): the world's units are air wings, so nothing is raised or moved by unit
 // operations; only the unit director keeps them, for a story's ship (its eventOrders).
 export const withWarParts = (tool, { air = true } = {}) => (air ? tool : pruneTool(tool, {

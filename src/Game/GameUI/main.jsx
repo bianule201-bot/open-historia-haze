@@ -128,6 +128,13 @@ const LazyCountryPanel = lazy(() =>
 const LazyAfterActionReports = lazy(() =>
   import("./afterAction.jsx").then((module) => ({ default: module.AfterActionReports })),
 );
+// The Battle System battle replay (BattleReplay.jsx): opened from a battle pin on the map with "See on map".
+const LazyBattleReplay = lazy(() =>
+  import("./BattleReplay.jsx").then((module) => ({ default: module.default })),
+);
+const LazyBattleSystemWarPanel = lazy(() =>
+  import("./BattleSystemWarPanel.jsx").then((module) => ({ default: module.default })),
+);
 const LazyWarRoomPanel = lazy(() =>
   import("./warRoom.jsx").then((module) => ({ default: module.WarRoomPanel })),
 );
@@ -1065,6 +1072,12 @@ const Main = ({
       )}
       <Suspense fallback={null}>
         <LazyAfterActionReports />
+      </Suspense>
+      <Suspense fallback={null}>
+        <LazyBattleReplay />
+      </Suspense>
+      <Suspense fallback={null}>
+        <LazyBattleSystemWarPanel />
       </Suspense>
       <Suspense fallback={null}>
         {shouldLoadWarRoom && forcesRoom && (
