@@ -20,6 +20,7 @@ import {
   upkeepSummary,
 } from "./economy.js";
 import { occupationIsCompleted } from "./occupation.js";
+import { battleSystemEra } from "./era.js";
 
 const S = BATTLE_SYSTEM_SETTINGS;
 const ARMS = ["infantry", "cavalry", "artillery"];
@@ -72,12 +73,14 @@ export const mobilisationPlan = ({
   rate = "professional",
   mix = S.mobilisation.defaultMix,
   graph = null,
+  date = "",
+  era = null,
 } = {}) => {
   const who = clean(owner);
   const chosenRate = BATTLE_SYSTEM_MOBILISATION_RATES.includes(rate) ? rate : "professional";
   const shares = mixSharesOf(mix);
   const current = normalizeBattleSystemState(state) ?? normalizeBattleSystemState({});
-  const upkeep = upkeepSummary(world, current, who, { graph, mix: shares });
+  const upkeep = upkeepSummary(world, current, who, { graph, mix: shares, date, era });
   const economy = upkeep.economy;
   const rateValue = number(S.mobilisation.rates[chosenRate], S.mobilisation.rates.professional);
   const populationLimit = Math.floor(economy.population * rateValue);
@@ -150,7 +153,7 @@ export const setMobilisationOrder = (state, {
     const occupied = current.occupations.some((row) => occupationIsCompleted(row) && sameName(row.occupier, who) && row.regionId === city);
     if (!local && !occupied) return { ok: false, reason: "cityNotOwned", state, order: null, cost: 0, plan: null };
   }
-  const plan = mobilisationPlan({ world, state: current, owner: who, rate, mix, graph });
+  const plan = mobilisationPlan({ world, state: current, owner: who, rate, mix, graph, date: day });
   if (plan.available <= 0) return { ok: false, reason: "noMen", state, order: null, cost: 0, plan };
   if (ordered > plan.available) return { ok: false, reason: "overLimit", state, order: null, cost: 0, plan };
   const mixCounts = mixMenFor(ordered, mix);
@@ -344,6 +347,111 @@ export const advanceMobilisations = ({
   }
 
   return { mobilisations: orders, armies: nextArmies, arrivals, recovered };
+};
+
+const ownerCityOf = (graph, owner) => {
+  if (!graph || !Array.isArray(graph.ids)) return "";
+  const own = graph.ids.filter((id) => sameName(graph.regionOf?.(id)?.owner, owner));
+  return own.find((id) => graph.regionOf?.(id)?.capital === true) ?? own[0] ?? "";
+};
+
+// When a war has belligerents with no force at all (a newly started war, or a
+// save from before this rule), raise part of what each can call up as a ready
+// army at its capital. The share of the limit and the era come from settings.
+// An owner who already has a live army or an arriving call-up is left alone.
+export const autoMobiliseForWars = (state, {
+  world = {},
+  wars = [],
+  date = "",
+  graph = null,
+} = {}) => {
+  const current = normalizeBattleSystemState(state);
+  if (!current) return current;
+  const day = clean(date, 40);
+  const active = (Array.isArray(wars) ? wars : []).filter((war) => war && clean(war.id) && fold(war.status || "active") !== "ended");
+  if (active.length === 0) return current;
+  const era = battleSystemEra(world ?? {}, day);
+  const share = Math.max(0.01, Math.min(1, number(era?.warStartShare, 0.3)));
+  const owners = [];
+  for (const war of active) {
+    for (const name of [...(Array.isArray(war.sideA) ? war.sideA : []), ...(Array.isArray(war.sideB) ? war.sideB : [])]) {
+      const owner = clean(name);
+      if (owner && !owners.some((seen) => sameName(seen, owner))) owners.push(owner);
+    }
+  }
+  if (owners.length === 0) return current;
+  let next = current;
+  for (const owner of owners) {
+    const hasArmy = next.armies.some((army) => !GONE.has(army.status) && sameName(army.owner, owner) && armyMenTotal(army) > 0);
+    const hasOrder = next.mobilisations.some((order) => sameName(order.owner, owner) && (order.status === "arriving" || order.arrivedMen < order.orderedMen));
+    if (hasArmy || hasOrder) continue;
+    const cityId = ownerCityOf(graph, owner);
+    if (!cityId) continue;
+    const plan = mobilisationPlan({ world, state: next, owner, rate: "professional", mix: S.mobilisation.defaultMix, graph, date: day });
+    const available = Math.max(0, Math.floor(plan.available));
+    if (available <= 0) continue;
+    const orderedMen = Math.max(1, Math.min(available, Math.round(available * share)));
+    const mixCounts = mixMenFor(orderedMen, S.mobilisation.defaultMix);
+    let sequence = next.mobilisations.length + 1;
+    let orderId = `mob:${fold(owner)}:${day || "undated"}:${sequence}`;
+    while (next.mobilisations.some((order) => order.id === orderId)) {
+      sequence += 1;
+      orderId = `mob:${fold(owner)}:${day || "undated"}:${sequence}`;
+    }
+    let armySeq = next.armies.length + 1;
+    let armyId = `army:${fold(owner)}:${cityId}:${armySeq}`;
+    while (next.armies.some((army) => army.id === armyId)) {
+      armySeq += 1;
+      armyId = `army:${fold(owner)}:${cityId}:${armySeq}`;
+    }
+    const corps = ARMS.filter((kind) => mixCounts[kind] > 0).map((kind) => ({
+      id: `${armyId}:${kind}`,
+      kind,
+      regionId: cityId,
+      men: { infantry: kind === "infantry" ? mixCounts.infantry : 0, cavalry: kind === "cavalry" ? mixCounts.cavalry : 0, artillery: kind === "artillery" ? mixCounts.artillery : 0 },
+    }));
+    const order = {
+      id: orderId,
+      owner,
+      cityId,
+      rate: "professional",
+      mix: mixCounts,
+      orderedMen,
+      arrivedMen: orderedMen,
+      orderedDate: day,
+      lastArrivalDate: day,
+      status: "done",
+    };
+    const army = {
+      id: armyId,
+      owner,
+      name: `${owner} army`,
+      men: mixCounts,
+      morale: S.morale.start,
+      supply: "fed",
+      supplyRatio: 1,
+      cutOffDays: 0,
+      holdsUntilDate: "",
+      locationId: cityId,
+      targetId: "",
+      path: [],
+      marchProgress: 0,
+      lastMoveDate: day,
+      formation: "spread",
+      stance: "normal",
+      status: "ready",
+      corps,
+      createdDate: day,
+      peakMen: orderedMen,
+      lastRecoveryDate: day,
+    };
+    next = normalizeBattleSystemState({
+      ...next,
+      armies: [...next.armies, army],
+      mobilisations: [...next.mobilisations, order],
+    });
+  }
+  return next;
 };
 
 // Keep the saved Battle System war rows in step with the world's war ledger.

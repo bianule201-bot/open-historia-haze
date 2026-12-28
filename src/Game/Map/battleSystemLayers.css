@@ -17,6 +17,21 @@
 .oh-bs-marker.is-supply-short .oh-bs-supply{color:#ffd24a}
 .oh-bs-marker.is-supply-starving .oh-bs-supply{color:#ff9b6b}
 .oh-bs-marker.is-supply-cutoff .oh-bs-supply{color:#ff7b7b;border-color:rgba(255,123,123,.6)}
+/* Era models: the same army block reads as a medieval shield wall, a
+   gunpowder line, a late-gunpowder square or a modern vehicle group. */
+.oh-bs-marker.is-era-medieval .oh-bs-blocks{background:rgba(28,19,12,.82);border-color:rgba(255,224,178,.34)}
+.oh-bs-marker.is-era-medieval .oh-bs-block{width:13px;height:13px;border-radius:50% 50% 2px 2px}
+.oh-bs-marker.is-era-medieval .oh-bs-cavalry::after{transform:translateX(-50%) rotate(38deg)}
+.oh-bs-marker.is-era-laterGunpowder .oh-bs-blocks{border-radius:2px;border-color:rgba(214,224,235,.34)}
+.oh-bs-marker.is-era-laterGunpowder .oh-bs-block{width:16px;height:10px;box-shadow:inset 0 -3px 0 rgba(5,8,13,.35)}
+.oh-bs-marker.is-era-modern .oh-bs-blocks{gap:3px;padding:3px 4px;border-radius:6px;background:rgba(18,24,30,.84);border-color:rgba(180,214,240,.38)}
+.oh-bs-marker.is-era-modern .oh-bs-block{width:14px;height:12px;border-radius:6px;box-shadow:inset 0 0 0 2px rgba(5,8,13,.28)}
+.oh-bs-marker.is-era-modern .oh-bs-cavalry::after{width:2px;height:12px;transform:translateX(-50%) rotate(28deg)}
+.oh-bs-marker.is-era-modern .oh-bs-gun{border-radius:4px;background:rgba(18,24,30,.84);padding:1px}
+.oh-bs-marker.is-era-modern .oh-bs-badge{border-radius:5px;padding:2px 6px 2px 4px}
+.oh-bs-marker.is-era-modern .oh-bs-badge-dot{width:10px;height:7px;border-radius:2px;box-shadow:inset 0 -2px 0 rgba(5,8,13,.35)}
+.oh-bs-marker.is-era-medieval .oh-bs-badge-dot{border-radius:1px;transform:rotate(45deg)}
+.oh-bs-marker.is-era-medieval .oh-bs-gun{border-radius:2px;background:rgba(28,19,12,.82)}
 .oh-bs-marker.is-marching .oh-bs-blocks{border-color:#ffd24a}
 .oh-bs-marker.is-retreating .oh-bs-blocks{border-color:#ff8b8b}
 .oh-bs-badge{display:inline-flex;align-items:center;gap:3px;padding:2px 5px 2px 3px;border-radius:11px;border:2px solid var(--oh-bs-color);background:rgba(5,8,13,.85);color:#fff;font-size:10px;font-weight:800;white-space:nowrap;box-shadow:0 2px 4px rgba(0,0,0,.45)}

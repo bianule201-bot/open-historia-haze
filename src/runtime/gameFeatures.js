@@ -111,5 +111,12 @@ export const activeWars = () => (battleSystemOn() ? { battlefields: false, air: 
 // The Battle System moves armies over land only; old transports are not offered.
 export const activeTransportMedia = () => (battleSystemOn() ? [] : transportMediaOf(current()));
 
+// Whether the Battle System is on, as a live value for map layers that must
+// stand down while it draws its own armies.
+export const useBattleSystemOn = () => {
+  useActiveFeatures();
+  return battleSystemOn();
+};
+
 // How Rostra is drawn in this game: "phone", "newspaper", "scroll" or "tablet" (the Social media feature).
 export const useRostraLook = () => rostraLookOf(useActiveFeatures());

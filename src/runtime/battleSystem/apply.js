@@ -58,7 +58,7 @@ export const applyTurnBattleSystem = async ({
   mapKey = "",
 } = {}) => {
   const state = normalizeBattleSystemState(baseWorld?.battleSystem);
-  if (!state || state.armies.length === 0) return state;
+  if (!state) return state;
   // A pause waits for the player's new orders and an explicit resume.
   if (state.pendingSkip) return state;
   const startDate = clean(baseGame?.gameDate, 40);
@@ -68,6 +68,12 @@ export const applyTurnBattleSystem = async ({
     requestedDays,
   });
   if (days <= 0) return state;
+  const wars = Array.isArray(baseWorld?.wars) ? baseWorld.wars : [];
+  const activeWar = wars.some((war) => war && clean(war.id) && String(war.status || "active").toLowerCase() !== "ended");
+  // No army and no war: nothing for the Battle System to do. An active war with
+  // no army raises the belligerents' opening call-up, so the map is read for it.
+  if (state.armies.length === 0 && !activeWar) return state;
+  const warMobilisation = state.armies.length === 0 && activeWar;
 
   const mergedGround = { ...(state.ground ?? {}), ...(ground && typeof ground === "object" ? ground : {}) };
   const marching = state.armies.some(armyIsMarching);
@@ -79,7 +85,6 @@ export const applyTurnBattleSystem = async ({
   const occupationWork = state.occupations.length > 0 || (Boolean(clean(mapKey, 800)) && activeArmies);
   const spies = Array.isArray(baseWorld?.spies) ? baseWorld.spies : [];
   const viewers = intelViewersFor(baseGame, state);
-  const wars = Array.isArray(baseWorld?.wars) ? baseWorld.wars : [];
   const playerOwners = clean(baseGame?.country) ? [clean(baseGame.country)] : [];
   const cacheKey = cacheKeyFor({
     mapKey,
@@ -90,7 +95,7 @@ export const applyTurnBattleSystem = async ({
   });
   let graph = cacheKey && graphCache.key === cacheKey ? graphCache.graph : null;
 
-  if (!marching && !occupationWork) {
+  if (!marching && !occupationWork && !warMobilisation) {
     // No army is marching and no occupation needs the map: do not read it.
     // Use the cached graph when there is one; otherwise food capacity and
     // map-free intel still update.
@@ -102,6 +107,7 @@ export const applyTurnBattleSystem = async ({
       viewers,
       wars,
       playerOwners,
+      world: baseWorld,
     });
   }
 
@@ -134,5 +140,6 @@ export const applyTurnBattleSystem = async ({
     viewers,
     wars,
     playerOwners,
+    world: baseWorld,
   });
 };

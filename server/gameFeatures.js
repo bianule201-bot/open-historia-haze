@@ -107,7 +107,7 @@ export const FEATURE_DEFINITIONS = Object.freeze([
     key: "battleSystem",
     label: "Battle System",
     defaultEnabled: false,
-    description: "Land wars fought by the Battle System: armies with orders, day-by-day marches, supply, scouting, battles, retreats and occupation, all decided by the game. On: the old land, air and sea war controls are off, and the story cannot move troops or land. Diplomacy, economy and story stay. Off: the game is unchanged. Only for games dated 1500 to 1849.",
+    description: "Land wars fought by the Battle System: armies with orders, day-by-day marches, supply, scouting, battles, retreats and occupation, all decided by the game. On: the old land, air and sea war controls are off, and the story cannot move troops or land. Diplomacy, economy and story stay. Off: the game is unchanged. Works on any date; the game date or the scenario's Era setting picks the era's army models and war rules.",
     settings: Object.freeze([]),
   }),
   // Rostra, the social network (src/runtime/socialFeed.js, src/Game/GameUI/social.jsx):

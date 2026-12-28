@@ -26,6 +26,7 @@
 // every label; the troops above the cities and structures and just below the
 // unit counters.
 
+import { useBattleSystemOn } from "../../runtime/gameFeatures.js";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { getNationColors } from "../../runtime/assets.js";
@@ -261,7 +262,7 @@ const gridOf = (frame) => {
   return { cols: frame.cols, rows: frame.rows, colLngs, rowLats };
 };
 
-const FrontLayers = () => {
+const FrontLayersMap = () => {
   const { current: map } = useMap();
   const [colorMap, setColorMap] = useState({});
   // The pictures to declare, one a battlefield: [{ key, slot, canvas, coordinates }].
@@ -1295,5 +1296,9 @@ const FrontLayers = () => {
     </>
   );
 };
+
+// With the Battle System on, its own armies and battles are the only war
+// drawing: the old battlefields, their play-back and side counters stand down.
+const FrontLayers = () => (useBattleSystemOn() ? null : <FrontLayersMap />);
 
 export default FrontLayers;

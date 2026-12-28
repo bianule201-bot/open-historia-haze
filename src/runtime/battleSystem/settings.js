@@ -1,7 +1,8 @@
 /*! Open Historia — Battle System: the test values every rule reads © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-// One place for every number of the Battle System. The first era is 1500 to
-// 1849. Later eras get their own section here; the engine reads the values and
-// hard-codes none of them. All values are test values until play proves them.
+// One place for every number of the Battle System. The system works on every
+// date; the date (or the scenario's Era setting) picks one of four era models
+// and rule sets here. The engine reads the values and hard-codes none of them.
+// All values are test values until play proves them.
 //
 // Shares are fractions of one thing: a share of monthly income is 0.01 for one
 // percent. Times are in days unless the key says otherwise.
@@ -15,13 +16,29 @@ const deepFreeze = (value) => {
 export const BATTLE_SYSTEM_SETTINGS = deepFreeze({
   version: 1,
 
+  // Era models and the rules that differ by era. The index is
+  // runtime/unitMotion.js eraOf(date, eraSetting): 0 before 1500, 1 1500 to
+  // 1850, 2 1850 to 1945, 3 from 1945. The key names the map marker model.
   era: {
-    active: "1500-1849",
-    firstYear: 1500,
-    lastYear: 1849,
-    // A game that starts in the era keeps these settings when its date passes
-    // the last year. The engine never changes sides by itself mid-campaign.
-    keepWhenDatePassesLastYear: true,
+    active: "all dates",
+    eras: {
+      0: {
+        key: "medieval", label: "Before 1500", gdpPerCapita: 400,
+        warStartShare: 0.2, arrivalIntervalDays: 45, arrivalShareEveryInterval: 0.2,
+      },
+      1: {
+        key: "gunpowder", label: "1500 to 1850", gdpPerCapita: 700,
+        warStartShare: 0.3, arrivalIntervalDays: 30, arrivalShareEveryInterval: 0.2,
+      },
+      2: {
+        key: "laterGunpowder", label: "1850 to 1945", gdpPerCapita: 2000,
+        warStartShare: 0.35, arrivalIntervalDays: 21, arrivalShareEveryInterval: 0.25,
+      },
+      3: {
+        key: "modern", label: "From 1945", gdpPerCapita: 8000,
+        warStartShare: 0.5, arrivalIntervalDays: 14, arrivalShareEveryInterval: 0.25,
+      },
+    },
   },
 
   money: {

@@ -12,6 +12,7 @@
 import { BATTLE_SYSTEM_SETTINGS } from "./settings.js";
 import { battleSystemArmyMen, normalizeBattleSystemState } from "./state.js";
 import { battleSystemIntelFor } from "./intel.js";
+import { battleSystemEraKey } from "./era.js";
 
 const clean = (value, most = 160) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, most);
 const sameName = (one, other) => clean(one).toLowerCase() === clean(other).toLowerCase();
@@ -42,7 +43,7 @@ export const armyRangeText = (low, high, { compact = false } = {}) => {
 
 // Which blocks a zoomed-in army shows, and its state. `own` is false for a
 // foreign army, whose count is the scouting band in `intel` instead of men.
-export const armyMarkerModel = (army, { zoomedIn = true, own = true, intel = null } = {}) => {
+export const armyMarkerModel = (army, { zoomedIn = true, own = true, intel = null, era = "gunpowder" } = {}) => {
   const men = {
     infantry: Math.max(0, Math.round(Number(army?.men?.infantry) || 0)),
     cavalry: Math.max(0, Math.round(Number(army?.men?.cavalry) || 0)),
@@ -86,6 +87,7 @@ export const armyMarkerModel = (army, { zoomedIn = true, own = true, intel = nul
     status: clean(army?.status),
     marching,
     retreating,
+    era: clean(era) || "gunpowder",
   };
 };
 
@@ -96,9 +98,12 @@ export const battleSystemMarkers = (state, points, {
   zoomedIn = true,
   viewer = "",
   date = "",
+  world = null,
+  era = null,
 } = {}) => {
   const normalized = normalizeBattleSystemState(state);
   if (!normalized) return [];
+  const markerEra = battleSystemEraKey(world, date, era);
   const readPoint = (regionId) => {
     if (points && typeof points.get === "function") return points.get(regionId) ?? null;
     return points && typeof points === "object" ? points[regionId] ?? null : null;
@@ -119,7 +124,7 @@ export const battleSystemMarkers = (state, points, {
       date,
     });
     markers.push({
-      ...armyMarkerModel(army, { zoomedIn, own, intel }),
+      ...armyMarkerModel(army, { zoomedIn, own, intel, era: markerEra }),
       at: [lng, lat],
     });
   }

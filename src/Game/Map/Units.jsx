@@ -14,6 +14,7 @@
 // SEE a fleet probing your waters rather than having to infer it.
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useBattleSystemOn } from "../../runtime/gameFeatures.js";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { getNationColors, getNationFlags } from "../../runtime/assets.js";
 import { subscribeUnits, getUnits, getPendingUnitOrders, startUnitsSync } from "./unitsController.js";
@@ -122,7 +123,7 @@ const easeOutCubic = (t) => 1 - (1 - t) ** 3;
 const wrapLng = (lng) => ((((lng + 180) % 360) + 360) % 360) - 180;
 const deltaLng = (fromLng, toLng) => wrapLng(toLng - fromLng);
 
-const Units = () => {
+const UnitsMap = () => {
   const [colorMap, setColorMap] = useState({});
   const [orders, setOrders] = useState([]);
   const [unitList, setUnitList] = useState([]);
@@ -604,5 +605,9 @@ const Units = () => {
     </>
   );
 };
+
+// With the Battle System on, its own army markers replace the old unit
+// counters, so the numbered markers and their arrows are not drawn.
+const Units = () => (useBattleSystemOn() ? null : <UnitsMap />);
 
 export default Units;

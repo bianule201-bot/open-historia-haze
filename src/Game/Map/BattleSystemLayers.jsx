@@ -42,6 +42,7 @@ const BattleSystemLayers = () => {
   const { current: mapRef } = useMap();
   const map = mapRef?.getMap?.() ?? mapRef ?? null;
   const { battleSystem, polityOverrides } = useWorldState();
+  const warSettings = useRuntimeState("world", (value) => value?.warSettings ?? null);
   const player = useRuntimeState("game", selectCountry);
   const date = useRuntimeState("game", selectDate);
   const state = useMemo(() => normalizeBattleSystemState(battleSystem), [battleSystem]);
@@ -90,8 +91,8 @@ const BattleSystemLayers = () => {
   const screen = useMapScreen(map, armies.length > 0 || battles.length > 0);
   const zoomedIn = Boolean(map?.getZoom && map.getZoom() >= battleSystemMapZooms().zoomedInFromZoom);
   const markers = useMemo(
-    () => battleSystemMarkers(state, points, { zoomedIn, viewer: player, date }),
-    [state, points, zoomedIn, player, date],
+    () => battleSystemMarkers(state, points, { zoomedIn, viewer: player, date, world: { warSettings } }),
+    [state, points, zoomedIn, player, date, warSettings],
   );
   const pins = useMemo(
     () => battleReplayPins(battles, points, { most: 24 }),
@@ -119,6 +120,7 @@ const BattleSystemLayers = () => {
           marker.marching ? "is-marching" : "",
           marker.retreating ? "is-retreating" : "",
           marker.own && marker.supply ? `is-supply-${String(marker.supply).toLowerCase()}` : "",
+          marker.era ? `is-era-${marker.era}` : "",
         ].filter(Boolean).join(" ");
         return (
           <div
@@ -131,6 +133,7 @@ const BattleSystemLayers = () => {
             data-marker-style={marker.zoomedIn ? "blocks" : "badge"}
             data-intel-source={marker.intelSource}
             data-supply={marker.own ? marker.supply : "hidden"}
+            data-era={marker.era}
           >
             {marker.zoomedIn ? (
               <>
@@ -138,11 +141,25 @@ const BattleSystemLayers = () => {
                   {marker.arms.infantry && <i className="oh-bs-block oh-bs-infantry" data-arm="infantry" />}
                   {marker.arms.cavalry && <i className="oh-bs-block oh-bs-cavalry" data-arm="cavalry" />}
                   {marker.arms.artillery && (
-                    <span className="oh-bs-gun" data-arm="artillery">
-                      <svg viewBox="0 0 14 9" aria-hidden="true">
-                        <path d="M1 4.5h7M2 2.5h3.5M2 6.5h3.5M8.5 4.5l3-2v4z" />
-                      </svg>
-                    </span>
+                    marker.era === "medieval" ? (
+                      <span className="oh-bs-gun oh-bs-siege" data-arm="artillery">
+                        <svg viewBox="0 0 14 9" aria-hidden="true">
+                          <path d="M1 8h12M4 8L6 2.5l3 2.5M9 8V5M3 8l1-2.5M10 8l1-2.5" />
+                        </svg>
+                      </span>
+                    ) : marker.era === "modern" ? (
+                      <span className="oh-bs-gun oh-bs-vehicle" data-arm="artillery">
+                        <svg viewBox="0 0 14 9" aria-hidden="true">
+                          <path d="M1 6h12v2H1zM2 6V4h6v2M8 4l4-1v3M4 8v1M11 8v1" />
+                        </svg>
+                      </span>
+                    ) : (
+                      <span className="oh-bs-gun" data-arm="artillery">
+                        <svg viewBox="0 0 14 9" aria-hidden="true">
+                          <path d="M1 4.5h7M2 2.5h3.5M2 6.5h3.5M8.5 4.5l3-2v4z" />
+                        </svg>
+                      </span>
+                    )
                   )}
                 </div>
                 <div className="oh-bs-count">{marker.count}</div>

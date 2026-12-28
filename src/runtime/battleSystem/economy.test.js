@@ -113,3 +113,23 @@ test("upkeep and the money limit read monthly income and live armies", () => {
   assert.equal(noIncome.economy.monthlyIncome, 0);
   assert.equal(noIncome.moneyLimit, noIncome.existingMen, "with no known income no new men can be paid for");
 });
+
+test("a built-in game with no country sheet gets people from the map and income from its era", () => {
+  const cityMap = buildRegionGraph(map(), {
+    cities: {
+      type: "FeatureCollection",
+      features: [{ type: "Feature", properties: { city: "Paris", population: 4000000, capital: "primary" }, geometry: { type: "Point", coordinates: [10.5, 50.5] } }],
+    },
+  });
+  const state = { occupations: [] };
+  const gunpowder = economyForOwner({}, state, "France", { graph: cityMap, date: "1740-05-01" });
+  assert.equal(gunpowder.basePopulation, 4000000, "map city populations give the country its people");
+  assert.equal(gunpowder.monthlyIncome, Math.round((4000000 * S.era.eras[1].gdpPerCapita / 12) * 100) / 100);
+  const modern = economyForOwner({}, state, "France", { graph: cityMap, date: "2000-05-01" });
+  assert.ok(modern.monthlyIncome > gunpowder.monthlyIncome, "a later era pays more per head");
+
+  const distant = { polityOverrides: { Belgium: { population: 5000000 } }, warSettings: { era: 2 } };
+  const chosenEra = economyForOwner(distant, state, "Belgium", { date: "1740-01-01" });
+  assert.equal(chosenEra.basePopulation, 5000000);
+  assert.equal(chosenEra.monthlyIncome, Math.round((5000000 * S.era.eras[2].gdpPerCapita / 12) * 100) / 100, "the scenario Era setting overrides the date");
+});

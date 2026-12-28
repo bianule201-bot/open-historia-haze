@@ -10,6 +10,7 @@ import { buildRegionGraph } from "./graph.js";
 import { advanceBattleSystemDays } from "./movement.js";
 import {
   advanceMobilisations,
+  autoMobiliseForWars,
   cancelMobilisation,
   disbandArmy,
   mobilisationPlan,
@@ -46,6 +47,29 @@ const world = {
 const empty = () => normalizeBattleSystemState({});
 const skip = (state, { days = 1, startDate = "1740-01-01", wars = [] } = {}) => advanceBattleSystemDays(state, {
   days, startDate, graph, wars, playerOwners: [],
+});
+
+test("a war starts with part of what each belligerent can call up already in the field", () => {
+  const wars = [{ id: "war-1", title: "Austrian War", status: "active", sideA: ["France"], sideB: ["Austria"], startedDate: "1740-05-01" }];
+  const warWorld = { ...world, wars };
+  const raised = autoMobiliseForWars(empty(), { world: warWorld, wars, date: "1740-05-01", graph });
+  assert.equal(raised.armies.length, 2, "France and Austria each raise an opening army");
+  assert.equal(raised.mobilisations.length, 2);
+  const france = raised.armies.find((army) => army.owner === "France");
+  assert.equal(france.locationId, "F1");
+  assert.equal(france.status, "ready");
+  assert.equal(france.men.infantry + france.men.cavalry + france.men.artillery, 3000, "the gunpowder era raises 30% of the 10,000 limit");
+  assert.equal(raised.mobilisations.find((order) => order.owner === "France").status, "done");
+  const again = autoMobiliseForWars(raised, { world: warWorld, wars, date: "1740-05-02", graph });
+  assert.equal(again.armies.length, 2, "an owner who already has an army is left alone");
+  const modern = autoMobiliseForWars(empty(), { world: { ...warWorld, warSettings: { era: 3 } }, wars, date: "1740-05-01", graph });
+  const modernFrance = modern.armies.find((army) => army.owner === "France");
+  assert.equal(modernFrance.men.infantry + modernFrance.men.cavalry + modernFrance.men.artillery, 5000, "the modern era raises half the limit");
+
+  const skipped = advanceBattleSystemDays(empty(), {
+    days: 1, startDate: "1740-05-01", graph, wars, playerOwners: [], world: warWorld,
+  });
+  assert.equal(skipped.armies.length, 2, "a turn with an active war and no army still raises the opening armies");
 });
 
 test("the call-up limit is the lower of population x rate and what money can pay", () => {

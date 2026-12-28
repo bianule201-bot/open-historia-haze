@@ -53,7 +53,9 @@ test("markers are drawn in the map container with block, badge, owner colour, mo
   assert.match(layer, /className="oh-bs-badge"/);
   assert.match(layer, /uiString\("Retreating"\)/);
   assert.match(layer, /uiString\("Marching"\)/);
-  assert.match(layer, /battleSystemMarkers\(state, points, \{ zoomedIn, viewer: player, date \}\)/);
+  assert.match(layer, /battleSystemMarkers\(state, points, \{ zoomedIn, viewer: player, date, world: \{ warSettings \} \}\)/);
+  assert.match(layer, /is-era-\$\{marker\.era\}/, "the marker carries its era model class");
+  assert.match(layer, /data-era=\{marker\.era\}/);
   assert.match(layer, /useRuntimeState\("game", selectCountry\)/);
   assert.match(layer, /useRuntimeState\("game", selectDate\)/);
   assert.match(layer, /const SUPPLY_TEXT = \{ short: "Short", starving: "Starving", cutOff: "Cut off" \}/);
@@ -69,6 +71,9 @@ test("markers are drawn in the map container with block, badge, owner colour, mo
   assert.match(css, /\.oh-bs-badge/);
   assert.match(css, /\.oh-bs-supply/);
   assert.match(css, /\.oh-bs-marker\.is-foreign/);
+  assert.match(css, /\.oh-bs-marker\.is-era-medieval/);
+  assert.match(css, /\.oh-bs-marker\.is-era-laterGunpowder/);
+  assert.match(css, /\.oh-bs-marker\.is-era-modern/);
   assert.doesNotMatch(css, /gradient\(/i, "no gradients");
   assert.match(css, /prefers-reduced-motion:no-preference/);
   const catalog = JSON.parse(read("public/lang/catalog-en.json"));
@@ -76,4 +81,13 @@ test("markers are drawn in the map container with block, badge, owner colour, mo
     assert.ok(catalog.includes(text), `catalog lists "${text}"`);
   }
   assert.deepEqual(catalog, [...catalog].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)), "catalog stays sorted");
+});
+
+test("with the Battle System on, the old battlefields and numbered unit markers are not drawn", () => {
+  const fronts = read("src/Game/Map/FrontLayers.jsx");
+  assert.match(fronts, /useBattleSystemOn\(\) \? null : <FrontLayersMap \/>/);
+  assert.match(fronts, /const FrontLayersMap = \(\) =>/);
+  const units = read("src/Game/Map/Units.jsx");
+  assert.match(units, /useBattleSystemOn\(\) \? null : <UnitsMap \/>/);
+  assert.match(units, /const UnitsMap = \(\) =>/);
 });

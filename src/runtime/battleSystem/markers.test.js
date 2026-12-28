@@ -34,6 +34,17 @@ test("zoomed in, a marker shows the three arms of the block formation and the fu
   assert.deepEqual(onlyGuns.arms, { infantry: false, cavalry: false, artillery: true });
 });
 
+test("the era picks the army marker model from the date or the scenario Era setting", () => {
+  const state = { armies: [army()] };
+  const points = { F5: [10, 50] };
+  assert.equal(battleSystemMarkers(state, points, { date: "1400-01-01" })[0].era, "medieval");
+  assert.equal(battleSystemMarkers(state, points, { date: "1740-01-01" })[0].era, "gunpowder");
+  assert.equal(battleSystemMarkers(state, points, { date: "1900-01-01" })[0].era, "laterGunpowder");
+  assert.equal(battleSystemMarkers(state, points, { date: "2000-01-01" })[0].era, "modern");
+  assert.equal(battleSystemMarkers(state, points, { date: "1400-01-01", world: { warSettings: { era: 3 } } })[0].era, "modern", "the Era setting wins over the date");
+  assert.equal(battleSystemMarkers(state, points, { date: "2000-01-01", era: 0 })[0].era, "medieval", "an explicit era wins too");
+});
+
 test("zoomed out, a marker is a compact badge with a rounded count", () => {
   const model = armyMarkerModel(army({ men: { infantry: 8000, cavalry: 1000, artillery: 500 } }), { zoomedIn: false });
   assert.equal(model.zoomedIn, false);

@@ -6,11 +6,17 @@ import assert from "node:assert/strict";
 
 import { BATTLE_SYSTEM_SETTINGS as S } from "./settings.js";
 
-test("the first era is 1500-1849 and keeps its settings if a campaign passes 1850", () => {
-  assert.equal(S.era.active, "1500-1849");
-  assert.equal(S.era.firstYear, 1500);
-  assert.equal(S.era.lastYear, 1849);
-  assert.equal(S.era.keepWhenDatePassesLastYear, true);
+test("the Battle System has four era models for every date", () => {
+  assert.equal(S.era.active, "all dates");
+  assert.deepEqual(Object.keys(S.era.eras).map(Number), [0, 1, 2, 3]);
+  assert.deepEqual(Object.values(S.era.eras).map((era) => era.key), ["medieval", "gunpowder", "laterGunpowder", "modern"]);
+  for (const era of Object.values(S.era.eras)) {
+    assert.ok(era.gdpPerCapita > 0);
+    assert.ok(era.warStartShare > 0 && era.warStartShare <= 1);
+    assert.ok(era.arrivalIntervalDays > 0);
+    assert.ok(era.arrivalShareEveryInterval > 0 && era.arrivalShareEveryInterval <= 1);
+  }
+  assert.ok(S.era.eras[0].gdpPerCapita < S.era.eras[1].gdpPerCapita && S.era.eras[1].gdpPerCapita < S.era.eras[2].gdpPerCapita && S.era.eras[2].gdpPerCapita < S.era.eras[3].gdpPerCapita);
 });
 
 test("the approved army and mobilisation values are all in the one settings file", () => {

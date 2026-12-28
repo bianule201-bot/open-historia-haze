@@ -184,7 +184,7 @@ const BattleSystemWarPanel = () => {
       setSource(mapSource || null);
       setCities(citySource || null);
       setRegions(list);
-      setCityId((current) => current || list[0]?.id || "");
+      setCityId((current) => (current && list.some((row) => row.id === current) ? current : ""));
     });
     return () => { live = false; };
   }, [battleOn, country]);
@@ -280,10 +280,19 @@ const BattleSystemWarPanel = () => {
     : []), [model, selectedDemands]);
 
   const ownedRegions = useMemo(() => regions.filter((row) => {
-    const owner = world?.regionOwnershipOverrides?.[row.id] || row.owner;
+    const owner = world?.regionOwnershipOverrides?.[row.id] || graph?.regionOf?.(row.id)?.owner || row.owner;
     return String(owner).trim().toLowerCase() === String(country).trim().toLowerCase();
-  }), [regions, world?.regionOwnershipOverrides, country]);
-  const cityChoices = ownedRegions.length > 0 ? ownedRegions : regions;
+  }), [regions, world?.regionOwnershipOverrides, graph, country]);
+  // The capital comes first, then the other owned regions by name. This keeps
+  // a new call-up at home instead of at whichever foreign region sorts first.
+  const cityChoices = useMemo(() => {
+    const base = ownedRegions.length > 0 ? ownedRegions : regions;
+    return [...base].sort((one, other) => {
+      const capOne = graph?.regionOf?.(one.id)?.capital === true ? 0 : 1;
+      const capOther = graph?.regionOf?.(other.id)?.capital === true ? 0 : 1;
+      return capOne - capOther || String(one.name).localeCompare(String(other.name));
+    });
+  }, [ownedRegions, regions, graph]);
 
   const close = () => {
     rememberSeen(seenKey, warId);
@@ -385,9 +394,11 @@ const BattleSystemWarPanel = () => {
   const plan = model.plan;
   const pause = model.pause;
   const allCalled = model.alliesInfo.length > 0 && model.alliesInfo.every((ally) => ally.called);
-  const chosenCity = cityId || cityChoices[0]?.id || "";
+  const chosenCity = cityChoices.some((row) => row.id === cityId) ? cityId : (cityChoices[0]?.id || "");
   const requestedMen = Math.max(0, Math.round(Number(men) || 0));
   const cost = plan.raiseCostForMen(requestedMen);
+  const costPercent = plan.monthlyIncome > 0 ? (cost / plan.monthlyIncome) * 100 : 0;
+  const costPercentText = costPercent > 0 && costPercent < 1 ? String(Number(costPercent.toFixed(3))) : String(Math.round(costPercent));
   const canOrder = !busy && requestedMen > 0 && requestedMen <= plan.available && Boolean(chosenCity);
   const closeButton = (
     <>
@@ -644,7 +655,7 @@ const BattleSystemWarPanel = () => {
                   </fieldset>
                 </div>
                 <div className="oh-bw-cost">
-                  <span>{uiString("Cost")}: {uiString("{{amount}} of one month's income", { amount: grouped(plan.monthlyIncome > 0 ? (cost / plan.monthlyIncome) * 100 : 0) + "%" })}</span>
+                  <span>{uiString("Cost")}: {uiString("{{amount}} of one month's income", { amount: costPercentText + "%" })}</span>
                   <span>{uiString("Arrival")}: {uiString("20% every 30 days")}</span>
                 </div>
                 <button type="button" className="oh-bw-primary" disabled={!canOrder} onClick={() => run({ op: "mobilise", men: requestedMen, rate, mix: shares, cityId: chosenCity })}>

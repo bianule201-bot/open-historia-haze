@@ -15,7 +15,8 @@
 import { addGameDays, diffGameDays } from "../gameDates.js";
 import { BATTLE_SYSTEM_SETTINGS } from "./settings.js";
 import { applyDailySupply } from "./supply.js";
-import { advanceMobilisations, syncBattleSystemWars } from "./mobilisation.js";
+import { advanceMobilisations, autoMobiliseForWars, syncBattleSystemWars } from "./mobilisation.js";
+import { battleSystemEraMobilisation } from "./era.js";
 import { refreshBattleSystemIntel } from "./intel.js";
 import { addNotice, planDayBattles, resolveBattle, sideIsSurrounded } from "./battle.js";
 import { updateOccupations } from "./occupation.js";
@@ -470,6 +471,7 @@ const executeSkip = ({
   warDeclarations,
   allyCalls,
   battleStage = null,
+  world = null,
 }) => {
   let armies = state.armies.map(cloneArmy);
   let intel = state.intel;
@@ -479,6 +481,19 @@ const executeSkip = ({
   let mobilisations = state.mobilisations.map((order) => ({ ...order, mix: { ...order.mix } }));
   let warRows = syncBattleSystemWars(state, wars, { date: startDate })?.wars ?? state.wars;
   let allies = syncBattleSystemAllies(state, wars, { date: startDate })?.allies ?? state.allies;
+  if (world) {
+    // A belligerent with no force at all raises part of what it can call up as
+    // a ready army when a war is active, so the war starts with troops on the map.
+    const ledger = Array.isArray(wars) && wars.length > 0 ? wars : (Array.isArray(world?.wars) ? world.wars : []);
+    const auto = autoMobiliseForWars(
+      { ...state, armies, mobilisations, wars: warRows, allies },
+      { world, wars: ledger, date: startDate, graph },
+    );
+    if (auto) {
+      armies = auto.armies.map(cloneArmy);
+      mobilisations = auto.mobilisations.map((order) => ({ ...order, mix: { ...order.mix } }));
+    }
+  }
   const context = {
     current: { ...state, wars: warRows, allies },
     getWars: () => warRows,
@@ -660,7 +675,13 @@ const executeSkip = ({
     // resting armies also recover a little of their losses.
     if (mobilisations.some((order) => order.status === "arriving" || order.arrivedMen < order.orderedMen)
       || armies.some((army) => army.peakMen > battleSystemArmyMen(army))) {
-      const mob = advanceMobilisations({ mobilisations, armies, date: dayDate, graph });
+      const mob = advanceMobilisations({
+        mobilisations,
+        armies,
+        date: dayDate,
+        graph,
+        settings: { ...BATTLE_SYSTEM_SETTINGS, mobilisation: battleSystemEraMobilisation(world, dayDate) },
+      });
       mobilisations = mob.mobilisations;
       armies = mob.armies;
       for (const row of mob.arrivals) {
@@ -766,6 +787,7 @@ export const advanceBattleSystemDays = (state, {
   choices = {},
   warDeclarations = [],
   allyCalls = [],
+  world = null,
 } = {}) => {
   const current = normalizeBattleSystemState(state);
   if (!current) return null;
@@ -791,6 +813,7 @@ export const advanceBattleSystemDays = (state, {
     viewers,
     warDeclarations,
     allyCalls,
+    world,
   });
 };
 
@@ -809,6 +832,7 @@ export const resumeBattleSystemSkip = (state, {
   orders = [],
   warDeclarations = [],
   allyCalls = [],
+  world = null,
 } = {}) => {
   let current = normalizeBattleSystemState(state);
   if (!current) return null;
@@ -851,5 +875,6 @@ export const resumeBattleSystemSkip = (state, {
     warDeclarations,
     allyCalls,
     battleStage,
+    world,
   });
 };

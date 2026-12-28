@@ -5,30 +5,21 @@
 // answer the same question with the same words.
 
 import { battleSystemOn } from "../gameFeatures.js";
-import { gameDateYear } from "../gameDates.js";
-import { BATTLE_SYSTEM_SETTINGS } from "./settings.js";
 import { hasLiveBattleSystemState, unresolvedWarsOf } from "./state.js";
 
 export { battleSystemOn };
 
-export const battleSystemDateAllowed = (date) => {
-  const year = gameDateYear(date);
-  if (!Number.isFinite(year)) return false;
-  return year >= BATTLE_SYSTEM_SETTINGS.era.firstYear && year <= BATTLE_SYSTEM_SETTINGS.era.lastYear;
-};
+// The Battle System works on every date: the date and the scenario's Era
+// setting pick the era's models and rules instead of limiting the years.
+// Kept so an older caller asks the same question and always gets yes.
+export const battleSystemDateAllowed = () => true;
 
 // "" when the switch may move to `target`; otherwise the reason a player reads.
 // Turning it to the state it already has is never blocked. `current` is the
 // state the game effectively has now, and `target` the state a button would set.
-export const battleSystemToggleBlock = ({ world = null, currentDate = "", date = "", target = true, current = false } = {}) => {
+export const battleSystemToggleBlock = ({ world = null, target = true, current = false } = {}) => {
   if (Boolean(target) === Boolean(current)) return "";
   if (target) {
-    if (!battleSystemDateAllowed(date || currentDate)) {
-      const when = String(date || currentDate || "").trim();
-      return when
-        ? "Battle System can be turned on only in a game dated 1500 to 1849."
-        : "The game date is not known, so Battle System cannot be turned on.";
-    }
     if (unresolvedWarsOf(world).length > 0) {
       return "Battle System cannot be turned on while a war is still active or under ceasefire.";
     }

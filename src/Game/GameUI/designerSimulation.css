@@ -37,5 +37,8 @@
 .oh-sim-related{flex-wrap:wrap}
 .oh-sim-related>div{flex:1 1 16rem;overflow-wrap:anywhere}
 .oh-sim-related>.oh-ad-link{width:auto;max-width:100%;flex:0 1 auto;text-align:left;white-space:normal;overflow-wrap:anywhere}
-@media(max-width:1050px){.oh-sim-layout{grid-template-columns:minmax(0,1fr);overflow:auto;align-content:start}.oh-sim-centre{overflow:visible}.oh-sim-inspector{overflow:visible}}
+/* On a narrow screen the centre and the overview stack in one scroller. A grid
+   with auto rows squeezed both into the viewport and let the inspector cover
+   the Battle System switch and the end of the card. */
+@media(max-width:1050px){.oh-sim-layout{display:flex;flex-direction:column;width:100%;max-width:100%;overflow-y:auto;overflow-x:hidden;align-content:stretch}.oh-sim-centre,.oh-sim-inspector{flex:0 0 auto;width:100%;max-width:100%;min-width:0;min-height:auto;overflow:visible;box-sizing:border-box}.oh-sim-inspector{border-left:0;border-top:1px solid var(--oh-grey-border)}}
 @media(max-width:650px){.oh-sim-centre{padding:.8rem}.oh-sim-options{grid-template-columns:minmax(0,1fr)}.oh-sim-related{align-items:stretch;flex-direction:column}.oh-sim-related>div,.oh-sim-related>.oh-ad-link{flex:0 1 auto;width:100%}}

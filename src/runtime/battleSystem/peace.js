@@ -386,14 +386,30 @@ export const pricePeaceOffer = (world, state, {
   const targetSupport = supportKey
     ? number(row.support[supportKey], 0)
     : number(side === "A" ? WS.startDefender : WS.startAttacker, 65);
-  const cleanDemands = [];
+  const rawDemands = [];
   for (const raw of list(demands)) {
     const regionId = clean(raw?.regionId);
     const kind = ["annex", "return", "trade"].includes(raw?.kind) ? raw.kind : "annex";
-    if (!regionId || cleanDemands.some((entry) => entry.regionId === regionId)) continue;
-    const giveBack = uniqueNames(raw?.giveBack).filter((id) => !sameName(id, regionId));
-    const entry = { regionId, kind, giveBack };
-    const priced = peaceDemandCost(world, current, { warId: war.id, from: who, regionId, kind, giveBack, graph, settings });
+    if (!regionId || rawDemands.some((entry) => entry.regionId === regionId)) continue;
+    rawDemands.push({ regionId, kind, giveBack: uniqueNames(raw?.giveBack).filter((id) => !sameName(id, regionId)) });
+  }
+  // A region taken in the same offer (annex or trade) cannot also be a give-back;
+  // one listed as a return still counts once.
+  const claimedIds = new Set(rawDemands.filter((entry) => entry.kind !== "return").map((entry) => entry.regionId));
+  // Every region given back lowers the price once for the whole offer, even
+  // when several trade demands each carry the same give-back list.
+  const givenBack = [];
+  for (const entry of rawDemands) {
+    if (entry.kind !== "trade") continue;
+    for (const id of entry.giveBack) {
+      if (claimedIds.has(id) || givenBack.some((seen) => sameName(seen, id))) continue;
+      givenBack.push(id);
+    }
+  }
+  const cleanDemands = [];
+  for (const raw of rawDemands) {
+    const entry = { regionId: raw.regionId, kind: raw.kind, giveBack: raw.giveBack };
+    const priced = peaceDemandCost(world, current, { warId: war.id, from: who, regionId: entry.regionId, kind: entry.kind, giveBack: [], graph, settings });
     if (priced.invalid) return { ok: false, reason: "invalidDemand", state, world };
     entry.cost = priced.cost;
     entry.legalOwner = priced.legalOwner;
@@ -402,7 +418,9 @@ export const pricePeaceOffer = (world, state, {
     entry.capital = priced.capital;
     cleanDemands.push(entry);
   }
-  const cost = cleanDemands.reduce((sum, entry) => sum + number(entry.cost, 0), 0);
+  const rebatePer = number(settings?.peace?.cost?.tradeRebatePerOccupiedRegionGivenBack, P.cost.tradeRebatePerOccupiedRegionGivenBack);
+  const rebate = cleanDemands.some((entry) => entry.kind === "trade") ? givenBack.length * rebatePer : 0;
+  const cost = Math.max(0, cleanDemands.reduce((sum, entry) => sum + number(entry.cost, 0), 0) - rebate);
   const earned = warPointsFor(world, current, { warId: war.id, owner: who, graph });
   const acceptance = peaceAcceptance({ support: targetSupport, earnedPoints: earned, cost, settings });
   return { ok: true, reason: "", war, side, target, enemies, demands: cleanDemands, cost, earned, acceptance, state: current };

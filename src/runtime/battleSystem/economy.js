@@ -16,6 +16,7 @@ import { BATTLE_SYSTEM_SETTINGS } from "./settings.js";
 import { normalizeBattleSystemState } from "./state.js";
 import { occupationIsCompleted, occupationSharesFor } from "./occupation.js";
 import { populationFigureOf } from "../populationFigure.js";
+import { battleSystemEra } from "./era.js";
 
 const S = BATTLE_SYSTEM_SETTINGS;
 const MONTHS_PER_YEAR = 12;
@@ -34,8 +35,27 @@ const round4 = (value) => Math.round(value * 10000) / 10000;
 
 const record = (value) => (value && typeof value === "object" && !Array.isArray(value) ? value : {});
 
-// A country's sheet and author fallback, under any walking of its name.
-export const countryBaseEconomy = (world, owner) => {
+// People a country's regions add up to on the map, when no sheet or author
+// figure gives its population. Built-in cities set each region's population.
+const graphPopulationOf = (graph, owner) => {
+  const wanted = fold(owner);
+  if (!graph || !Array.isArray(graph.ids)) return 0;
+  let total = 0;
+  let regions = 0;
+  for (const id of graph.ids) {
+    const row = graph.regionOf?.(id);
+    if (!row || !sameName(row.owner, wanted)) continue;
+    regions += 1;
+    total += Math.max(0, number(row.population, 0));
+  }
+  if (total > 0) return total;
+  return regions > 0 ? regions * 50000 : 0;
+};
+
+// A country's sheet and author fallback, under any walking of its name. When
+// the map gives people but no GDP (the built-in scenarios carry no country
+// sheets), a modest era GDP per head gives a working income instead of zero.
+export const countryBaseEconomy = (world, owner, { graph = null, date = "", era = null } = {}) => {
   const wanted = fold(owner);
   if (!wanted) return { owner: "", population: 0, gdp: 0, monthlyIncome: 0 };
   const sheets = record(world?.countryStats);
@@ -44,7 +64,12 @@ export const countryBaseEconomy = (world, owner) => {
   let population = number(sheet.population?.total ?? sheet.population, 0);
   if (!(population > 0)) population = populationFigureOf(record(world?.polityOverrides)?.[key ?? owner]);
   if (!(population > 0)) population = populationFigureOf(record(world?.groups)?.[key ?? owner]);
-  const gdp = Math.max(0, number(sheet.economy?.gdp ?? sheet.gdp, 0));
+  if (!(population > 0)) population = graphPopulationOf(graph, owner);
+  let gdp = Math.max(0, number(sheet.economy?.gdp ?? sheet.gdp, 0));
+  if (!(gdp > 0) && population > 0) {
+    const eraInfo = battleSystemEra(world, date, era);
+    gdp = population * Math.max(1, number(eraInfo?.gdpPerCapita, 700));
+  }
   return {
     owner: clean(owner),
     population: Math.max(0, Math.round(population)),
@@ -102,8 +127,8 @@ const regionShareOf = (world, row, completed, graph, weights) => {
 
 // A country's monthly income and recruit population after every finished
 // occupation is applied by its configured shares.
-export const economyForOwner = (world, state, owner, { graph = null, settings = S } = {}) => {
-  const base = countryBaseEconomy(world, owner);
+export const economyForOwner = (world, state, owner, { graph = null, settings = S, date = "", era = null } = {}) => {
+  const base = countryBaseEconomy(world, owner, { graph, date, era });
   const completed = completedOccupations(state);
   const weights = new Map();
   let lostIncome = 0;
@@ -128,7 +153,7 @@ export const economyForOwner = (world, state, owner, { graph = null, settings = 
       occupiedCount += 1;
       occupiedRegions.push(row.regionId);
     } else if (sameName(row.occupier, owner)) {
-      const legalBase = countryBaseEconomy(world, row.legalOwner);
+      const legalBase = countryBaseEconomy(world, row.legalOwner, { graph, date, era });
       const regionIncome = legalBase.monthlyIncome * share;
       const terms = occupationSharesFor(completed, row.regionId, owner, settings.supply ?? S.supply);
       gainedIncome += regionIncome * terms.incomeShare;
@@ -216,8 +241,8 @@ export const mixMenFor = (men, mix) => {
 // pay the men already under arms plus as many more as fit under the configured
 // share of monthly income. A country with no known income can support no new
 // call-up.
-export const upkeepSummary = (world, state, owner, { graph = null, mix = S.mobilisation.defaultMix } = {}) => {
-  const economy = economyForOwner(world, state, owner, { graph });
+export const upkeepSummary = (world, state, owner, { graph = null, mix = S.mobilisation.defaultMix, date = "", era = null } = {}) => {
+  const economy = economyForOwner(world, state, owner, { graph, date, era });
   const armies = liveArmiesOf(state, owner);
   const existingMen = armies.reduce((sum, army) => sum + armyMenTotal(army), 0);
   const existingShare = upkeepShareOfArmies(armies);

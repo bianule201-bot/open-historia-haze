@@ -38,21 +38,15 @@ test("the Battle System is off unless explicitly enabled, and when on switches e
   }
 });
 
-test("turning it on is allowed only in 1500-1849 and only when no war is unresolved", () => {
-  assert.equal(battleSystemDateAllowed("1500-01-01"), true);
-  assert.equal(battleSystemDateAllowed("1849-12-31"), true);
-  assert.equal(battleSystemDateAllowed("1499-12-31"), false);
-  assert.equal(battleSystemDateAllowed("1850-01-01"), false);
-  assert.equal(battleSystemDateAllowed(""), false);
-
-  assert.equal(battleSystemToggleBlock({ date: "1740-05-01", world: { wars: [] } }), "");
-  assert.match(battleSystemToggleBlock({ date: "1499-12-31", world: { wars: [] } }), /1500 to 1849/);
-  assert.match(battleSystemToggleBlock({ date: "1850-01-01", world: { wars: [] } }), /1500 to 1849/);
-  assert.match(battleSystemToggleBlock({ date: "", world: { wars: [] } }), /date is not known/);
+test("turning it on works on every date and is blocked only while a war is unresolved", () => {
+  for (const date of ["1200-01-01", "1500-01-01", "1740-05-01", "1849-12-31", "1900-01-01", "2000-01-01", ""]) {
+    assert.equal(battleSystemDateAllowed(date), true, `${date || "an empty date"} can use the Battle System`);
+    assert.equal(battleSystemToggleBlock({ date, world: { wars: [] } }), "", `turning it on is allowed in ${date || "an undated game"}`);
+  }
   assert.match(battleSystemToggleBlock({ date: "1740-05-01", world: { wars: [{ id: "w1", status: "active" }] } }), /war is still active/);
   assert.match(battleSystemToggleBlock({ date: "1740-05-01", world: { wars: [{ id: "w1", status: "ceasefire" }] } }), /ceasefire/);
   assert.equal(battleSystemToggleBlock({ date: "1740-05-01", world: { wars: [{ id: "w1", status: "ended" }] } }), "", "an ended war is history");
-  assert.equal(battleSystemToggleBlock({ date: "1850-01-01", world: { wars: [] }, target: true, current: true }), "", "a state already held is never blocked");
+  assert.equal(battleSystemToggleBlock({ date: "2000-01-01", world: { wars: [] }, target: true, current: true }), "", "a state already held is never blocked");
 });
 
 test("turning it off is blocked only while Battle System work is alive", () => {

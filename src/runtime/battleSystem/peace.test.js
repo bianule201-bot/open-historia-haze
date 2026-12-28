@@ -310,6 +310,40 @@ test("pricePeaceOffer previews cost, trade rebate and acceptance without changin
   assert.equal(selfGiveBack.cost, 1, "a region cannot be traded back against itself");
 });
 
+test("a trade give-back lowers the price once for the whole offer", () => {
+  const state = warState({
+    support: { France: 55, Austria: 20 },
+    occupations: [occupiedRow("A1"), occupiedRow("A2"), occupiedRow("A3")],
+  });
+  const world = {
+    wars: [{ ...WAR }],
+    battleSystem: state,
+    regionOwnershipOverrides: { A1: "France", A2: "France", A3: "France" },
+    regionSovereigntyOverrides: { A1: "Austria", A2: "Austria", A3: "Austria" },
+  };
+  const graph = graphFor();
+  const once = pricePeaceOffer(world, state, {
+    warId: "war-1", from: "France", graph,
+    demands: [
+      { regionId: "A1", kind: "trade", giveBack: ["A2"] },
+      { regionId: "A3", kind: "trade", giveBack: ["A2"] },
+    ],
+  });
+  assert.equal(once.ok, true);
+  assert.equal(once.demands[0].cost, 1, "the per-demand cost does not carry the rebate");
+  assert.equal(once.cost, 1, "two occupied regions cost two, less one rebate for the one region given back");
+
+  const demanded = pricePeaceOffer(world, state, {
+    warId: "war-1", from: "France", graph,
+    demands: [
+      { regionId: "A1", kind: "trade", giveBack: ["A1"] },
+      { regionId: "A2", kind: "return" },
+    ],
+  });
+  assert.equal(demanded.ok, true);
+  assert.equal(demanded.cost, 1, "a region taken in the same offer earns no give-back rebate");
+});
+
 test("city marks give a built-in map its capitals and region populations", () => {
   const graph = buildRegionGraph(map(), {
     cities: {

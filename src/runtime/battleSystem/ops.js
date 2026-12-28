@@ -41,6 +41,7 @@ export const applyBattleSystemOp = (world, game, op, { graph = null } = {}) => {
       wars,
       playerOwners: [player],
       choices: action.choices && typeof action.choices === "object" ? action.choices : {},
+      world,
     });
     if (!resumed) return { error: "resumeFailed", world: null };
     const patch = battleSystemOccupationWorldPatch(world, resumed);

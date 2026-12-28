@@ -62,7 +62,7 @@ export const warPanelModel = ({
   const who = clean(player);
   const war = warOf(world, current, who, date);
   const nameOf = (id) => clean(typeof names?.get === "function" ? names.get(id) : names?.[id]) || clean(id);
-  const plan = mobilisationPlan({ world, state: current, owner: who, rate, mix, graph });
+  const plan = mobilisationPlan({ world, state: current, owner: who, rate, mix, graph, date });
   const warId = war?.warId ?? "";
   const sharedTarget = war?.goalIds?.[0] ?? "";
   const enemyNames = new Set((war?.enemies ?? []).map(fold));
