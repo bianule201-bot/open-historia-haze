@@ -3,8 +3,10 @@
 // while the war is on. Shows the war's goal, support, allies, the player's
 // armies and orders, and manpower: limit, mobilised, arriving and available.
 // A call-up takes a number, a mix and a city, shows its cost and arrival, and
-// can be cancelled; a live army can be given a new order or disbanded. Every
-// write goes through battleSystemWrites.js; a turn being resolved locks it.
+// can be cancelled; a live army can be given a new order or disbanded. Wars
+// are ended through the game's own peace system in diplomacy, so the panel
+// keeps no war points and no peace table. Every write goes through
+// battleSystemWrites.js; a turn being resolved locks it.
 
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
@@ -14,7 +16,6 @@ import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { normalizeBattleSystemState } from "../../runtime/battleSystem/state.js";
 import { buildRegionGraph } from "../../runtime/battleSystem/graph.js";
 import { warPanelModel } from "../../runtime/battleSystem/panel.js";
-import { pricePeaceOffer } from "../../runtime/battleSystem/peace.js";
 import { isSimulationBusy } from "../AI/simulationStatus.js";
 import {
   battleSystemPanelRegions,
@@ -46,8 +47,6 @@ const COMMITMENT_TEXT = { full: "Full", limited: "Limited", wavering: "Wavering"
 const ALLY_STATUS_TEXT = { joined: "Joined", holding: "Holding", refused: "Refused" };
 const errorText = (code) => {
   switch (code) {
-    case "peaceRefused": return uiString("The enemy refused your terms.");
-    case "invalidDemand": return uiString("That region cannot be demanded.");
     case "enemyAlly": return uiString("That country fights on the other side.");
     case "alreadyAlly": return uiString("That country is already on your side.");
     case "alreadyAsked": return uiString("That country has already answered this war's call.");
@@ -170,11 +169,7 @@ const BattleSystemWarPanel = () => {
   const [mix, setMix] = useState({ infantry: 75, cavalry: 15, artillery: 10 });
   const [men, setMen] = useState("");
   const [cityId, setCityId] = useState("");
-  const [selectedDemands, setSelectedDemands] = useState([]);
-  const [demandKinds, setDemandKinds] = useState({});
-  const [giveBackIds, setGiveBackIds] = useState([]);
   const [inviteCountry, setInviteCountry] = useState("");
-  const [peaceResult, setPeaceResult] = useState(null);
 
   useEffect(() => {
     if (!battleOn || !country) return undefined;
@@ -218,66 +213,14 @@ const BattleSystemWarPanel = () => {
   }, [pauseId]);
 
   useEffect(() => {
-    setSelectedDemands([]);
-    setDemandKinds({});
-    setGiveBackIds([]);
     setInviteCountry("");
   }, [warId]);
-
-  useEffect(() => {
-    if (warId && peaceResult && peaceResult.warId !== warId) setPeaceResult(null);
-  }, [warId, peaceResult]);
 
   useEffect(() => {
     const options = model?.inviteOptions ?? [];
 
     if (inviteCountry && !options.includes(inviteCountry)) setInviteCountry("");
   }, [model?.inviteOptions, inviteCountry]);
-
-  const toggleDemand = (regionId) => {
-    if (selectedDemands.includes(regionId)) {
-      setSelectedDemands((current) => current.filter((id) => id !== regionId));
-      setDemandKinds((current) => {
-        const next = { ...current };
-        delete next[regionId];
-        return next;
-      });
-      setGiveBackIds((current) => current.filter((id) => id !== regionId));
-      return;
-    }
-    setSelectedDemands((current) => [...current, regionId]);
-    setGiveBackIds((current) => current.filter((id) => id !== regionId));
-  };
-
-  const setDemandKind = (regionId, kind) => {
-    setDemandKinds((current) => ({ ...current, [regionId]: kind }));
-  };
-
-  const toggleGiveBack = (regionId) => {
-    setGiveBackIds((current) => (current.includes(regionId)
-      ? current.filter((id) => id !== regionId)
-      : [...current, regionId]));
-  };
-
-  const offerDemands = useMemo(() => selectedDemands.map((regionId) => {
-    const kind = demandKinds[regionId] || "annex";
-    return {
-      regionId,
-      kind,
-      ...(kind === "trade" ? { giveBack: giveBackIds.filter((id) => id !== regionId && !selectedDemands.includes(id)) } : {}),
-    };
-  }), [selectedDemands, demandKinds, giveBackIds]);
-
-  const offerQuote = useMemo(() => (battleOn && country && world && model?.hasWar && offerDemands.length > 0
-    ? pricePeaceOffer(world, state, { warId: model.warId, from: country, demands: offerDemands, graph, names })
-    : null), [battleOn, country, world, state, model?.hasWar, model?.warId, offerDemands, graph, names]);
-
-  const quotedCostById = useMemo(() => new Map((offerQuote?.ok ? offerQuote.demands : []).map((row) => [row.regionId, row.cost])), [offerQuote]);
-
-  const tradeSelected = offerDemands.some((row) => row.kind === "trade");
-  const giveBackChoices = useMemo(() => (model?.hasWar
-    ? model.peace.demands.filter((row) => row.occupied && !selectedDemands.includes(row.regionId))
-    : []), [model, selectedDemands]);
 
   const ownedRegions = useMemo(() => regions.filter((row) => {
     const owner = world?.regionOwnershipOverrides?.[row.id] || graph?.regionOf?.(row.id)?.owner || row.owner;
@@ -321,76 +264,15 @@ const BattleSystemWarPanel = () => {
         if (lines.length > 0) setNotice(lines.join(" "));
       }
       if (op?.op === "resumeSkip" && result && !result.paused) setNotice(uiString("Skip resumed."));
-      if (op?.op === "offerPeace" && result?.treaty) {
-        const returned = Array.isArray(result.returned) ? result.returned : [];
-        setPeaceResult({
-          warId: model?.warId || "",
-          to: result.treaty.to || "",
-          forced: Boolean(result.forced),
-          cost: Number(result.cost) || 0,
-          earned: Number(result.earned) || 0,
-          territory: result.treaty.terms?.territory || "restored",
-          cessions: Array.isArray(result.treaty.terms?.cessions)
-            ? result.treaty.terms.cessions.map((row) => ({ region: String(row?.region || ""), to: String(row?.to || "") }))
-            : [],
-          returned: returned.map((id) => nameOf(regions, id)),
-          anger: result.anger && typeof result.anger === "object" ? Object.keys(result.anger) : [],
-        });
-        setOpen(false);
-        setSelectedDemands([]);
-        setDemandKinds({});
-        setGiveBackIds([]);
-      }
     } catch (failure) {
       setError(String(failure?.code || failure?.message || failure || ""));
-      if (failure?.code === "peaceRefused" && Number.isFinite(Number(failure?.cost)) && Number.isFinite(Number(failure?.earned))) {
-        setErrorDetail(uiString("Your demands cost {{cost}} of {{earned}} war points.", {
-          cost: failure.cost,
-          earned: failure.earned,
-        }));
-      }
     } finally {
       setBusy(false);
     }
   };
 
   if (!battleOn || !country || !world || !model || typeof document === "undefined") return null;
-  if (!model.hasWar) {
-    if (!peaceResult) return null;
-    const cessionsText = peaceResult.cessions.map((row) => row.region).filter(Boolean).join(", ");
-    const returnedText = peaceResult.returned.filter(Boolean).join(", ");
-    return createPortal(
-      <div className="oh-bw-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPeaceResult(null); }}>
-        <div className="oh-bw-dialog oh-bw-peace-result" role="dialog" aria-label={uiString("Peace settled")} data-oh-bw-peace-result={peaceResult.warId}>
-          <div className="oh-bw-head">
-            <div>
-              <div className="oh-bw-kicker">{uiString("Peace settled")}</div>
-              <h2>{uiString("Peace settled with {{country}}.", { country: peaceResult.to })}</h2>
-            </div>
-            <button type="button" className="oh-bw-close" onClick={() => setPeaceResult(null)}>{uiString("Close")}</button>
-          </div>
-          <div className="oh-bw-body">
-            <p>{peaceResult.forced
-              ? uiString("{{country}} accepted at 0 support.", { country: peaceResult.to })
-              : uiString("{{country}} accepted your terms.", { country: peaceResult.to })}</p>
-            <p>{uiString("Your demands cost {{cost}} of {{earned}} war points.", { cost: peaceResult.cost, earned: peaceResult.earned })}</p>
-            {cessionsText && <p>{uiString("Annexed: {{regions}}.", { regions: cessionsText })}</p>}
-            {returnedText && <p>{uiString("Given back: {{regions}}.", { regions: returnedText })}</p>}
-            {!cessionsText && !returnedText && (
-              <p>{peaceResult.territory === "as held"
-                ? uiString("Each side keeps the ground it holds.")
-                : uiString("Every occupied region goes back to its owner.")}</p>
-            )}
-            {peaceResult.anger.length > 0 && <p>{uiString("Other countries angered: {{countries}}.", { countries: peaceResult.anger.join(", ") })}</p>}
-            <div className="oh-bw-row oh-bw-actions">
-              <button type="button" className="oh-bw-primary" onClick={() => setPeaceResult(null)}>{uiString("Close")}</button>
-            </div>
-          </div>
-        </div>
-      </div>,
-      document.body,
-    );
-  }
+  if (!model.hasWar) return null;
   const plan = model.plan;
   const pause = model.pause;
   const allCalled = model.alliesInfo.length > 0 && model.alliesInfo.every((ally) => ally.called);
@@ -510,93 +392,6 @@ const BattleSystemWarPanel = () => {
                     </button>
                   </div>
                 )}
-              </section>
-
-              <section className="oh-bw-peace">
-                <h3>{uiString("Peace")}</h3>
-                <div className="oh-bw-stats is-small">
-                  <div><span>{uiString("War points")}</span><strong>{model.peace.points}</strong></div>
-                  <div><span>{uiString("Enemy war support")}</span><strong>{Math.round(model.peace.enemySupport)}%</strong></div>
-                </div>
-                {model.peace.demands.length === 0 && <p className="oh-bw-empty">{uiString("No regions can be demanded.")}</p>}
-                {model.peace.demands.length > 0 && (
-                  <div className="oh-bw-demands">
-                    {model.peace.demands.map((demand) => {
-                      const selected = selectedDemands.includes(demand.regionId);
-                      const kind = demandKinds[demand.regionId] || "annex";
-                      const shownCost = selected && quotedCostById.has(demand.regionId)
-                        ? quotedCostById.get(demand.regionId)
-                        : (kind === "return" ? 0 : demand.cost);
-                      return (
-                        <div key={demand.regionId} className={`oh-bw-demand${selected ? " is-selected" : ""}`} data-oh-bw-demand={demand.regionId}>
-                          <input
-                            type="checkbox"
-                            aria-label={demand.name}
-                            checked={selected}
-                            onChange={() => toggleDemand(demand.regionId)}
-                            disabled={busy}
-                          />
-                          <span>{demand.name}{demand.capital ? ` · ${uiString("Capital")}` : ""}</span>
-                          <span>{uiString(demand.occupied ? "Occupied" : demand.claimed ? "Claimed" : "Unclaimed")}</span>
-                          {demand.occupied ? (
-                            <select
-                              aria-label={uiString("Peace term")}
-                              value={kind}
-                              onChange={(event) => setDemandKind(demand.regionId, event.target.value)}
-                              disabled={busy}
-                            >
-                              <option value="annex">{uiString("Annex")}</option>
-                              <option value="return">{uiString("Return")}</option>
-                              <option value="trade">{uiString("Trade")}</option>
-                            </select>
-                          ) : <span />}
-                          <span>{shownCost} {uiString("points")}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-                {tradeSelected && (
-                  <div className="oh-bw-giveback" data-oh-bw-giveback>
-                    <div>{uiString("Give back to lower the cost:")}</div>
-                    {giveBackChoices.length === 0 ? <p className="oh-bw-note">{uiString("No other occupied regions.")}</p> : (
-                      <div className="oh-bw-giveback-list">
-                        {giveBackChoices.map((row) => (
-                          <label key={row.regionId}>
-                            <input
-                              type="checkbox"
-                              checked={giveBackIds.includes(row.regionId)}
-                              onChange={() => toggleGiveBack(row.regionId)}
-                              disabled={busy}
-                            />
-                            <span>{row.name}</span>
-                          </label>
-                        ))}
-                      </div>
-                    )}
-                    <p className="oh-bw-note">{uiString("Each region given back lowers the cost by {{points}}.", { points: model.peace.tradeRebate })}</p>
-                  </div>
-                )}
-                {offerQuote?.ok && selectedDemands.length > 0 && (
-                  <p className="oh-bw-note" data-oh-bw-quote>
-                    {uiString("Demand cost: {{cost}} of {{earned}} war points.", { cost: offerQuote.cost, earned: offerQuote.earned })}
-                    {" "}
-                    {offerQuote.acceptance?.accepted ? uiString("The enemy will accept.") : uiString("The enemy will refuse.")}
-                  </p>
-                )}
-                <div className="oh-bw-row oh-bw-actions">
-                  <button
-                    type="button"
-                    disabled={busy || selectedDemands.length === 0 || !offerQuote?.ok}
-                    onClick={() => run({ op: "offerPeace", warId: model.warId, demands: offerDemands })}
-                  >
-                    {uiString("Offer peace")}
-                  </button>
-                  <button type="button" disabled={busy} onClick={() => run({ op: "offerPeace", warId: model.warId, demands: [] })}>
-                    {uiString("White peace")}
-                  </button>
-                </div>
-                <p className="oh-bw-note">{uiString("Occupied land costs less. At 0 support a country must accept.")}</p>
               </section>
 
               <section>

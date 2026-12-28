@@ -129,3 +129,19 @@ test("a foreign army with no report shows an unknown count", () => {
   assert.equal(foreign.count, "?");
   assert.equal(foreign.intelSource, "none");
 });
+
+test("armies leave the map when their war has ended in the world ledger", () => {
+  const state = {
+    armies: [
+      army({ id: "fr-1", owner: "France", locationId: "F5" }),
+      army({ id: "at-1", owner: "Austria", locationId: "F4" }),
+    ],
+  };
+  const points = { F5: [10, 50], F4: [11, 50] };
+  const active = [{ id: "w1", status: "active", sideA: ["France"], sideB: ["Austria"] }];
+  assert.equal(battleSystemMarkers(state, points, { date: "1740-01-01", world: { wars: active } }).length, 2);
+  assert.equal(battleSystemMarkers(state, points, { date: "1740-01-01", world: { wars: [{ id: "w1", status: "ended", sideA: ["France"], sideB: ["Austria"] }] } }).length, 0, "a peace takes both sides' armies off the map");
+  const otherWar = [{ ...active[0], status: "ended" }, { id: "w2", status: "active", sideA: ["France"], sideB: ["Spain"] }];
+  const markers = battleSystemMarkers(state, points, { date: "1740-01-01", world: { wars: otherWar } });
+  assert.deepEqual(markers.map((row) => row.owner), ["France"], "only a country still at war keeps its army drawn");
+});

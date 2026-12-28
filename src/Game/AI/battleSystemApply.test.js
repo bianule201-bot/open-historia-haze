@@ -53,7 +53,8 @@ test("markers are drawn in the map container with block, badge, owner colour, mo
   assert.match(layer, /className="oh-bs-badge"/);
   assert.match(layer, /uiString\("Retreating"\)/);
   assert.match(layer, /uiString\("Marching"\)/);
-  assert.match(layer, /battleSystemMarkers\(state, points, \{ zoomedIn, viewer: player, date, world: \{ warSettings \} \}\)/);
+  assert.match(layer, /battleSystemMarkers\(state, points, \{ zoomedIn, viewer: player, date, world: \{ warSettings, wars: worldWars \} \}\)/);
+  assert.match(layer, /useRuntimeState\("world", \(value\) => value\?\.wars \?\? null\)/, "the markers read the world's wars so a peace clears the armies");
   assert.match(layer, /is-era-\$\{marker\.era\}/, "the marker carries its era model class");
   assert.match(layer, /data-era=\{marker\.era\}/);
   assert.match(layer, /useRuntimeState\("game", selectCountry\)/);

@@ -21,15 +21,13 @@ test("the war panel is feature-gated, opens at a new war, and carries every sect
   for (const label of [
     "Goal", "War support", "Allies", "Armies", "Manpower", "Limit", "Mobilised", "Arriving", "Available",
     "Recruit rate", "City", "Number of men", "Mix", "Cost", "Arrival", "Order call-up", "Call-up orders",
-    "Trust", "Shared target", "Call allies", "Allies called", "Peace", "War points", "Enemy war support", "Offer peace", "White peace",
+    "Trust", "Shared target", "Call allies", "Allies called",
     "Skip paused", "Resume skip", "Fight", "Surrender",
-    "Peace term", "Annex", "Return", "Trade", "Capital", "Invite ally", "Invite another country", "Choose a country",
-    "Peace settled", "Peace settled with {{country}}.", "Demand cost: {{cost}} of {{earned}} war points.",
-    "Give back to lower the cost:", "The enemy refused your terms.",
+    "Invite ally", "Invite another country", "Choose a country",
   ]) {
     assert.match(panel, new RegExp(`uiString\\("${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"`), `panel shows ${label}`);
   }
-  for (const op of ["armyOrder", "resumeSkip", "mobilise", "cancelMobilisation", "disbandArmy", "callAlly", "inviteAlly", "offerPeace"]) {
+  for (const op of ["armyOrder", "resumeSkip", "mobilise", "cancelMobilisation", "disbandArmy", "callAlly", "inviteAlly"]) {
     assert.match(panel, new RegExp(`op: "${op}"`), `panel can send ${op}`);
   }
   assert.match(panel, /ARMY_STATUS_TEXT\[army\.status\]/, "army rows read the army status labels");
@@ -38,10 +36,11 @@ test("the war panel is feature-gated, opens at a new war, and carries every sect
   assert.match(panel, /allCalled \? uiString\("Allies called"\) : uiString\("Call allies"\)/, "repeat ally calls are blocked once every ally answered");
   assert.match(panel, /pauseId/, "a new pause opens the panel");
   assert.match(panel, /repeated/, "ally answers are shown and repeated calls are skipped");
-  assert.match(panel, /pricePeaceOffer\(/, "the panel previews a peace offer before sending it");
-  assert.match(panel, /data-oh-bw-quote/, "the panel shows the demand cost and acceptance preview");
-  assert.match(panel, /data-oh-bw-giveback/, "a trade lets the player pick regions to give back");
-  assert.match(panel, /data-oh-bw-peace-result/, "an accepted peace shows a confirmation with its terms");
+  // Peace belongs to the game's own diplomacy system: the war panel has no
+  // war points, no peace table and no peace offer.
+  for (const removed of ["War points", "Enemy war support", "Offer peace", "White peace", "Peace term", "Peace settled", "pricePeaceOffer", "offerPeace", "data-oh-bw-quote", "data-oh-bw-giveback", "data-oh-bw-peace-result", "oh-bw-peace"]) {
+    assert.equal(panel.includes(removed), false, `the war panel no longer carries ${removed}`);
+  }
   assert.match(panel, /loadBattleSystemCities/, "the panel reads city marks for the map capitals");
 });
 
@@ -88,9 +87,9 @@ test("the replay draws formations, advance arrows and layered smoke", () => {
   assert.match(css, /\.oh-bw-dialog/);
   assert.match(css, /\.oh-bw-toggle/);
   assert.match(css, /\.oh-bw-ally/);
-  assert.match(css, /\.oh-bw-demand/);
   assert.match(css, /\.oh-bw-pause/);
   assert.match(css, /\.oh-bw-notice/);
-  assert.match(css, /\.oh-bw-giveback/);
-  assert.match(css, /\.oh-bw-peace-result/);
+  for (const removed of [".oh-bw-demand", ".oh-bw-giveback", ".oh-bw-peace-result", ".oh-bw-peace"]) {
+    assert.equal(css.includes(removed), false, `the war panel styles no longer carry ${removed}`);
+  }
 });

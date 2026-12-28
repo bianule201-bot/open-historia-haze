@@ -104,6 +104,17 @@ export const battleSystemMarkers = (state, points, {
   const normalized = normalizeBattleSystemState(state);
   if (!normalized) return [];
   const markerEra = battleSystemEraKey(world, date, era);
+  // When the world states its wars, only armies of countries still at war are
+  // drawn: a peace made in the game's own diplomacy system takes the armies
+  // down at once, before the next skip clears them from the saved state.
+  const worldWars = Array.isArray(world?.wars) ? world.wars : null;
+  const activeOwners = worldWars
+    ? new Set(worldWars
+      .filter((war) => war && clean(war.id) && clean(war.status || "active").toLowerCase() !== "ended")
+      .flatMap((war) => [...(Array.isArray(war.sideA) ? war.sideA : []), ...(Array.isArray(war.sideB) ? war.sideB : [])])
+      .map((name) => clean(name).toLowerCase())
+      .filter(Boolean))
+    : null;
   const readPoint = (regionId) => {
     if (points && typeof points.get === "function") return points.get(regionId) ?? null;
     return points && typeof points === "object" ? points[regionId] ?? null : null;
@@ -112,6 +123,7 @@ export const battleSystemMarkers = (state, points, {
   const markers = [];
   for (const army of normalized.armies) {
     if (["destroyed", "disbanded", "surrendered"].includes(army.status)) continue;
+    if (activeOwners && !activeOwners.has(clean(army.owner).toLowerCase())) continue;
     const at = readPoint(army.locationId);
     if (!Array.isArray(at) || at.length < 2) continue;
     const lng = Number(at[0]);

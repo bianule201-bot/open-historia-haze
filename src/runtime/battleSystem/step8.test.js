@@ -90,11 +90,7 @@ test("a short France-Austria war is fought, occupied and settled through a peace
   });
   assert.equal(model.hasWar, true);
   assert.equal(model.sharedTargetName, "Austria 5");
-  assert.ok(model.peace.points >= 1);
-  const demand = model.peace.demands.find((row) => row.regionId === "A5");
-  assert.ok(demand, "the occupied capital is offered as a demand");
-  assert.equal(demand.occupied, true);
-  assert.equal(demand.capital, true);
+  assert.equal("peace" in model, false, "the war panel model carries no war-point peace table");
 
   // Offer white peace through the panel op: it ends the war, writes a treaty
   // and returns every occupied region to its legal owner.

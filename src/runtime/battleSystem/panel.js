@@ -1,15 +1,14 @@
 /*! Open Historia — Battle System: the war panel's read model © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // One pure read of what the war panel shows: the player's war, its goal, war
-// support, allies and their commitment, the peace table (war points and the
-// cost of each enemy region), armies and orders, and the manpower and money
-// picture from the same economy and mobilisation rules the engine uses.
+// support, allies and their commitment, armies and orders, and the manpower
+// and money picture from the same economy and mobilisation rules the engine
+// uses. Peace belongs to the game's own diplomacy system, not this panel.
 
 import { BATTLE_SYSTEM_SETTINGS } from "./settings.js";
 import { normalizeBattleSystemState } from "./state.js";
 import { armyMenTotal, liveArmiesOf } from "./economy.js";
 import { mobilisationPlan, syncBattleSystemWars } from "./mobilisation.js";
 import { commitmentForTrust } from "./allies.js";
-import { availablePeaceDemands, warPointsFor } from "./peace.js";
 
 const S = BATTLE_SYSTEM_SETTINGS;
 const clean = (value, most = 200) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, most);
@@ -148,11 +147,6 @@ export const warPanelModel = ({
     surrounded: pauseReasons.some((reason) => reason.type === "surrounded"),
     choices: pauseReasons.filter((reason) => reason.type === "surrounded").map((reason) => reason.key),
   } : null;
-  const earnedPoints = war ? warPointsFor(world, current, { warId, owner: who, graph }) : 0;
-  const demands = war ? availablePeaceDemands(world, current, { warId, from: who, graph, names, most: 14 }) : [];
-  const leadEnemy = war?.enemies?.[0] ?? "";
-  const enemySupport = war?.row?.support?.[leadEnemy]
-    ?? (war?.side === "A" ? S.warSupport.startDefender : S.warSupport.startAttacker);
   return {
     hasWar: Boolean(war),
     warId,
@@ -168,13 +162,6 @@ export const warPanelModel = ({
     inviteOptions,
     enemies: war?.enemies ?? [],
     pause,
-    peace: {
-      points: earnedPoints,
-      demands,
-      enemySupport,
-      whitePeace: true,
-      tradeRebate: S.peace?.cost?.tradeRebatePerOccupiedRegionGivenBack ?? 1,
-    },
     player: who,
     plan,
     armies: liveArmiesOf(current, who).map((army) => ({

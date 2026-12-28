@@ -269,3 +269,20 @@ test("panel ops write only the player's own armies and orders", () => {
   assert.equal(moved.error, "");
   assert.equal(moved.world.battleSystem.armies.find((army) => army.id === "fr-2").targetId, "F3");
 });
+
+test("a war ended by the game's peace system disbands its armies unless another war goes on", () => {
+  const withArmies = normalizeBattleSystemState({
+    armies: [{ id: "fr-1", owner: "France", locationId: "F1", status: "ready", men: { infantry: 5000 } }],
+    mobilisations: [{ id: "m1", owner: "France", cityId: "F1", orderedMen: 1000, arrivedMen: 0, status: "arriving" }],
+  });
+  const war = { id: "war-1", status: "active", sideA: ["France"], sideB: ["Austria"] };
+  const synced = syncBattleSystemWars(withArmies, [war], { date: "1740-05-01" });
+  const ended = syncBattleSystemWars(synced, [{ ...war, status: "ended" }], { date: "1740-06-01" });
+  assert.equal(ended.wars[0].endedDate, "1740-06-01");
+  assert.equal(ended.armies[0].status, "disbanded");
+  assert.equal(ended.mobilisations[0].status, "cancelled");
+  const otherWar = { id: "war-2", status: "active", sideA: ["France"], sideB: ["Spain"] };
+  const stillFighting = syncBattleSystemWars(synced, [{ ...war, status: "ended" }, otherWar], { date: "1740-06-01" });
+  assert.equal(stillFighting.armies[0].status, "ready", "France keeps its army while it fights Spain");
+  assert.equal(stillFighting.mobilisations[0].status, "arriving");
+});

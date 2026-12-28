@@ -501,5 +501,28 @@ export const syncBattleSystemWars = (state, worldWars = [], { date = "" } = {}) 
     });
   }
   const rows = [...byId.values()];
-  return normalizeBattleSystemState({ ...current, wars: rows });
+  let next = normalizeBattleSystemState({ ...current, wars: rows });
+  // A war ended by the game's own peace system takes its belligerents' armies
+  // and arriving call-ups down, unless that country still fights another war.
+  const activeOwners = new Set();
+  const endedOwners = new Set();
+  for (const war of incoming) {
+    const ended = fold(war.status || "active") === "ended";
+    const names = [...(Array.isArray(war.sideA) ? war.sideA : []), ...(Array.isArray(war.sideB) ? war.sideB : [])]
+      .map(fold).filter(Boolean);
+    for (const name of names) (ended ? endedOwners : activeOwners).add(name);
+  }
+  for (const name of endedOwners) {
+    if (activeOwners.has(name)) continue;
+    next = normalizeBattleSystemState({
+      ...next,
+      armies: next.armies.map((army) => (fold(army.owner) === name && !GONE.has(army.status)
+        ? { ...army, status: "disbanded", men: { infantry: 0, cavalry: 0, artillery: 0 }, path: [], targetId: "", marchProgress: 0, corps: [] }
+        : army)),
+      mobilisations: next.mobilisations.map((order) => (fold(order.owner) === name && order.status !== "done" && order.status !== "cancelled"
+        ? { ...order, status: "cancelled" }
+        : order)),
+    });
+  }
+  return next;
 };

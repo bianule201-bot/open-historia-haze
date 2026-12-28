@@ -17418,6 +17418,7 @@
  "The war at sea and in the air",
  "The war between {{a}} and {{b}} was left out: {{name}} is not a country in this world.",
  "The war does not use this mark. Its harbours and airfields are towns and the airfields marked under Sea and air, and its walls are the fortified lines drawn on the map.",
+ "The war panel no longer shows war points or its own peace table. Make peace through the game's diplomacy peace offers instead, and a peace takes the armies down from the map.",
  "The war room is where you command: draw on the map, speak to your generals, and send the fleet and the air force with the army.",
  "The war room's Wings plate takes the place of Deploy Aircraft: hold the sky, support your army, strike, interdict, strike shipping, hunt submarines or scout, anywhere within reach.",
  "The weather is drawn on the map in each zone's own shape, at every zoom; Settings has a switch for it.",

@@ -75,6 +75,7 @@ const NEW_UPDATES = [
           "A war now starts with part of the troops each side can call up already in the field, so no belligerent is left without an army on the map. Built-in games without a country sheet now get income from their people and era instead of zero.",
           "With the Battle System on, the old numbered war markers and battlefields are hidden. The War panel button now sits above the dock on the left, under your panels, and a new call-up now defaults to your capital instead of a foreign region.",
           "The Scenario Designer's Advanced configuration now stacks its card and overview on a phone without covering the Battle System switch, and the Era buttons in Military rules apply their chosen era.",
+          "The war panel no longer shows war points or its own peace table. Make peace through the game's diplomacy peace offers instead, and a peace takes the armies down from the map.",
         ],
       },
     ],

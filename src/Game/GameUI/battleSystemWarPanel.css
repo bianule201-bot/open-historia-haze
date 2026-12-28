@@ -49,18 +49,8 @@
 .oh-bw-allies button:disabled,.oh-bw-actions button:disabled{opacity:.45;cursor:not-allowed}
 .oh-bw-ally{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline;padding:8px 10px;margin-bottom:6px;border:1px solid rgba(236,231,218,.16);border-radius:4px;background:rgba(255,255,255,.03);font-size:12px}
 .oh-bw-ally span{color:rgba(236,231,218,.72);font-variant-numeric:tabular-nums}
-.oh-bw-demands{display:grid;gap:5px;margin:8px 0}
-.oh-bw-demand{display:grid;grid-template-columns:auto 1fr auto auto auto;gap:8px;align-items:center;padding:5px 8px;border:1px solid rgba(236,231,218,.14);border-radius:4px;font-size:12px;
-  cursor:default}
-.oh-bw-demand.is-selected{border-color:rgba(233,185,73,.55);background:rgba(233,185,73,.06)}
-.oh-bw-demand select,.oh-bw-actions select{min-height:28px;padding:3px 6px;border:1px solid #565b62;border-radius:3px;background:#1b1d20;color:#ece7da;font:inherit;font-size:11px}
-.oh-bw-giveback{margin:8px 0;padding:8px 10px;border:1px solid rgba(236,231,218,.16);border-radius:4px;font-size:12px}
-.oh-bw-giveback-list{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px}
-.oh-bw-giveback-list label{display:flex;align-items:center;gap:5px;font-size:12px;cursor:pointer}
+.oh-bw-actions select{min-height:28px;padding:3px 6px;border:1px solid #565b62;border-radius:3px;background:#1b1d20;color:#ece7da;font:inherit;font-size:11px}
 .oh-bw-invite label{display:grid;gap:3px;font-size:11px;color:rgba(236,231,218,.75)}
-.oh-bw-peace-result p{margin:6px 0;font-size:12px;line-height:1.45}
-.oh-bw-demand span:nth-child(3){color:rgba(236,231,218,.6);font-size:11px;text-transform:uppercase;letter-spacing:.05em}
-.oh-bw-demand span:last-child{color:#e9b949;font-variant-numeric:tabular-nums}
 .oh-bw-note{margin:8px 0 0;font-size:11px;color:rgba(236,231,218,.58)}
 /* Sits in the HUD launcher slot above the dock, under every panel, instead of
    fixed at the right edge over panels and the dock. */

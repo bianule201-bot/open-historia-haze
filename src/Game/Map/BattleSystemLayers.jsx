@@ -43,6 +43,7 @@ const BattleSystemLayers = () => {
   const map = mapRef?.getMap?.() ?? mapRef ?? null;
   const { battleSystem, polityOverrides } = useWorldState();
   const warSettings = useRuntimeState("world", (value) => value?.warSettings ?? null);
+  const worldWars = useRuntimeState("world", (value) => value?.wars ?? null);
   const player = useRuntimeState("game", selectCountry);
   const date = useRuntimeState("game", selectDate);
   const state = useMemo(() => normalizeBattleSystemState(battleSystem), [battleSystem]);
@@ -91,8 +92,8 @@ const BattleSystemLayers = () => {
   const screen = useMapScreen(map, armies.length > 0 || battles.length > 0);
   const zoomedIn = Boolean(map?.getZoom && map.getZoom() >= battleSystemMapZooms().zoomedInFromZoom);
   const markers = useMemo(
-    () => battleSystemMarkers(state, points, { zoomedIn, viewer: player, date, world: { warSettings } }),
-    [state, points, zoomedIn, player, date, warSettings],
+    () => battleSystemMarkers(state, points, { zoomedIn, viewer: player, date, world: { warSettings, wars: worldWars } }),
+    [state, points, zoomedIn, player, date, warSettings, worldWars],
   );
   const pins = useMemo(
     () => battleReplayPins(battles, points, { most: 24 }),
