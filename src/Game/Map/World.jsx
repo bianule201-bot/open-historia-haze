@@ -886,16 +886,24 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
   }, []);
   // Resizing the canvas and its render targets is done only at the start of
   // a move (1×, the fast moving density) and at idle (the screen's own, sharp).
+  // setPixelRatio calls resize, which fires movestart/moveend itself: without
+  // this guard handleMoveStart would drop the ratio back at once and the two
+  // handlers would keep resizing the canvas every frame.
+  const pixelRatioChangingRef = useRef(false);
   const applyMapPixelRatio = useCallback((ratio) => {
     const mapInstance = mapRef?.current?.getMap?.();
     if (!mapInstance || mapInstance._removed) return;
+    if (Math.abs((mapInstance.getPixelRatio?.() ?? 1) - ratio) <= 0.001) return;
+    pixelRatioChangingRef.current = true;
     try {
-      if (Math.abs((mapInstance.getPixelRatio?.() ?? 1) - ratio) > 0.001) mapInstance.setPixelRatio(ratio);
-    } catch { /* the map is between styles: the next idle sets it again */ }
+      mapInstance.setPixelRatio(ratio);
+    } catch { /* the map is between styles: the next idle sets it again */ } finally {
+      pixelRatioChangingRef.current = false;
+    }
   }, [mapRef]);
   const handleMoveStart = useCallback(() => {
     emitMapMotion(true);
-    applyMapPixelRatio(MOTION_PIXEL_RATIO);
+    if (!pixelRatioChangingRef.current) applyMapPixelRatio(MOTION_PIXEL_RATIO);
     // The frame sampler (and the freeze detector inside it) is a debugging
     // aid: it costs a callback on every frame of every pan.
     if (!isMapPerfVerbose()) return;
