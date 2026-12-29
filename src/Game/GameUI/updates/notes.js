@@ -102,6 +102,7 @@ const NEW_UPDATES = [
               "A blockaded country loses trade: its GDP and its budget balance fall each turn the blockade stands. Its armies also lose men, draw supplies from a shorter reach and grow weary of the war. The War overview panel shows each blockade, who lays it, how much trade it cuts and how long it has stood.",
               "The War panel now puts your side first. Battles won and lost and every number are shown from your side, and each recent battle badge shows your own result: a win, or a defeat when your side lost.",
               "The panels over the map now keep their soft glass look while you move the map, but refresh it less often during the drag. They blur fully again when the map stops.",
+              "Zooming the map now draws fewer terrain layers at a time, so the map stays smoother while you zoom in and out.",
             ],
           },
           {

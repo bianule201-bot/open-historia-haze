@@ -175,11 +175,12 @@ export const MAP_LAYER_ORDER = [
   "diplomatic-lines-ally",
   "diplomatic-lines-war",
   "diplomatic-lines-ceasefire",
-  "diplomatic-seat",
-
-  // Draped standing-order lines belong above map cartography but below symbols.
+  // Draped standing-order lines join the bottom terrain drape stack. A live
+  // layer between them and the cartography below would split the terrain into
+  // another full drape texture per tile, and every zoom frame repaints it.
   "units-heading",
   "units-station",
+  "diplomatic-seat",
 
   // Political labels.
   "country-curved-labels",

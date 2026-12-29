@@ -20302,6 +20302,7 @@
  "Zoom out",
  "Zoom to it",
  "Zooming in and out brings in new map detail with shorter pauses on most maps, above all on slower computers and phones.",
+ "Zooming the map now draws fewer terrain layers at a time, so the map stays smoother while you zoom in and out.",
  "Zouar",
  "Zouping",
  "Zuara",

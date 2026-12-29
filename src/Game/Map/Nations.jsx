@@ -3835,15 +3835,16 @@ const WorldMap = ({ isGlobe = false }) => {
 
       {/* Always empty now: every served world is a custom one (customRegions is
           forced on), and the stock modern-country labels that fed these two
-          layers could never draw. The layers stay as the anchors other layers
-          are placed under (beforeId, mapLayerOrder.js). */}
+          layers could never draw. The layers stay as hidden anchors other layers
+          are placed under (beforeId, mapLayerOrder.js); hidden layers keep their
+          empty tile managers out of the zoom update. */}
       <Source id="country-curved-label-source" type="geojson" data={EMPTY_FEATURE_COLLECTION}>
         <Layer
           id="country-curved-labels"
           type="symbol"
           minzoom={customFlag && useLivePolityLabels ? 3.85 : undefined}
           maxzoom={labelMaxZoom}
-          layout={curvedLabelLayerLayout}
+          layout={{ ...curvedLabelLayerLayout, visibility: "none" }}
           paint={customFlag && useLivePolityLabels ? curvedLabelLayerPaint : curvedStockLabelLayerPaint}
         />
       </Source>
@@ -3945,7 +3946,7 @@ const WorldMap = ({ isGlobe = false }) => {
           id="country-labels"
           type="symbol"
           maxzoom={labelMaxZoom}
-          layout={pointLabelLayerLayout}
+          layout={{ ...pointLabelLayerLayout, visibility: "none" }}
           paint={pointLabelLayerPaint}
         />
       </Source>

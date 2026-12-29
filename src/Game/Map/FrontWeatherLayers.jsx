@@ -32,6 +32,10 @@ import { useLayerOrder } from "./useLayerOrder.js";
 import { weatherPatchFeatures, zoneWeatherById } from "./weatherPatches.js";
 
 const AREAS = "fronts-weather-source";
+// Weather patches are large, soft climate-zone shapes. Tiling them only to z4
+// and overzooming above it keeps zoom from rebuilding and uploading weather
+// tiles at every level; every layer still draws at every zoom.
+const WEATHER_TILE_ZOOM = 4;
 const LAYERS = ["fronts-weather-wash", "fronts-weather-pattern", "fronts-weather-pattern-b", "fronts-weather-pattern-c"];
 const EMPTY = Object.freeze({ type: "FeatureCollection", features: Object.freeze([]) });
 // The scenario's own zones, or on the built-in basemaps the real world's (runtime/worldGeographyDefaults.js).
@@ -100,7 +104,7 @@ const FrontWeatherLayers = () => {
 
   if (!shown || areas.features.length === 0) return null;
   return (
-    <Source id={AREAS} type="geojson" data={areas} tolerance={0.4}>
+    <Source id={AREAS} type="geojson" data={areas} tolerance={0.4} maxzoom={WEATHER_TILE_ZOOM}>
       <Layer
         id="fronts-weather-wash"
         type="fill"
