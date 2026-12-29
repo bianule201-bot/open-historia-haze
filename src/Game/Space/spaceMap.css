@@ -86,3 +86,11 @@
 /* (Between his ship in the harbour and the station inside: stations/StationWalk.jsx.) */
 .oh-space-aboard { background: #04060a; inset: 0; position: fixed; z-index: 10020; }
 .oh-space-all { display: contents; }
+
+/* On a phone the card is a sheet along the bottom, over the bar of six, and folds to a small strip at the top right. */
+@media (max-width: 700px) {
+  .oh-space.oh-space-map > aside { border: 1px solid var(--line); border-bottom: 0; border-radius: 16px 16px 0 0; bottom: calc(4rem + env(safe-area-inset-bottom, 0px)); height: auto; left: 0; max-height: min(54vh, calc(100vh - 8.6rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))); right: 0; top: auto; width: auto; z-index: 9998; }
+  .oh-space-map > aside .oh-fold { height: 2.75rem; right: .3rem; top: .5rem; width: 2.75rem; }
+  .oh-space-map > aside:has(.oh-fold) > .oh-space-tabs { padding-right: 2.9rem; }
+  .oh-space.oh-space-map > aside[data-folded] { border: 1px solid var(--line); border-radius: 16px; bottom: auto; left: auto; max-width: calc(100vw - 1.5rem); padding: 0; right: calc(.75rem + env(safe-area-inset-right, 0px)); top: calc(4.6rem + env(safe-area-inset-top, 0px)); width: auto; }
+}
