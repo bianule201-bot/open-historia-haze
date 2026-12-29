@@ -50,11 +50,8 @@ test("the game's screen plays the at-war music for a war in the ledger, battlefi
   const screen = read("../Game/GameUI/main.jsx");
   assert.ok(screen.includes("const inWar = useRuntimeState(\"world\", (world) => playerAtWar(world?.wars, playerCountry), playerCountry);"));
   // The war room shown plays the battle music only when there is a war: forces built up in peace have none.
-  assert.ok(screen.includes("atWar: atWar || inWar, war: battlefieldShown && (atWar || inWar) });"));
-  // The old war room's button is still the battlefields' alone.
-  // (Battlefields being on is the Wars feature's Fronts switch.)
-  assert.ok(screen.includes("const atWar = hasFronts && fightingIn(warFronts);"));
-  assert.ok(screen.includes("{!forcesRoom && (hasFronts || isWarRoomOpen) && ("));
+  assert.ok(screen.includes("atWar: inWar, war: battlefieldShown && inWar });"));
+  // The old war room and its button are gone: wars are fought by named armies.
   // "make sure the war music only plays when there is active conflict, since troops now exist in peace time
   // normally" (the owner, 2026-11-15). On the forces engine every country has its army in peace and the war
   // room is always there to organise it: neither is a war. The music goes to war only by the war ledger, and

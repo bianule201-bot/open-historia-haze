@@ -8,8 +8,9 @@ import { onFeatureSelected, dismissFeaturePopup } from "../Selection/Features";
 import { SETTLE_NOT_SAVED, saveSettledStructure } from "../../runtime/structurePlacement.js";
 import { onArmySelected, dismissArmyPopup } from "../Selection/Armies.jsx";
 import { ARMY_BLOCK_LAYER_ID } from "./ArmyLayer.jsx";
-import { MUSTER_START_SHARE, createArmy, setArmyOrder } from "../../runtime/armies.js";
-import { fieldForceFor, manpowerStateFor } from "../AI/armyTurn.js";
+import { MUSTER_START_SHARE, createArmy, setArmiesOrder } from "../../runtime/armies.js";
+import { fieldForceFor, manpowerStateFor, musterDailyShareFor } from "../AI/armyTurn.js";
+import { getRuntimeSlice } from "../../runtime/runtimeStore.js";
 import { warfareOf } from "../../runtime/warSettings.js";
 import { mutateWorldState, readWorldState } from "../../runtime/gameState.js";
 import {
@@ -30,6 +31,7 @@ import {
   JSON_URLS,
   PMTILES_PROTOCOL_URLS,
   getNationColors,
+  loadRegionCatalog,
   loadRegionTileIdSet,
   primeCustomRegionCatalogEntries,
   readJson,
@@ -1140,26 +1142,24 @@ const WorldMap = ({ isGlobe = false }) => {
       return;
     }
 
-    // Send one of the player's armies to a clicked spot (army card -> Advance
-    // to spot; runtime/armies.js setArmyOrder).
+    // Send one of the player's armies, or a whole army group, to a clicked
+    // spot (army card -> Advance to spot; runtime/armies.js setArmiesOrder).
     if (mode.kind === "army-order-place") {
       clearInteractionMode();
-      const armyId = String(mode.params?.armyId ?? "");
-      if (!armyId) return;
+      const ids = (Array.isArray(mode.params?.armyIds) ? mode.params.armyIds : [mode.params?.armyId])
+        .map((id) => String(id ?? ""))
+        .filter(Boolean);
+      if (!ids.length) return;
+      const owner = String(mode.params?.owner || getPlayerCode() || "");
       const place = resolveRegionHit();
       void mutateWorldState((world) => {
         const armies = Array.isArray(world?.armies) ? world.armies : [];
-        const index = armies.findIndex((army) => army.id === armyId);
-        if (index < 0) return world;
-        const nextArmy = setArmyOrder(armies[index], "advance", {
+        const nextArmies = setArmiesOrder(armies, ids, owner, "advance", {
           lng: clicked.lng,
           lat: clicked.lat,
           placeName: place?.regionName || "",
         });
-        if (!nextArmy || nextArmy === armies[index]) return world;
-        const nextArmies = armies.slice();
-        nextArmies[index] = nextArmy;
-        return { ...world, armies: nextArmies };
+        return nextArmies === armies ? world : { ...world, armies: nextArmies };
       }).catch((error) => logDebugEvent("warn", "[army] Advance order failed.", error));
       return;
     }
@@ -1190,7 +1190,11 @@ const WorldMap = ({ isGlobe = false }) => {
       }
       const requested = (Array.isArray(params.divisions) ? params.divisions : [])
         .reduce((sum, division) => sum + Math.max(0, Math.floor(Number(division?.men) || 0)), 0);
-      const before = worldNow ? manpowerStateFor(worldNow, owner, [], "") : null;
+      // The same land factor and era the AI uses: the region catalog gives the
+      // country's land size, and the scenario's date gives its age.
+      const placesNow = await loadRegionCatalog().catch(() => []);
+      const dateNow = String(getRuntimeSlice("game", (game) => String(game?.gameDate || game?.startDate || "")) || "");
+      const before = worldNow ? manpowerStateFor(worldNow, owner, placesNow, dateNow) : null;
       if (!(requested > 0) || (before && requested > before.canRaise)) {
         setInteractionMode({ ...mode, error: "Not enough manpower in reserve to raise that army." });
         return;
@@ -1198,7 +1202,7 @@ const WorldMap = ({ isGlobe = false }) => {
       void mutateWorldState((world) => {
         const armies = Array.isArray(world?.armies) ? world.armies : [];
         // The same check inside the write, against the world as it stands now.
-        const couldRaise = manpowerStateFor(world, owner, [], "");
+        const couldRaise = manpowerStateFor(world, owner, placesNow, dateNow);
         if (!(requested > 0) || requested > couldRaise.canRaise) return world;
         const divisions = params.divisions
           .map((division) => ({
@@ -1207,7 +1211,7 @@ const WorldMap = ({ isGlobe = false }) => {
           }))
           .filter((division) => division.men > 0);
         if (!divisions.length) return world;
-        const force = fieldForceFor(world, owner, [], "");
+        const force = fieldForceFor(world, owner, placesNow, dateNow);
         const army = createArmy(armies, {
           owner,
           countryName: params.countryName || "",
@@ -1220,6 +1224,18 @@ const WorldMap = ({ isGlobe = false }) => {
           regionName: place?.regionName || "",
           divisions,
           authorizedMen: requested,
+          sizeBasis: {
+            people: force.people,
+            manpowerShare: force.manpowerShare,
+            fitMen: force.fitMen,
+            regions: force.regions,
+            landFactor: force.landFactor,
+            reform: force.reform,
+            basePotential: force.basePotential,
+            potential: force.potential,
+            fieldForce: force.men,
+            musterDailyShare: musterDailyShareFor(world, owner, dateNow),
+          },
           quality: force.quality,
         });
         if (!army) return world;

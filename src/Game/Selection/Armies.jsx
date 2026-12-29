@@ -20,7 +20,7 @@ import { spreadArmyPositions } from "../../runtime/armyMap.js";
 import { isLand, loadLandGrid, nearestLandPoint } from "../../runtime/armyLand.js";
 import { getPlayerCode, setInteractionMode } from "../Map/unitsController.js";
 import { generateArmyCommanderReply } from "../AI/armyAI.js";
-import { ARMY_DIVISION_TYPES, ARMY_MERGE_KM, ARMY_REST_DAYS, ORDER_LABELS, armyDivisionSummary, armyLevel, armyMen, armyMergeOptions, armyWithChatMessage, changeArmyCommander, commanderBonusOf, commanderCandidates, disbandArmy, mergeArmies, normalizeArmy, setArmyOrder } from "../../runtime/armies.js";
+import { ARMY_DIVISION_TYPES, ARMY_MERGE_KM, ARMY_REST_DAYS, ARMY_ROLES, ARMY_ROLE_LABELS, ORDER_LABELS, armyDivisionSummary, armyEtaDays, armyGroupsOf, armyLevel, armyMen, armyMergeOptions, armyMusterReport, armyOwnerKey, armyWithChatMessage, changeArmyCommander, commanderBonusOf, commanderCandidates, disbandArmy, mergeArmies, newArmyGroup, normalizeArmy, setArmiesOrder, setArmyGroup, setArmyOrder, toggleArmyRole } from "../../runtime/armies.js";
 import { useCountryDisplayName } from "../../runtime/polityNames.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { APP_HEIGHT, MAP_CARD_OPENED, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, useShortTouchScreen } from "../../runtime/mobileUi.js";
@@ -51,7 +51,7 @@ const STATUS_LABEL = Object.freeze({
 const statusMeta = (status) => STATUS_LABEL[String(status || "").toLowerCase()] || STATUS_LABEL.ready;
 
 const menText = (men) => `${Math.max(0, Math.round(Number(men) || 0)).toLocaleString()} men`;
-const foldName = (value) => String(value ?? "").trim().toLowerCase();
+const foldName = armyOwnerKey;
 
 // A date as the battle report writes it. The game's own reader handles the
 // calendars it knows; a plain ISO date (2026-12-04) that it cannot read falls
@@ -86,6 +86,37 @@ const orderButtonActive = {
   background: "rgba(134,239,172,0.2)",
   border: "1px solid rgba(134,239,172,0.6)",
 };
+const OrderButton = ({ active = false, disabled = false, style, onClick, children }) => (
+  <button
+    className="oh-tap"
+    disabled={disabled}
+    onClick={onClick}
+    style={{ ...(active ? orderButtonActive : orderButtonStyle), ...(disabled ? { cursor: "default", opacity: 0.45 } : {}), ...style }}
+    type="button"
+  >
+    {children}
+  </button>
+);
+const ORDER_ROW = { display: "flex", flexWrap: "wrap", gap: "4px", marginTop: "5px" };
+const SINGLE_ORDERS = Object.freeze([
+  { type: "seize", label: "⚑ Seize towns and provinces" },
+  { type: "hold", label: "■ Hold position" },
+  { type: "dig", label: "⛏ Dig in" },
+  { type: "retreat", label: "← Retreat" },
+]);
+const GROUP_ORDERS = Object.freeze([
+  { type: "seize", label: "⚑ Group seize" },
+  { type: "hold", label: "■ Group hold" },
+  { type: "dig", label: "⛏ Group dig in" },
+  { type: "retreat", label: "← Group retreat" },
+]);
+const ROLE_HINTS = Object.freeze({
+  strike: "Strike force: the staff sends it against enemy armies it can beat.",
+  siege: "Siege: the staff sends it to enemy cities and capitals.",
+  raider: "Raider: the staff sends it to take enemy provinces. It does not seek battle.",
+  reserve: "Reserve: it only marches to relieve your besieged cities, and rests otherwise.",
+  garrison: "Garrison: it holds its ground and takes no staff targets.",
+});
 
 // ---- the army card's selection store ----------------------------------------------------
 
@@ -136,7 +167,7 @@ if (typeof document !== "undefined" && !document.getElementById(ANIM_ID)) {
     to   { opacity: 1; transform: rotate(-4deg) scale(1); }
   }
   .army-stamp { animation: armyStampDrop 0.28s cubic-bezier(0.22, 1, 0.36, 1) both; }
-  @media (prefers-reduced-motion: reduce) { .army-stamp { animation: none; } }`;
+  html[data-oh-still-troops] .army-stamp { animation: none; }`;
   document.head.appendChild(style);
 }
 
@@ -302,6 +333,8 @@ export const ArmyPopup = () => {
   const routed = army.status === "routed";
   const total = armyMen(army);
   const summary = armyDivisionSummary(army);
+  const basis = army.sizeBasis || null;
+  const musterReport = armyMusterReport(army, basis?.musterDailyShare);
   // The siege this army is pressing or helping (Game/AI/armyField.js): live
   // only. Several friendly armies may press one siege together (entry.armies).
   const siege = (Array.isArray(armySieges) ? armySieges : []).find((entry) => entry && !entry.captured
@@ -330,22 +363,37 @@ export const ArmyPopup = () => {
     if (b.includes(foldName(army.owner))) for (const name of a) enemyNames.add(name);
   }
   const enemyArmies = armies.filter((other) => other.id !== army.id && enemyNames.has(foldName(other.owner)));
-  const issueOrder = (type, context = {}) => {
+  // The army group this army belongs to (same owner, same groupId) and the
+  // other groups of its country it may join. A group takes one order together.
+  const groupMembers = army.groupId
+    ? armies.filter((other) => foldName(other.owner) === foldName(army.owner) && other.groupId === army.groupId)
+    : [];
+  const groupIds = groupMembers.map((other) => other.id);
+  const inGroup = groupIds.length > 1;
+  const groupDisabled = routed || groupMembers.some((entry) => entry.status === "routed");
+  const otherGroups = isMine ? armyGroupsOf(armies, army.owner).filter((group) => group.id !== army.groupId) : [];
+  const groupOrderIs = (type) => inGroup && groupMembers.every((other) => other.order === type);
+  const etaDays = armyEtaDays(army);
+  const issueOrder = (type, context = {}, ids = [army.id]) => {
     void mutateWorldState((world) => {
       const list = Array.isArray(world?.armies) ? world.armies : [];
-      const index = list.findIndex((entry) => entry.id === army.id);
-      if (index < 0) return world;
-      const nextArmy = setArmyOrder(list[index], type, context);
-      if (!nextArmy || nextArmy === list[index]) return world;
-      const nextList = list.slice();
-      nextList[index] = nextArmy;
-      return { ...world, armies: nextList };
+      const nextList = setArmiesOrder(list, ids, army.owner, type, context);
+      return nextList === list ? world : { ...world, armies: nextList };
     }).catch((error) => console.error("Failed to order army:", error));
   };
-  const startAdvance = () => {
-    setInteractionMode({ kind: "army-order-place", params: { armyId: army.id } });
+  const issueGroupOrder = (type, context = {}) => issueOrder(type, context, groupIds);
+  const startAdvanceFor = (ids, owner) => {
+    setInteractionMode({ kind: "army-order-place", params: { armyIds: ids, owner } });
     _dismissArmy?.();
   };
+  const startAdvance = () => startAdvanceFor([army.id], army.owner);
+  const chooseRole = (role) => updateArmy((current) => toggleArmyRole(current, role));
+  const chooseGroup = (group) => updateArmy((current) => setArmyGroup(current, group.id, group.name));
+  const startNewGroup = () => {
+    const fresh = newArmyGroup(armies, army.owner);
+    updateArmy((current) => setArmyGroup(current, fresh.id, fresh.name));
+  };
+  const leaveGroup = () => updateArmy((current) => setArmyGroup(current, "", ""));
   // Changes one army in the world (its commander's name, its talk).
   const updateArmy = (mutator) => {
     void mutateWorldState((world) => {
@@ -471,14 +519,31 @@ export const ArmyPopup = () => {
           ) : null}
           {army.regionName ? <DetailRow label="At" value={army.regionName} /> : null}
           <DetailRow label="Total" value={menText(total)} />
-          {army.authorizedMen > total ? (
-            <DetailRow label="Mustering" value={`${menText(total)} of ${menText(army.authorizedMen)} (${Math.round((total / Math.max(1, army.authorizedMen)) * 100)}%)`} />
+          {musterReport.mustering ? (
+            <DetailRow label="Mustering" value={`${musterReport.percent}% → 100% in ${musterReport.days} day${musterReport.days === 1 ? "" : "s"} (${menText(musterReport.men)} of ${menText(musterReport.target)})`} />
+          ) : null}
+          {basis ? (
+            <DetailRow label="Size basis" value={`${Math.round(basis.people || 0).toLocaleString()} people × ${Math.round((basis.manpowerShare || 0) * 10) / 10}% manpower = ${Math.round(basis.fitMen || 0).toLocaleString()} fit`} />
+          ) : null}
+          {basis && basis.potential !== undefined ? (
+            <DetailRow label="Mobilisation potential" value={`${Math.round((basis.potential || 0) * 10) / 10}% of fit men (base ${Math.round((basis.basePotential || 0) * 100) / 100}% × land ${Math.round((basis.landFactor || 1) * 100)}% × reform ${Math.round((basis.reform || 1) * 100)}%) = ${Math.round(basis.fieldForce || 0).toLocaleString()} men`} />
+          ) : basis ? (
+            <DetailRow label="Field force" value={`${Math.round(basis.fieldForce || 0).toLocaleString()} men`} />
           ) : null}
           {army.seaVoyage ? (
             <DetailRow label="At sea" value={`Crossing to ${army.seaVoyage.name || "the far coast"} · day ${army.seaVoyage.day + 1} of ${army.seaVoyage.days}`} />
           ) : (
             <DetailRow label="Supply" value={army.supply === "out" ? <span style={{ color: "#fca5a5" }}>Out of supply · loses men each day</span> : "In supply"} />
           )}
+          {etaDays !== null ? (
+            <DetailRow label="March ETA" value={etaDays === 0 ? "At the destination" : `About ${etaDays} day${etaDays === 1 ? "" : "s"}`} />
+          ) : null}
+          {army.role ? (
+            <DetailRow label="Role" value={ARMY_ROLE_LABELS[army.role]} />
+          ) : null}
+          {army.groupId ? (
+            <DetailRow label="Army group" value={`${army.groupName || army.groupId}${inGroup ? ` · ${groupMembers.length} armies` : ""}`} />
+          ) : null}
           {army.status === "routed" ? (
             <DetailRow label="Resting" value={`${army.restDays || 0} of ${ARMY_REST_DAYS} days`} />
           ) : null}
@@ -524,12 +589,11 @@ export const ArmyPopup = () => {
               <div style={{ fontSize: "10px", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: "rgba(255,255,255,0.5)" }}>
                 Orders
               </div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "4px", marginTop: "5px" }}>
-                <button className="oh-tap" disabled={routed} onClick={startAdvance} style={{ ...(army.order === "advance" ? orderButtonActive : orderButtonStyle), ...(routed ? { cursor: "default", opacity: 0.45 } : {}) }} type="button">→ Advance to spot</button>
-                <button className="oh-tap" disabled={routed} onClick={() => issueOrder("seize")} style={{ ...(army.order === "seize" ? orderButtonActive : orderButtonStyle), ...(routed ? { cursor: "default", opacity: 0.45 } : {}) }} type="button">⚑ Seize towns and provinces</button>
-                <button className="oh-tap" disabled={routed} onClick={() => issueOrder("hold")} style={{ ...(army.order === "hold" ? orderButtonActive : orderButtonStyle), ...(routed ? { cursor: "default", opacity: 0.45 } : {}) }} type="button">■ Hold position</button>
-                <button className="oh-tap" disabled={routed} onClick={() => issueOrder("dig")} style={{ ...(army.order === "dig" ? orderButtonActive : orderButtonStyle), ...(routed ? { cursor: "default", opacity: 0.45 } : {}) }} type="button">⛏ Dig in</button>
-                <button className="oh-tap" disabled={routed} onClick={() => issueOrder("retreat")} style={{ ...(army.order === "retreat" ? orderButtonActive : orderButtonStyle), ...(routed ? { cursor: "default", opacity: 0.45 } : {}) }} type="button">← Retreat</button>
+              <div style={ORDER_ROW}>
+                <OrderButton disabled={routed} active={army.order === "advance"} onClick={startAdvance}>→ Advance to spot</OrderButton>
+                {SINGLE_ORDERS.map(({ type, label }) => (
+                  <OrderButton key={type} disabled={routed} active={army.order === type} onClick={() => issueOrder(type)}>{label}</OrderButton>
+                ))}
               </div>
               {routed ? (
                 <div style={{ fontSize: "10px", color: "#fdba74", marginTop: "4px" }}>
@@ -542,13 +606,71 @@ export const ArmyPopup = () => {
               <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.5)", marginTop: "2px" }}>
                 Seize: the army takes enemy towns and provinces by itself, skips targets with a stronger enemy force near them, and joins friendly sieges.
               </div>
+              <div style={{ marginTop: "7px" }}>
+                <div style={{ fontSize: "10px", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: "rgba(255,255,255,0.5)" }}>
+                  Role
+                </div>
+                <div style={ORDER_ROW}>
+                  {ARMY_ROLES.map((role) => (
+                    <OrderButton key={role} disabled={routed} active={army.role === role} onClick={() => chooseRole(role)}>{ARMY_ROLE_LABELS[role]}</OrderButton>
+                  ))}
+                </div>
+                {army.role ? (
+                  <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.5)", marginTop: "4px" }}>{ROLE_HINTS[army.role]}</div>
+                ) : (
+                  <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.45)", marginTop: "4px" }}>Pick a role and the general staff gives this army targets each day. Pick it again to clear it.</div>
+                )}
+                <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.45)", marginTop: "2px" }}>A direct order overrides a role. Pick the role again to resume it.</div>
+                <div style={{ fontSize: "10px", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: "rgba(255,255,255,0.5)", marginTop: "7px" }}>
+                  Army group
+                </div>
+                {army.groupId ? (
+                  <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.65)", marginTop: "4px" }}>
+                    {army.groupName || army.groupId} · {groupMembers.length} {groupMembers.length === 1 ? "army" : "armies"}
+                  </div>
+                ) : null}
+                <div style={ORDER_ROW}>
+                  {army.groupId ? (
+                    <OrderButton onClick={leaveGroup}>Leave group</OrderButton>
+                  ) : (
+                    <OrderButton onClick={startNewGroup}>New group</OrderButton>
+                  )}
+                  {otherGroups.map((group) => (
+                    <OrderButton key={group.id} onClick={() => chooseGroup(group)}>Join {group.name}</OrderButton>
+                  ))}
+                </div>
+                {inGroup ? (
+                  <>
+                    <div style={ORDER_ROW}>
+                      <OrderButton disabled={groupDisabled} active={groupOrderIs("advance")} onClick={() => startAdvanceFor(groupIds, army.owner)}>→ Group advance to spot</OrderButton>
+                      {GROUP_ORDERS.map(({ type, label }) => (
+                        <OrderButton key={type} disabled={groupDisabled} active={groupOrderIs(type)} onClick={() => issueGroupOrder(type)}>{label}</OrderButton>
+                      ))}
+                    </div>
+                    {enemyArmies.length ? (
+                      <div style={{ ...ORDER_ROW, marginTop: "4px" }}>
+                        {enemyArmies.map((other) => (
+                          <OrderButton
+                            key={other.id}
+                            disabled={groupDisabled}
+                            active={groupOrderIs("attack") && groupMembers.every((entry) => entry.orderTargetArmyId === other.id)}
+                            onClick={() => issueGroupOrder("attack", { targetArmyId: other.id, targetName: other.name, targetLng: other.lng, targetLat: other.lat })}
+                          >
+                            ⚔ Group attack {other.name}
+                          </OrderButton>
+                        ))}
+                      </div>
+                    ) : null}
+                  </>
+                ) : null}
+              </div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "4px", marginTop: "6px" }}>
                 {!confirmDisband ? (
-                  <button className="oh-tap" onClick={() => setConfirmDisband(true)} style={{ ...orderButtonStyle, border: "1px solid rgba(248,113,113,0.45)", color: "#fca5a5" }} type="button">Disband army</button>
+                  <OrderButton onClick={() => setConfirmDisband(true)} style={{ border: "1px solid rgba(248,113,113,0.45)", color: "#fca5a5" }}>Disband army</OrderButton>
                 ) : (
                   <>
-                    <button className="oh-tap" onClick={disband} style={{ ...orderButtonStyle, background: "rgba(248,113,113,0.22)", border: "1px solid rgba(248,113,113,0.7)", color: "#fecaca" }} type="button">Confirm disband</button>
-                    <button className="oh-tap" onClick={() => setConfirmDisband(false)} style={orderButtonStyle} type="button">Keep army</button>
+                    <OrderButton onClick={disband} style={{ background: "rgba(248,113,113,0.22)", border: "1px solid rgba(248,113,113,0.7)", color: "#fecaca" }}>Confirm disband</OrderButton>
+                    <OrderButton onClick={() => setConfirmDisband(false)}>Keep army</OrderButton>
                   </>
                 )}
               </div>
@@ -560,18 +682,16 @@ export const ArmyPopup = () => {
               {enemyArmies.length ? (
                 <>
                   <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.5)", marginTop: "6px" }}>Attack an enemy army</div>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "4px", marginTop: "4px" }}>
+                  <div style={{ ...ORDER_ROW, marginTop: "4px" }}>
                     {enemyArmies.map((other) => (
-                      <button
+                      <OrderButton
                         key={other.id}
-                        className="oh-tap"
                         disabled={routed}
+                        active={army.order === "attack" && army.orderTargetArmyId === other.id}
                         onClick={() => issueOrder("attack", { targetArmyId: other.id, targetName: other.name, targetLng: other.lng, targetLat: other.lat })}
-                        style={{ ...(army.order === "attack" && army.orderTargetArmyId === other.id ? orderButtonActive : orderButtonStyle), ...(routed ? { cursor: "default", opacity: 0.45 } : {}) }}
-                        type="button"
                       >
                         ⚔ {other.name}
-                      </button>
+                      </OrderButton>
                     ))}
                   </div>
                 </>

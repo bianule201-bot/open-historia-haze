@@ -363,7 +363,7 @@ import { describeTravelPace, eraOf, kmOnMap, seaShareOf } from "../../runtime/un
 import { eraSettingOf, warfareOf } from "../../runtime/warSettings.js";
 import { armsOf, withArmsCarried } from "../../runtime/unitTypeSets.js";
 import { withFleetTypes } from "../../runtime/forces/begin.js";
-import { armiesPromptBlock, armyTurnEvents, armyTurnRng, runArmyTurn } from "./armyTurn.js";
+import { armiesPromptBlock, armyTurnEvents, armyTurnRng, runArmyTurn, withoutArmyStoryDuplicates } from "./armyTurn.js";
 import { armyForecastBlock, forecastArmyPeriod } from "./armyForecast.js";
 import { applyBattleVerdict } from "../../runtime/armies.js";
 import { PLACEMENT_DIRECTIVE, describeApproximatePlacement, describeOtherKind, distanceKm as placementDistanceKm, hashText as placementHash, homeWaters, isOpenSea, nearestInteriorPoint, nearestSea, pointInGeometry, regionWithinContainer, resolvePlacement, resolveRegionPlacement, seasForMap } from "./placement.js";
@@ -3572,6 +3572,8 @@ ${briefs[0]}`);
   // them. "" with fronts off. Where the period was fought before this was
   // asked for (simulateTimelineJump), they are told as it leaves them, with
   // what happened on them by date.
+  // The region catalog, for the land each country at war holds (armyTurn.js).
+  const armyPlaces = await loadRegionCatalog().catch(() => []);
   const fronts = frontsLiveBlock(world, game, variables.frontsForecast ?? null, { orderLines: !rulesAbove });
   if (fronts) blocks.push(fronts);
   // And where the land war is the forces engine's, the period as that engine fought it (forcesApply.js forcesLiveBlock).
@@ -3585,7 +3587,7 @@ ${briefs[0]}`);
 The player's saved flags, which a country's flagOf may name: ${flagNames.join("; ")}.`);
   }
   // The named armies of the "army" war style (armyTurn.js): "" in every other style.
-  const armiesBlock = armiesPromptBlock(world, game);
+  const armiesBlock = armiesPromptBlock(world, game, armyPlaces);
   if (armiesBlock) blocks.push(armiesBlock);
   // The period's fighting in the "army" war style, fought before this was
   // asked for (armyForecast.js): the battles, sieges and ground taken as they
@@ -11136,6 +11138,21 @@ const applySimulationResult = async ({
       }
       if (armyEventIds.length) {
         nextWorld = withLatestTurnEventIds(nextWorld, (ids) => [...ids, ...armyEventIds]);
+      }
+      // One card for each happening: a story event that retells a battle, siege,
+      // occupied province or blockade the game itself just wrote is dropped.
+      const armyEntries = freshEvents.filter((entry) => entry.source === "army");
+      if (armyEntries.length) {
+        const keptAll = withoutArmyStoryDuplicates(nextEvents, armyEntries);
+        if (keptAll.length !== nextEvents.length) {
+          nextEvents.length = 0;
+          nextEvents.push(...keptAll);
+        }
+        const keptFresh = withoutArmyStoryDuplicates(freshEvents, armyEntries);
+        if (keptFresh.length !== freshEvents.length) {
+          freshEvents.length = 0;
+          freshEvents.push(...keptFresh);
+        }
       }
       // The army events were added after the story's own events, dated on the
       // days their battles and captures happened. Put the whole turn in date

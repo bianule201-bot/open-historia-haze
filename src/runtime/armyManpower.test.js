@@ -93,6 +93,8 @@ test("the reserve is what the country has fit to fight, less its losses and the 
   assert.equal(state.inArmies, 12000);
   assert.equal(state.reserve, fit - 20000 - 12000);
   assert.ok(state.canRaise > 0 && state.canRaise <= state.reserve);
+  assert.ok(state.potential > 0 && state.field > 0, "the state gives its mobilisation potential and field force");
+  assert.ok(state.canRaise <= state.field, "it can raise no more than its potential allows");
   // Disbanding the army returns its men to the reserve.
   const disbanded = disbandArmy(world, "p-1");
   const after = manpowerStateFor(disbanded, "Prussia", places, "1900-01-01");

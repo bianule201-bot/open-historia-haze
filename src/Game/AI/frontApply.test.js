@@ -41,6 +41,8 @@ const world = (extra = {}) => ({
   regionOwnershipOverrides: Object.fromEntries(sheet.regions.map((region) => [region.id, sheet.controllerOf(region.id)])),
   countryStats: { Aland: { population: { total: 2.25e6 } }, Borduria: { population: { total: 1e6 } } },
   wars: [{ id: "war-1", status: "active", sideA: ["Aland"], sideB: ["Borduria"], startedDate: "2024-02-01" }],
+  // This suite tests the old fronts engine; the game itself now always fights with named armies.
+  warSettings: { warfare: "front" },
   battlefields: [],
   units: [],
   ...extra,
@@ -244,7 +246,7 @@ test("the period is fought before its story is asked for: what is foreseen is wh
   const base = await quietly(() => forecastTurnFronts(asked));
   assert.equal(await quietly(() => forecastTurnFronts(asked)), base);
   for (const [what, changed] of [
-    ["the scenario's rules for its wars", { ...next, warSettings: { mechanics: { weather: false } } }],
+    ["the scenario's rules for its wars", { ...next, warSettings: { warfare: "front", mechanics: { weather: false } } }],
     ["a fortified line", { ...next, fortifications: [{ id: "line-1", name: "The Line", owner: "Borduria", level: 5, points: [[21.2, 51.6], [21.2, 50.6]] }] }],
     ["a country's military figures", { ...next, countryStats: { ...next.countryStats, Borduria: { ...next.countryStats.Borduria, military: { quality: 80 } } } }],
     ["what the scenario's author gave a country", { ...next, polityOverrides: { Aland: { military: { technology: 30 } } } }],

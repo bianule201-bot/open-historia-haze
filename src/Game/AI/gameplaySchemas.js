@@ -686,7 +686,7 @@ const projectEffectSchema = {
       description: "stat: a figure of a country's sheet; relation: a relation; structure: a structure on the map; unitType: a unit type its owner may field; territory: a region that changes hands or is claimed.",
       enum: ["stat", "relation", "structure", "unitType", "territory"],
     },
-    stat: textSchema("stat: the figure, as stability, indices.<key>, military.<quality|technology|land|sea|air|spending>, economy.<gdp|gdpGrowth|inflation|unemployment|budgetBalance|publicDebt>, population.total or customStats.<key>."),
+    stat: textSchema("stability, indices.<key>, military.<quality|technology|land|sea|air|spending|manpowerShare>, economy.<gdp|gdpGrowth|inflation|unemployment|budgetBalance|publicDebt>, population.total, customStats.<key>"),
     change: { type: "number", description: "stat or relation: the change. Points on a 0-100 scale; per cent for economy.gdp and population.total; percentage points for the economy's rates." },
     country: textSchema("relation: the other country. territory: who gains or claims it. stat: whose figure, only when not the owner's."),
     name: textSchema("structure or unitType: its name."),

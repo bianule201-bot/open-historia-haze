@@ -23,9 +23,12 @@ import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { TURN_RUNNING_NOTE } from "../AI/simulationStatus.js";
 import { useTurnRunning } from "./useTurnRunning.js";
-import { manpowerStateFor } from "../AI/armyTurn.js";
+import { fieldForceFor, manpowerStateFor } from "../AI/armyTurn.js";
 import { loadRegionCatalog } from "../../runtime/assets.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
+import { mutateWorldState } from "../../runtime/gameState.js";
+import { ARMY_ROLE_LABELS, ORDER_LABELS, armyEtaDays, armyMen, armyOwnerKey, formArmyGroup, normalizeArmies } from "../../runtime/armies.js";
+import { onArmySelected } from "../Selection/Armies.jsx";
 
 const TYPE_LABEL = {
   infantry: "Infantry",
@@ -165,6 +168,89 @@ const smallButtonStyle = {
   cursor: "pointer",
   fontSize: "11px",
   padding: "4px 8px",
+};
+const rosterRowStyle = {
+  display: "flex",
+  alignItems: "center",
+  gap: "6px",
+  background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.04))",
+  border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.08))",
+  borderRadius: "8px",
+  padding: "5px 6px",
+  marginBottom: "4px",
+};
+const rosterNoteStyle = { fontSize: "10px", color: "var(--oh-ui-muted, rgba(255,255,255,0.55))" };
+
+// The player's named armies: the roster and the group form.
+const ArmyRoster = ({ playerCode, onOpenArmy }) => {
+  const raw = useRuntimeState("world", (world) => world?.armies);
+  const allArmies = normalizeArmies(raw);
+  const myArmies = playerCode
+    ? allArmies.filter((army) => armyOwnerKey(army.owner) === armyOwnerKey(playerCode))
+    : [];
+  const [selectedArmyIds, setSelectedArmyIds] = useState([]);
+  const selectableIds = new Set(myArmies.map((army) => army.id));
+  const selectedIds = selectedArmyIds.filter((id) => selectableIds.has(id));
+  const toggleSelected = (id) => setSelectedArmyIds((current) => (
+    current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]
+  ));
+  const formGroup = () => {
+    if (selectedIds.length < 2) return;
+    void mutateWorldState((world) => {
+      const list = normalizeArmies(world?.armies);
+      const next = formArmyGroup(list, selectedIds, playerCode);
+      return next === list ? world : { ...world, armies: next };
+    }).catch((error) => console.error("Failed to form army group:", error));
+    setSelectedArmyIds([]);
+  };
+  const none = selectedIds.length < 2;
+  return (
+    <div data-oh-part="forces.armyRoster" style={{ marginBottom: "10px" }}>
+      <div style={{ fontSize: "11px", color: "var(--oh-ui-muted, rgba(255,255,255,0.6))", margin: "0 0 5px" }}>
+        Your armies ({myArmies.length})
+      </div>
+      {myArmies.length === 0 ? <div style={{ ...rosterNoteStyle, marginBottom: "5px" }}>No named army stands yet. Muster one above.</div> : null}
+      {myArmies.map((army) => {
+        const eta = armyEtaDays(army);
+        const doing = army.role ? ARMY_ROLE_LABELS[army.role] : ORDER_LABELS[army.order] || "No order";
+        return (
+          <div key={army.id} data-oh-part="forces.armyRow" style={rosterRowStyle}>
+            <input
+              type="checkbox"
+              className="oh-tap"
+              aria-label={`Select ${army.name}`}
+              checked={selectedIds.includes(army.id)}
+              onChange={() => toggleSelected(army.id)}
+            />
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div style={{ fontSize: "12px", fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{army.name}</div>
+              <div style={rosterNoteStyle}>
+                {armyMen(army).toLocaleString()} men · {doing}{army.groupId ? ` · ${army.groupName || army.groupId}` : ""}{eta !== null && eta > 0 ? ` · ETA ${eta} d` : ""}
+              </div>
+            </div>
+            <button data-oh-part="forces.armyOpen" className="oh-tap" onClick={() => onOpenArmy(army)} style={smallButtonStyle}>Open card</button>
+          </div>
+        );
+      })}
+      {myArmies.length ? (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "5px", marginTop: "5px" }}>
+          <button
+            data-oh-part="forces.formArmyGroup"
+            className="oh-tap"
+            disabled={none}
+            onClick={formGroup}
+            style={{ ...smallButtonStyle, opacity: none ? 0.5 : 1 }}
+          >
+            Form army group ({selectedIds.length})
+          </button>
+          <button className="oh-tap" onClick={() => setSelectedArmyIds([])} style={smallButtonStyle}>Clear selection</button>
+        </div>
+      ) : null}
+      <div style={{ ...rosterNoteStyle, marginTop: "4px", color: "var(--oh-ui-muted, rgba(255,255,255,0.45))" }}>
+        Select two or more armies to form a group. Then give group orders on any member's card.
+      </div>
+    </div>
+  );
 };
 
 // The Force Manager's repair form (Cheats → Force Manager opens this panel):
@@ -327,6 +413,12 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
   const playerCode = getPlayerCode();
   const myUnits = units.filter((u) => u.ownerCode && u.ownerCode === playerCode);
   const otherUnits = units.filter((u) => !playerCode || u.ownerCode !== playerCode);
+  const openArmyCard = (army) => {
+    onArmySelected({ id: army.id, lng: army.lng, lat: army.lat });
+    flyTo(army);
+    const close = typeof document !== "undefined" ? document.querySelector('[data-oh-part="cheats.close"]') : null;
+    if (close instanceof HTMLElement) close.click();
+  };
 
   // The player's manpower, for the muster form: men fit to fight, in armies, in
   // reserve and lost, and how many more the country may still put in the field.
@@ -348,6 +440,9 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
       manpower = null;
     }
   }
+  const forceBasis = worldForManpower && playerCode
+    ? fieldForceFor(worldForManpower, playerCode, regionPlaces || [], gameDate)
+    : null;
   const raiseAvailable = manpower ? Math.max(0, Math.round(Number(manpower.canRaise) || 0)) : null;
   const armyRequested = [armyInfantry, armyCavalry, armyArtillery]
     .reduce((sum, value) => sum + Math.max(0, Math.floor(Number(value) || 0)), 0);
@@ -545,6 +640,12 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
                 stands in its armies, what waits in reserve and what is lost. */}
             {manpower ? (
               <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.6)", marginBottom: "6px", lineHeight: 1.5 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: "6px" }}>
+                  <span>Mobilisation potential</span>
+                  <span style={{ color: "rgba(255,255,255,0.9)", fontVariantNumeric: "tabular-nums" }}>
+                    {manpower.potential}% · {Math.max(0, Math.round(Number(manpower.field) || 0)).toLocaleString()} men
+                  </span>
+                </div>
                 {[["Men fit to fight", manpower.fit], ["In armies", manpower.inArmies], ["In reserve", manpower.reserve], ["Lost", manpower.lost]].map(([label, value]) => (
                   <div key={label} style={{ display: "flex", justifyContent: "space-between", gap: "6px" }}>
                     <span>{label}</span>
@@ -553,6 +654,12 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
                     </span>
                   </div>
                 ))}
+              </div>
+            ) : null}
+            {forceBasis ? (
+              <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.5)", marginBottom: "6px", lineHeight: 1.5 }}>
+                Mobilisation basis: base {forceBasis.basePotential}% × land {Math.round((forceBasis.landFactor || 1) * 100)}% × reform {Math.round((forceBasis.reform || 1) * 100)}%.
+                Reform rises with manpower share and military ratings above 50.
               </div>
             ) : null}
             <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.65)", marginBottom: "6px" }}>
@@ -616,6 +723,7 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
           </div>
 
           <div data-oh-part="forces.unitList" className="oh-cheats-force-list">
+            {playerCode ? <ArmyRoster playerCode={playerCode} onOpenArmy={openArmyCard} /> : null}
             <div style={{ fontSize: "11px", color: "var(--oh-ui-muted, rgba(255,255,255,0.6))", margin: "0 0 5px" }}>
               Your units ({myUnits.length})
             </div>

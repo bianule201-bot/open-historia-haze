@@ -206,8 +206,13 @@ export default defineConfig(({ mode }) => ({
   // Proxy API calls to the Express server during `npm run dev` so the map editor's
   // save/load (and the game's runtime endpoints) work with hot-reload too.
   server: {
+    // The local server writes and locks files under server/data while it runs;
+    // watching that folder makes the file watcher crash with EBUSY on Windows.
+    watch: {
+      ignored: ['**/server/data/**'],
+    },
     proxy: {
-      '/api': 'http://localhost:3000',
+      '/api': 'http://127.0.0.1:3000',
     },
   },
   build: {

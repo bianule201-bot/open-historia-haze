@@ -26,6 +26,7 @@
 // frame with the verdict tag; "Play again" repeats it and "Close" (or Escape)
 // goes back.
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { motionReduced } from "../../runtime/motion.js";
 import { createPortal } from "react-dom";
 import { useWorldState } from "./useWorldState.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
@@ -53,13 +54,7 @@ const MOST_STEPS_PER_FRAME = 4;
 const selectDate = (game) => String(game?.gameDate || game?.startDate || "");
 const selectEraSetting = (world) => eraSettingOf(world);
 
-const stillMotion = () => {
-  try {
-    return Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
-  } catch {
-    return false;
-  }
-};
+const stillMotion = () => motionReduced("troops");
 
 // ---- the generated scenery -------------------------------------------------------------
 

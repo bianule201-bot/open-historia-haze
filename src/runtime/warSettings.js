@@ -158,13 +158,16 @@ export const warSettingsOf = (world) => {
 // The era a scenario set, 0 to 3, or null: for whatever reads the era off a date (unitMotion.js eraOf).
 export const eraSettingOf = (world) => normalizeWarSettings(world?.warSettings)?.era ?? null;
 
-// How a game's wars are fought on a date: as its scenario says; where it says nothing, in swarms before
-// FRONTS_FROM_YEAR and along fronts from then on. A calendar of its own, with no year to read, goes by the era the
-// scenario set (swarms before 1850), and with none set either is the present's: fronts.
-export const warfareOf = (world, date) => {
-  const kept = normalizeWarSettings(world?.warSettings);
-  if (kept?.warfare) return kept.warfare;
-  const year = gameDateYear(date);
-  if (Number.isFinite(year)) return year < FRONTS_FROM_YEAR ? "swarm" : "front";
-  return kept?.era !== null && kept?.era !== undefined && kept.era < 2 ? "swarm" : "front";
+// A game's wars are fought with named armies (runtime/armies.js through
+// AI/armyTurn.js) unless its scenario names fronts or swarms. The rest of a
+// scenario's war settings (era, mechanics, manpower, shipping) stay as they were.
+export const armyWarSettings = (value) => {
+  const kept = normalizeWarSettings(value) ?? { mechanics: {}, era: null, menPerCounter: null, manpowerShare: null, technologyWeight: null, muster: null };
+  return { ...kept, warfare: kept.warfare ?? "army" };
 };
+
+// How a game's wars are fought: named armies unless a scenario explicitly
+// names another style. In-game worlds are normalized this way (gameState.js
+// armyWarSettings), so an unset style becomes "army"; fronts and swarms stay
+// when the scenario's author picks them in the designer.
+export const warfareOf = (world) => normalizeWarSettings(world?.warSettings)?.warfare ?? "army";

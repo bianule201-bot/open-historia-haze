@@ -205,9 +205,10 @@ test("a person puts terms of their own, and they wait, open, for the enemy's lea
   const answer = (verdict, state = waiting.world) => answerPeaceProposal(state, { from: "Borduria", to: "Aland", verdict, players: ["Aland"], date: "1915-01-12", round: 8, chatId: "chat-b", messageId: "msg-reply" });
   const yes = answer({ verdict: "accept" });
   assert.deepEqual([yes.outcome, war(yes.world).status, yes.world.peaceOffers[0].status, yes.world.peaceTreaties[0].by, holder(yes.world, "b9"), sovereign(yes.world, "b9")], ["peace", "ended", "accepted", "proposal", "Aland", "Aland"]);
-  // Decline: the war goes on, and the terms are answered.
+  // Decline: the war goes on, and the refusal comes back as a counter-offer the player can accept or decline.
   const no = answer({ verdict: "decline" });
-  assert.deepEqual([no.outcome, war(no.world).status, no.world.peaceOffers[0].status], ["declined", "active", "declined"]);
+  const counterOffer = no.world.peaceOffers.find((offer) => offer.status === "open");
+  assert.deepEqual([no.outcome, war(no.world).status, no.world.peaceOffers[0].status, counterOffer?.source, counterOffer?.from, counterOffer?.to, counterOffer?.messageId], ["offered", "active", "declined", "counter", "Borduria", "Aland", "msg-reply"]);
   // Counter: the player's terms are turned down, and its own put before the player, on its reply.
   const counter = answer({ verdict: "counter", terms: { territory: TERRITORY_RESTORED } });
   assert.deepEqual([counter.outcome, war(counter.world).status], ["offered", "active"]);

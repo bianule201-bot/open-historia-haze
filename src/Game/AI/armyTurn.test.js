@@ -5,11 +5,11 @@ import assert from "node:assert/strict";
 
 import {
   ARMY_ERAS,
-  ARMY_FIELD_OF_MANPOWER,
   ARMY_MEETING_KM,
   ARMY_REFORM_BOOST_MOST,
   armiesPromptBlock,
   armyTurnEvents,
+  withoutArmyStoryDuplicates,
   armyLimitsFor,
   armyReformFactor,
   armyTurnRng,
@@ -28,7 +28,7 @@ import {
   runArmyTurn,
   warSidesOf,
 } from "./armyTurn.js";
-import { MUSTER_DAILY_SHARE, MUSTER_START_SHARE, armyMen, armyMuster, normalizeArmies } from "../../runtime/armies.js";
+import { MUSTER_DAILY_SHARE, MUSTER_START_SHARE, armyMen, armyMuster, armyMusterReport, normalizeArmies } from "../../runtime/armies.js";
 import { isLand, landGridFrom } from "../../runtime/armyLand.js";
 
 const fixedRng = (value = 0.5) => () => value;
@@ -159,7 +159,8 @@ test("field force comes from the country's people, share who can fight and quali
   const world = warWorld();
   const prussia = fieldForceFor(world, "Prussia");
   const france = fieldForceFor(world, "France");
-  assert.ok(prussia.men >= 4000 && prussia.men <= 20e6 * 0.12 * ARMY_FIELD_OF_MANPOWER);
+  assert.ok(prussia.men >= 4000 && prussia.men <= prussia.fitMen, "a country fields only part of its men fit to fight");
+  assert.ok(prussia.potential > 0 && prussia.potential <= 100);
   assert.ok(france.men > prussia.men, "the country of more people fields more men");
   assert.equal(prussia.quality, 70);
   assert.equal(france.quality, 60);
@@ -571,7 +572,8 @@ test("the skip's prompt lists the named armies only in the army war style", () =
   // warfareOf reads the style at the date the game is at.
   const block = armiesPromptBlock(world, { gameDate: "1866-07-01" });
   assert.ok(block.startsWith("[Armies]\n"));
-  assert.match(block, /- Prussia: 1st Prussia Army \(12000 men, Green\) at Brandenburg \(lng 13\.00, lat 52\.50\)/);
+  assert.match(block, /- Prussia: 1st Prussia Army \(12000 men, divisions: 12,000 infantry, Green\) at Brandenburg \(lng 13\.00, lat 52\.50\)/);
+  assert.match(block, /Never write of armored divisions/);
   assert.match(block, /do not move them with unitOps/);
   assert.match(block, /Never write that a named army is stationed/);
   assert.match(block, /Do not write events that narrate battles, sieges, city captures, blockades/);
@@ -579,13 +581,33 @@ test("the skip's prompt lists the named armies only in the army war style", () =
   assert.doesNotMatch(block, /Name these armies in your events when they march or fight/);
   // The AI is told the date's period and how large a field army it allows.
   assert.match(block, /1866-07-01, in the period 1836 to 1945/);
-  assert.match(block, /at most about 3,000,000 men in the field/);
-  assert.match(armiesPromptBlock(warWorld({ wars: [], armies: [] }), { gameDate: "1200-05-01" }), /before 1500.*at most about 80,000 men/s);
+  assert.match(block, /about 9% of its fit men/);
+  assert.match(block, /mobilisation potential about [\d,]+ men/);
+  assert.match(armiesPromptBlock(warWorld({ wars: [], armies: [] }), { gameDate: "1200-05-01" }), /before 1500.*about 0\.35% of its fit men/s);
   assert.equal(armiesPromptBlock(warWorld({ warSettings: { warfare: "front" } }), { gameDate: "1866-07-01" }), "");
   assert.match(armiesPromptBlock(warWorld({ wars: [], armies: [] }), { gameDate: "1866-07-01" }), /No army stands yet/);
 });
 
-test("field armies stay within realistic limits and grow with people and manpower", () => {
+test("the armies prompt uses the same land and mobilisation potential as the armies the game raises", () => {
+  const catalog = [];
+  for (let index = 0; index < 40; index += 1) catalog.push({ id: `A${index}`, name: `Aland ${index}`, country: "Aland", lng: 10 + index * 0.01, lat: 50 });
+  const world = warWorld({
+    wars: [{ id: "war-1", status: "active", sideA: ["Aland"], sideB: ["Borduria"] }],
+    regionOwnershipOverrides: {},
+    countryStats: {
+      Aland: { population: { total: 20e6 }, military: { quality: 70, technology: 60, spending: 55, land: 70, manpowerShare: 12 } },
+    },
+  });
+  const force = fieldForceFor(world, "Aland", catalog, "2016-01-01");
+  const potential = Math.round(force.potential * 10) / 10;
+  const block = armiesPromptBlock(world, { gameDate: "2016-01-01" }, catalog);
+  assert.ok(force.landFactor > 1, "Aland's forty regions give it more land");
+  assert.ok(force.potential > force.basePotential, "its land raises the potential above the age base");
+  assert.ok(force.men > fieldForceFor(world, "Aland", [], "2016-01-01").men, "the land in the catalog raises its field force");
+  assert.ok(block.includes(`mobilisation potential about ${force.men} men (${potential}% of its fit men)`), block);
+});
+
+test("a country fields only a share of its people, set by its mobilisation potential", () => {
   const huge = warWorld({
     countryStats: {
       Huge: { population: { total: 2e9 }, military: { quality: 60, technology: 60, spending: 60, land: 60 } },
@@ -593,15 +615,15 @@ test("field armies stay within realistic limits and grow with people and manpowe
     },
   });
   const big = fieldForceFor(huge, "Huge");
-  assert.ok(big.men < big.fieldMost, `a great power fields under the ${big.fieldMost} soft cap, got ${big.men}`);
-  assert.ok(big.men > big.fieldMost * 0.9, `a huge country comes close to the soft cap, got ${big.men}`);
-  // A small country fields far fewer men than a huge one, from 15% of the men it can call up.
+  assert.ok(big.potential > 0 && big.potential <= 100, `Huge has a mobilisation potential of ${big.potential}% of its fit men`);
+  assert.equal(big.men, Math.round((big.fitMen * big.potential) / 100), "the field force is its fit men times its potential");
+  assert.ok(big.men < big.fitMen, `a huge country still cannot field all ${big.fitMen} of its fit men, got ${big.men}`);
+  assert.ok(big.men < big.people / 10, "most of its people never reach the field");
+  // A small country fields far fewer men than a huge one.
   const small = fieldForceFor(huge, "Small");
   assert.ok(small.men < big.men / 5, `small country fields ${small.men}, huge fields ${big.men}`);
   assert.ok(small.men >= 1000);
-  const rawSmall = 4e6 * 0.12 * ARMY_FIELD_OF_MANPOWER;
-  const softSmall = (rawSmall * small.fieldMost) / (rawSmall + small.fieldMost);
-  assert.equal(small.men, Math.round(softSmall));
+  assert.ok(Math.abs(small.men - (small.fitMen * small.potential) / 100) <= 1);
   // A country nobody rated or counted, with no known land, keeps the fallback force.
   assert.equal(fieldForceFor(warWorld(), "Nowhere").men, 12000);
   // A country nobody counted, with land on the map, fields men from that land instead.
@@ -670,11 +692,12 @@ test("two great powers at war raise armies of different size and make-up", () =>
   const totalB = borduria.reduce((sum, army) => sum + army.authorizedMen, 0);
   assert.ok(totalA > totalB, `Aland fields ${totalA}, Borduria ${totalB}`);
   const part = (army, type) => army.divisions.find((division) => division.type === type)?.men ?? 0;
-  assert.ok(part(aland[0], "cavalry") > part(borduria[0], "cavalry"), "the country of horsemen raises more cavalry");
-  assert.ok(part(borduria[0], "artillery") > part(aland[0], "artillery"), "the country with more guns raises more artillery");
+  const share = (army, type) => part(army, type) / army.authorizedMen;
+  assert.ok(share(aland[0], "cavalry") > share(borduria[0], "cavalry"), "the country of horsemen gives its armies a larger cavalry share");
+  assert.ok(share(borduria[0], "artillery") > share(aland[0], "artillery"), "the country with more guns gives its armies a larger artillery share");
 });
 
-test("what a country can field is capped by its age: small armies before 1500, millions from 1836", () => {
+test("a country's mobilisation potential starts from its age: small armies before 1500, millions from 1836", () => {
   const many = (country, count) => Array.from({ length: count }, (_, index) => ({
     id: `${country}_${index}`, name: `${country} ${index}`, country, lng: 10 + index * 0.01, lat: 50,
   }));
@@ -702,17 +725,21 @@ test("what a country can field is capped by its age: small armies before 1500, m
   // But a small state in the same age still cannot raise even 10,000 men.
   const smallState = fieldForceFor(realm, "Luxembourg", many("Luxembourg", 3), "1866-01-01");
   assert.ok(smallState.men < 10000, `Luxembourg fields ${smallState.men}`);
-  // The age ceilings rise with the periods, each band different.
-  const ceilings = ARMY_ERAS.map((band) => band.fieldMost);
-  assert.equal(new Set(ceilings).size, ceilings.length, "every age has its own ceiling");
-  assert.ok(["0800-01-01", "1600-01-01", "1800-01-01", "1866-01-01"].every((date, index) => armyLimitsFor(realm, date).fieldMost === ceilings[index]));
+  // The age base potentials rise with the periods, each band different, and
+  // there is no flat cap on men by age any more.
+  const potentials = ARMY_ERAS.map((band) => band.potential);
+  assert.equal(new Set(potentials).size, potentials.length, "every age has its own base potential");
+  assert.ok(["0800-01-01", "1600-01-01", "1800-01-01", "1866-01-01"].every((date, index) => armyLimitsFor(realm, date).potential === potentials[index]));
+  assert.ok(potentials.every((value) => value > 0 && value < 100));
+  assert.equal(medieval.fieldMost, undefined);
+  assert.ok(medieval.men < medieval.fitMen, "even a medieval realm with 100 million people fields a small share of its fit men");
   // A date with no readable year goes by the scenario's era: era 0 is before 1500.
   const customCalendar = warWorld({ warSettings: { warfare: "army", era: 0 } });
   assert.equal(armyLimitsFor(customCalendar, "Year 12").id, "before-1500");
   assert.equal(armyLimitsFor(warWorld({ warSettings: { warfare: "army" } }), "Year 12").id, "from-1946");
 });
 
-test("a country's military reforms lift its age's ceiling, up to half again", () => {
+test("a country's military reforms lift its mobilisation potential, up to half again", () => {
   const many = Array.from({ length: 30 }, (_, index) => ({ id: `M${index}`, name: `Mercia ${index}`, country: "Mercia", lng: 10 + index * 0.01, lat: 50 }));
   const worldFor = (military) => warWorld({
     regionOwnershipOverrides: {},
@@ -722,19 +749,22 @@ test("a country's military reforms lift its age's ceiling, up to half again", ()
   const reformed = worldFor({ quality: 85, technology: 85, spending: 85, land: 85, manpowerShare: 30 });
   const plainForce = fieldForceFor(plain, "Mercia", many, "1200-01-01");
   const reformedForce = fieldForceFor(reformed, "Mercia", many, "1200-01-01");
-  assert.equal(plainForce.reform, 1, "no reform above the middle: the age's own ceiling");
-  assert.equal(plainForce.fieldMost, 80000);
+  const medievalBase = armyLimitsFor(plain, "1200-01-01").potential;
+  assert.equal(plainForce.reform, 1, "no reform above the middle: the age's own base potential");
+  assert.ok(Math.abs(plainForce.potential - medievalBase * plainForce.landFactor) < 1e-6);
   assert.ok(reformedForce.reform > 1.4 && reformedForce.reform <= ARMY_REFORM_BOOST_MOST, `reformed boost ${reformedForce.reform}`);
-  assert.ok(reformedForce.fieldMost > 80000 && reformedForce.fieldMost <= 80000 * ARMY_REFORM_BOOST_MOST);
+  assert.ok(reformedForce.potential > plainForce.potential && reformedForce.potential <= medievalBase * reformedForce.landFactor * ARMY_REFORM_BOOST_MOST);
   assert.ok(reformedForce.men > plainForce.men, `reformed Mercia fields ${reformedForce.men}, plain ${plainForce.men}`);
   // A radical reformer reaches at most half again, never more.
   const radical = worldFor({ quality: 100, technology: 100, spending: 100, land: 100, manpowerShare: 100 });
   assert.equal(armyReformFactor(radical, "Mercia"), ARMY_REFORM_BOOST_MOST);
   const radicalForce = fieldForceFor(radical, "Mercia", many, "1200-01-01");
-  assert.equal(radicalForce.fieldMost, 80000 * ARMY_REFORM_BOOST_MOST);
-  // In 1866 the same reforms lift the ceiling to four and a half million.
+  assert.ok(Math.abs(radicalForce.potential - medievalBase * radicalForce.landFactor * ARMY_REFORM_BOOST_MOST) < 1e-6);
+  // In 1866 the same reforms give a far larger share of its fit men.
   const nineteenth = fieldForceFor(radical, "Mercia", many, "1866-01-01");
-  assert.equal(nineteenth.fieldMost, 3000000 * ARMY_REFORM_BOOST_MOST);
+  assert.ok(nineteenth.potential > radicalForce.potential);
+  assert.ok(Math.abs(nineteenth.potential - armyLimitsFor(radical, "1866-01-01").potential * nineteenth.landFactor * ARMY_REFORM_BOOST_MOST) < 1e-6);
+  assert.ok(nineteenth.men > radicalForce.men);
   // A small state's own people and land still keep it small, reformed or not.
   const tiny = warWorld({
     regionOwnershipOverrides: {},
@@ -940,4 +970,73 @@ test("the battle is fought once per pair, not twice in the same period", () => {
   const after = runArmyTurn(world, { fromDate: "1866-07-01", toDate: "1866-07-08", places, rng: fixedRng(0.5) });
   assert.equal(after.armyBattles.length, 1);
   assert.ok(ARMY_MEETING_KM > 0);
+});
+
+test("a war raises named armies from a catalog that gives bounds but no lng/lat", () => {
+  // runtime/assets.js loadRegionCatalog gives stock regions their bounding box
+  // only; the turn must still find each country's home and raise its armies.
+  const boxed = [
+    { id: "REG_FRANCE", name: "Ile-de-France", country: "France", bakedOwner: "France", countryCode: "FRA", bounds: [[1.5, 48.1], [3.2, 49.2]] },
+    { id: "REG_SPAIN", name: "Castilla", country: "Spain", bakedOwner: "Spain", countryCode: "ESP", bounds: [[-4.5, 39.5], [-2.5, 41.2]] },
+  ];
+  const world = warWorld({
+    wars: [{ id: "war-1", status: "active", sideA: ["France"], sideB: ["Spain"] }],
+    regionOwnershipOverrides: { REG_FRANCE: "France", REG_SPAIN: "Spain" },
+    countryStats: {
+      France: { population: { total: 60e6 }, military: { quality: 70, technology: 60, spending: 55, land: 70 } },
+      Spain: { population: { total: 45e6 }, military: { quality: 60, technology: 60, spending: 60, land: 80 } },
+    },
+  });
+  assert.equal(homeOf(world, "France", boxed).regionName, "Ile-de-France");
+  const after = runArmyTurn(world, { fromDate: "2016-01-31", toDate: "2016-02-07", places: boxed, rng: fixedRng(0.5) });
+  assert.ok(after.armies.some((army) => army.owner === "France"), "France raised an army");
+  assert.ok(after.armies.some((army) => army.owner === "Spain"), "Spain raised an army");
+});
+
+test("an army's objective retargets to a current enemy after peace with an old one", () => {
+  const world = warWorld({
+    wars: [
+      { id: "war-1", status: "active", sideA: ["France"], sideB: ["Italy"] },
+      { id: "war-2", status: "ended", sideA: ["France"], sideB: ["Spain"] },
+    ],
+    armies: [{ id: "f-1", name: "2nd France Army", owner: "France", objective: "Seek the enemy (Spain)", lng: 2.35, lat: 48.85, order: "hold", divisions: [{ id: "f-inf", type: "infantry", men: 12000 }] }],
+  });
+  const after = runArmyTurn(world, { fromDate: "2016-03-01", toDate: "2016-03-08", places, rng: fixedRng(0.5) });
+  const army = after.armies.find((entry) => entry.id === "f-1");
+  assert.ok(army, "France is still at war with Italy, so its army stays");
+  assert.match(army.objective, /Italy/);
+  assert.equal(army.objective.includes("Spain"), false, "the old enemy is gone from the objective");
+});
+
+test("a raised army records what its size was based on and how long it still musters", () => {
+  const first = runArmyTurn(warWorld(), { fromDate: "1866-07-01", toDate: "1866-07-02", places, rng: fixedRng(0.5) });
+  const army = first.armies.find((entry) => entry.owner === "Prussia");
+  const basis = army.sizeBasis;
+  assert.ok(basis, "the size basis is kept on the army");
+  assert.ok(basis.people > 0 && basis.manpowerShare > 0 && basis.fitMen > 0 && basis.landFactor > 0 && basis.basePotential > 0 && basis.potential > 0 && basis.fieldForce > 0);
+  assert.equal(basis.basePotential, 9);
+  assert.ok(Math.abs(basis.potential - basis.basePotential * basis.landFactor * basis.reform) < 0.01, "its land and reform scale the age's base potential");
+  const report = armyMusterReport(army, basis.musterDailyShare);
+  assert.equal(report.mustering, true);
+  assert.ok(report.percent < 100 && report.days >= 1);
+  const block = armiesPromptBlock(first, { gameDate: "1866-07-02" });
+  assert.match(block, /mustering \d+% → 100% in \d+ days? to \d+ men/);
+  assert.match(block, /divisions: [\d,]+ infantry/);
+});
+
+test("a story event that retells a battle the game wrote is dropped", () => {
+  const armyEvents = [{ id: "army-b1", source: "army", title: "Battle of Bohemia: Prussia wins", description: "The 1st Prussia Army of Prussia beat the 1st France Army of France at Bohemia.", places: [{ kind: "region", name: "Bohemia" }], combatants: ["Prussia", "France"] }];
+  const story = [
+    { id: "s1", title: "Prussian Forces Secure a Decisive Victory at the Battle of Bohemia", description: "The 1st Prussia Army defeated the French at Bohemia." },
+    { id: "s2", title: "Prussia raises taxes", description: "The chamber approves a new budget." },
+    { id: "s3", source: "army", title: "Battle of Bohemia: Prussia wins" },
+  ];
+  assert.deepEqual(withoutArmyStoryDuplicates(story, armyEvents).map((event) => event.id), ["s2", "s3"]);
+  // A siege: the story names the city, not the map region the engine recorded.
+  const sieges = [{ id: "army-s1", source: "army", title: "France besieges Biarritz", description: "3rd France Army has laid siege to Biarritz held by Spain.", places: [{ kind: "region", name: "Comunidad Foral de Navarra" }], combatants: ["France", "Spain"] }];
+  const storySiege = [
+    { id: "a1", title: "3rd France Army Lays Siege to Biarritz as Northern Offensive Deepens", description: "The 3rd France Army closed in on Biarritz." },
+    { id: "a2", title: "Spain answers the French advance", description: "The cabinet meets in Madrid." },
+  ];
+  assert.deepEqual(withoutArmyStoryDuplicates(storySiege, sieges).map((event) => event.id), ["a2"]);
 });

@@ -44,5 +44,5 @@ test("transport validates bounded readiness and prompt exposes only recorded rea
  for(const delta of [41,-41,1.5,"8",null])assert.equal(validateGameplayPayload("jumpForward",payload(delta)).valid,false);
  assert.match(describeMilitaryStanding(world,"Aland"),/readiness 70\/100/);
  assert.doesNotMatch(describeMilitaryStanding(world,"Borduria"),/readiness/);
- assert.match(MILITARY_CHANGE_RULE,/completed preparedness reforms or deterioration/);
+ assert.match(MILITARY_CHANGE_RULE,/Where the war style is armies, men lost in battle are gone for good/);
 });

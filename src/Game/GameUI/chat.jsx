@@ -1286,7 +1286,10 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     const isInstitutionCouncil = isInstitutional && !isLifecycleConversation;
     // A player's advisor in a shared game, bringing their government's secrets
     // (multiplayer/host/advisorDesk.js): theirs to read, not a government to write to.
-    const isAdvisorDesk = chat?.source === "advisor";
+    // In a single-player game the advisor's own letters also carry source "advisor"
+    // (AI/gameplay.js postAdvisorLetter): that thread is a normal talk with the
+    // country, so the player can answer in it and offer peace there.
+    const isAdvisorDesk = chat?.source === "advisor" && inSharedGame();
     // Ordinary multi-party diplomacy already has a canonical poll event log;
     // expose it to the human too. Institution Councils use their separate formal
     // governance/ballot system and lifecycle hearings are membership workflows,

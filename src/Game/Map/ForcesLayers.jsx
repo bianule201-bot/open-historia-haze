@@ -49,6 +49,7 @@ import { focusFilter, frontFilter } from "./diplomaticBorderFilters.js";
 import { useActiveGameCountry } from "../../runtime/library.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { forcesAllowed } from "../AI/frontsGate.js";
+import { warfareOf } from "../../runtime/warSettings.js";
 import { useWorldState } from "./useWorldState.js";
 import { createOwnerRgbResolver, ownerDisplayCss } from "./ownerColors.js";
 import { enforceMapLayerOrder } from "./mapLayerOrder.js";
@@ -175,7 +176,11 @@ const ForcesLayers = () => {
   const everyTroopWanted = useEveryTroopShown();
 
   // The engine's own reading of the game (forcesView.js), told the game as it stands while it has armies to show.
-  const begun = allowed && formations.length > 0;
+  // The old forces engine (formations, base counts on the map) is no longer played:
+  // every war is fought by named armies (ArmyLayer.jsx). Old saves may still carry
+  // forces; nothing of them is drawn.
+  const oldWarGone = warfareOf(world, game?.gameDate || game?.startDate || "") === "army";
+  const begun = allowed && !oldWarGone && formations.length > 0;
   useEffect(() => {
     tellForcesView(begun ? { world, game } : {});
   }, [begun, world, game]);

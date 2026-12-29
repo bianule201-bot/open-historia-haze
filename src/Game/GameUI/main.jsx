@@ -12,13 +12,10 @@ import { hasNoGameToRun, setOpenGameCountry, useLibraryState } from "../../runti
 import { playerAtWar } from "../../runtime/playerAtWar.js";
 import { enterGame, useGameEntered } from "../../runtime/gameEntry.js";
 import { holdSeatsLeftBehind } from "../../runtime/seatsLeftBehind.js";
-import { useActiveFeatures, activeWars } from "../../runtime/gameFeatures.js";
+import { useActiveFeatures } from "../../runtime/gameFeatures.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { advisorAutopilotOn } from "../AI/advisorAutopilot.js";
 import { AdvisorQuestionNotice } from "./advisorQuestions.jsx";
-import { brushedMetalUrl } from "./brushedMetal.js";
-import { fightingIn, playerFrontsKey } from "./warRoomData.js";
-import { forcesAllowed } from "../AI/frontsGate.js";
 import { presenceFor, useDiscordPresence } from "../../runtime/discordPresence.js";
 import { musicSceneOf, noteGameDrawn, reopensDrawnGame, setMusicScene } from "../../runtime/ambientMusic.js";
 import { followScenarioMusic } from "../../runtime/scenarioMusic.js";
@@ -36,8 +33,7 @@ import { WarOverviewPanel } from "./warOverview.jsx";
 import { ADVISOR_SLIDE } from "./advisorSlide.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
-import { MAP_CARD_OPENED, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT } from "../../runtime/mobileUi.js";
-import { DOCK_BOTTOM_REM, DOCK_HEIGHT_REM, DOCK_LEFT_REM, WAR_ROOM_BUTTON_REM, useDockGeometry } from "./hudDock.js";
+import { MAP_CARD_OPENED, SAFE_BOTTOM, SAFE_RIGHT } from "../../runtime/mobileUi.js";
 import { isAtWar } from "../../runtime/warOverview.js";
 import { showEveryTroop } from "../Map/troopDetail.js";
 import { dismissRegionPopup } from "../Selection/Regions.jsx";
@@ -124,8 +120,6 @@ const LazyAdvisorPanel = lazy(() =>
 const LazyCountryPanel = lazy(() =>
   import("./countryPanel.jsx").then((module) => ({ default: module.CountryPanel })),
 );
-// The war room (warRoom.jsx): nothing of it loads until there is a war and the
-// player opens it.
 // A war's after-action report, put before the player once a battlefield of theirs closes (afterAction.jsx).
 const LazyAfterActionReports = lazy(() =>
   import("./afterAction.jsx").then((module) => ({ default: module.AfterActionReports })),
@@ -133,14 +127,6 @@ const LazyAfterActionReports = lazy(() =>
 // A war's summary, put before the player once as the war ends (warSummary.jsx).
 const LazyWarSummaries = lazy(() =>
   import("./warSummary.jsx").then((module) => ({ default: module.WarSummariesAuto })),
-);
-const LazyWarRoomPanel = lazy(() =>
-  import("./warRoom.jsx").then((module) => ({ default: module.WarRoomPanel })),
-);
-// The war room where the land war is the forces engine's (forcesRoom.jsx): the player's army on the world map,
-// organised and commanded at any time.
-const LazyForcesRoomPanel = lazy(() =>
-  import("./forcesRoom.jsx").then((module) => ({ default: module.ForcesRoomPanel })),
 );
 const LazyCheatsPanel = lazy(() =>
   import("./cheats").then((module) => ({ default: module.CheatsPanel })),
@@ -280,118 +266,6 @@ const AdvisorButton = ({ isAdvisorOpen, isMobile, dockStyle, onToggle }) => (
   </button>
 );
 
-// The war room's button: a disc of red metal brushed in circles
-// (brushedMetal.js), with crossed swords cut into it. It is on screen only
-// while the player's troops are on a battlefield, and stands beside the
-// launcher dock where Search otherwise is (Search moves over: hudDock.js). On
-// a phone there is no room beside the dock, so it stands above it.
-const WarRoomIcon = () => (
-  <svg width="30" height="30" viewBox="0 0 24 24" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    {/* Cut into the metal: a pale lip under each stroke, the dark of the cut over it. */}
-    <g stroke="rgba(255,214,214,0.5)" strokeWidth="2.1" transform="translate(0.45 0.6)">
-      <path d="M5 4l12.5 12.5M16 19l3-3M18.2 17.8l2 2" />
-      <path d="M19 4L6.5 16.5M8 19l-3-3M5.8 17.8l-2 2" />
-    </g>
-    <g stroke="rgba(34,4,6,0.88)" strokeWidth="2.1">
-      <path d="M5 4l12.5 12.5M16 19l3-3M18.2 17.8l2 2" />
-      <path d="M19 4L6.5 16.5M8 19l-3-3M5.8 17.8l-2 2" />
-    </g>
-  </svg>
-);
-
-// How far in from the corner it stands while the war room is open: clear of the frame's strips.
-const WAR_ROOM_OPEN_INSET_REM = 1.1;
-const WarRoomButton = ({ open, isMobile, onToggle }) => {
-  const buttonSize = isMobile ? "3rem" : `${WAR_ROOM_BUTTON_REM}rem`;
-  const dock = useDockGeometry();
-  return (
-  <button
-    type="button"
-    title="War room"
-    aria-label="War room"
-    aria-pressed={open}
-    data-oh-war-room-button=""
-    onClick={onToggle}
-    style={{
-      ...baseStyle,
-      // While the war room is open the dock it stood beside is out of sight, so
-      // it goes to the corner of the screen, inside the frame round the map.
-      left: `calc(${open ? `${WAR_ROOM_OPEN_INSET_REM}rem` : isMobile ? `${DOCK_LEFT_REM}rem` : dock.besideDockLeft} + ${SAFE_LEFT})`,
-      bottom: `calc(${open ? WAR_ROOM_OPEN_INSET_REM : isMobile ? DOCK_BOTTOM_REM + DOCK_HEIGHT_REM + 0.35 : DOCK_BOTTOM_REM}rem + ${SAFE_BOTTOM})`,
-      height: buttonSize, width: buttonSize,
-      borderRadius: "50%",
-      cursor: "pointer",
-      backdropFilter: "none",
-      backgroundColor: "#a8181e",
-      backgroundImage: `url(${brushedMetalUrl(160)})`,
-      backgroundSize: "cover",
-      border: "1px solid rgba(0,0,0,0.6)",
-      boxShadow: open
-        ? "0 0 0 2px rgba(255,255,255,0.85), 0 3px 12px rgba(0,0,0,0.55)"
-        : "0 3px 12px rgba(0,0,0,0.55)",
-      transition: "left 0.3s ease, bottom 0.3s ease, box-shadow 0.15s ease",
-      // Under an open Actions, Projects or Diplomacy panel (9998), as the
-      // advisor's button is: on a phone it stands where their foot is, over the
-      // Submit button ("it covers the submit action button in the action tab",
-      // a player, 2026-10-28). Over everything while the war room is open.
-      zIndex: open ? 9999 : 9997,
-    }}
-  >
-    <WarRoomIcon />
-  </button>
-  );
-};
-
-// The war room's button where the land war is the forces engine's (forcesRoom.jsx): "the war room should always be
-// visible to control and or deploy troops and it shouldnt just be made for war but for organizing your troops"
-// (the owner, 2026-11-14). It is there in every game, in peace too, and it is one of the game's own buttons: the
-// glass of the dock it stands beside, with crossed swords drawn as the HUD's other icons are.
-const ForcesRoomIcon = () => (
-  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M5 4l12.5 12.5M16 19l3-3M18.2 17.8l2 2" />
-    <path d="M19 4L6.5 16.5M8 19l-3-3M5.8 17.8l-2 2" />
-  </svg>
-);
-const ForcesRoomButton = ({ open, isMobile, onToggle }) => {
-  const buttonSize = isMobile ? "3rem" : `${WAR_ROOM_BUTTON_REM}rem`;
-  const dock = useDockGeometry();
-  return (
-    <button
-      type="button"
-      title="War room"
-      aria-label="War room"
-      aria-pressed={open}
-      data-oh-war-room-button=""
-      data-oh-theme-hud=""
-      onClick={onToggle}
-      style={{
-        ...baseStyle,
-        // While the war room is open the dock it stood beside is out of sight, so it goes to the corner of the screen.
-        left: `calc(${open ? `${WAR_ROOM_OPEN_INSET_REM}rem` : isMobile ? `${DOCK_LEFT_REM}rem` : dock.besideDockLeft} + ${SAFE_LEFT})`,
-        bottom: `calc(${open ? WAR_ROOM_OPEN_INSET_REM : isMobile ? DOCK_BOTTOM_REM + DOCK_HEIGHT_REM + 0.35 : DOCK_BOTTOM_REM}rem + ${SAFE_BOTTOM})`,
-        height: buttonSize,
-        width: buttonSize,
-        borderRadius: isMobile ? "12px" : "14px",
-        cursor: "pointer",
-        background: open
-          ? "var(--oh-ui-glass-active, rgba(255,255,255,0.085))"
-          : "var(--oh-ui-glass-pill, rgba(35,35,39,0.53))",
-        borderColor: open ? "var(--oh-ui-glass-active-line, var(--oh-hud-border-strong))" : "var(--oh-hud-border)",
-        transition: "left 0.3s ease, bottom 0.3s ease, background 0.15s ease",
-        // Under an open Actions, Projects or Diplomacy panel (9998), as the advisor's button is. Over everything
-        // while the war room is open.
-        zIndex: open ? 9999 : 9997,
-      }}
-    >
-      <ForcesRoomIcon />
-    </button>
-  );
-};
-
-// The wrapper round the HUD's own controls: nothing of its own to lay out
-// while they show, and all of them gone with it while the war room is open.
-const HUD_IN_SIGHT = Object.freeze({ display: "contents" });
-const HUD_OUT_OF_SIGHT = Object.freeze({ display: "none" });
 
 // The country a game's own record names, or null while there is no record yet.
 const selectPlayedCountry = (game) => (game ? String(game.country ?? "").trim() : null);
@@ -431,8 +305,6 @@ const Main = ({
   const [loreCampaignId, setLoreCampaignId] = useState("");
   const [isAdvisorOpen, setIsAdvisorOpen] = useState(false);
   const [isCountryOpen, setIsCountryOpen] = useState(false);
-  const [isWarRoomOpen, setIsWarRoomOpen] = useState(false);
-  const [shouldLoadWarRoom, setShouldLoadWarRoom] = useState(false);
   const [advisorWidth, setAdvisorWidth] = useState(readAdvisorWidth);
   // A starter message queued for the advisor's input box — set when something
   // OUTSIDE the advisor panel (the Actions panel's "Help brainstorm actions"
@@ -782,7 +654,7 @@ const Main = ({
   const isMobile = useIsMobile();
   // (Either way it keeps clear of a notch or rounded corner on the right, like
   // the drawer; the inset is 0 on a desktop.)
-  const rightDrawerOpen = isAdvisorOpen || isCountryOpen || isWarRoomOpen;
+  const rightDrawerOpen = isAdvisorOpen || isCountryOpen;
   // The diplomacy toasts (chat.jsx) sit left of the open drawer rather than
   // over the reply the player is reading in it; following the width variable
   // keeps them there through a drag. Not on a phone, where the drawer is the
@@ -803,7 +675,6 @@ const Main = ({
   // The country badge opens the drawer; on a phone, where the badge is hidden,
   // the country name in the date widget does.
   const toggleCountry = () => {
-    setIsWarRoomOpen(false);
     setIsAdvisorOpen(false);
     setIsCountryOpen((open) => !open);
   };
@@ -814,13 +685,6 @@ const Main = ({
   useActiveFeatures();
   // Nobody is playing a game that has not been opened: no country, so no war.
   const playerCountry = gameEntered ? activeGame?.country || "" : "";
-  const warFronts = useRuntimeState("world", (world) => playerFrontsKey(world?.battlefields, playerCountry, world?.wars), playerCountry);
-  const hasFronts = Boolean(warFronts) && activeWars().battlefields;
-  // Where the land war is the forces engine's, the war room is the player's army's and is there in every game
-  // (forcesRoom.jsx): the button does not wait for a battlefield.
-  const forcesRoom = gameEntered && forcesAllowed();
-  // (Forces built up in peace are no war: the music does not go to war for them.)
-  const atWar = hasFronts && fightingIn(warFronts);
   // For the music, at war is wider than the war room's button: the player's
   // country on a side of a war being fought (the war ledger), whether or not
   // there is a battlefield for it or fronts are switched on.
@@ -852,15 +716,8 @@ const Main = ({
   // then, it is no war, and its music is the game's ("if you have deployed
   // troops but no conflicts there should be no war music", the owner,
   // 2026-11-13).
-  const musicScene = musicSceneOf({ inMenu: mainMenuOpen || hasNoGames, loading: showGameLoading && !reopening, atWar: atWar || inWar, war: battlefieldShown && (atWar || inWar) });
+  const musicScene = musicSceneOf({ inMenu: mainMenuOpen || hasNoGames, loading: showGameLoading && !reopening, atWar: inWar, war: battlefieldShown && inWar });
   useEffect(() => { setMusicScene(musicScene); }, [musicScene]);
-  const closeWarRoomPanel = useCallback(() => setIsWarRoomOpen(false), []);
-  const toggleWarRoom = () => {
-    setShouldLoadWarRoom(true);
-    setIsAdvisorOpen(false);
-    setIsCountryOpen(false);
-    setIsWarRoomOpen((open) => !open);
-  };
   const advisorDockStyle = useMemo(() => (isMobile
     ? { right: `calc(0.5rem + ${SAFE_RIGHT})`, transform: "none", transition: `transform ${ADVISOR_SLIDE}` }
     : {
@@ -888,7 +745,6 @@ const Main = ({
   useBackToClose(Boolean(activeBottomPanel), () => setActiveBottomPanel(null));
   useBackToClose(isAdvisorOpen, () => setIsAdvisorOpen(false));
   useBackToClose(isCountryOpen, () => setIsCountryOpen(false));
-  useBackToClose(isWarRoomOpen, () => setIsWarRoomOpen(false));
   useBackToClose(isCheatsOpen, () => setIsCheatsOpen(false));
   useBackToClose(isDebugConsoleOpen, closeDebugConsole);
   useBackToClose(isInteractiveOpen, () => setIsInteractiveOpen(false));
@@ -1006,13 +862,11 @@ const Main = ({
   // name and the way out of it, the date, the launchers, Search, the forces,
   // the country badge, the advisor and the menu. Out of sight, not unmounted:
   // the date widget goes on running the game. They come back when it is shut.
-  const warRoomShown = isWarRoomOpen && !mainMenuOpen && !hasNoGames;
-  const hudStyle = warRoomShown ? HUD_OUT_OF_SIGHT : HUD_IN_SIGHT;
 
   return (
     <>
       {showWebGLWarning && <WebGLWarningPopup />}
-      <div data-oh-hud="" style={hudStyle}>
+      <div data-oh-hud="">
         <LibraryTopBar settingsOpen={isSettingsOpen} onOpenSettings={() => {
           setSettingsScope("app");
           setSettingsInitialSection("general");
@@ -1053,7 +907,7 @@ const Main = ({
               active={isCountryOpen}
               onToggle={toggleCountry}
             />
-            <Search mapRef={mapRef} besideWarRoom={forcesRoom || hasFronts} />
+            <Search mapRef={mapRef} />
             <ForcesPanel
               key={activeGame?.id}
               mapRef={mapRef}
@@ -1066,7 +920,6 @@ const Main = ({
               isMobile={isMobile}
               dockStyle={advisorDockStyle}
               onToggle={() => {
-                setIsWarRoomOpen(false);
                 setIsCountryOpen(false);
                 setIsAdvisorOpen((open) => !open);
               }}
@@ -1074,35 +927,11 @@ const Main = ({
           </>
         )}
       </div>
-      {forcesRoom && <ForcesRoomButton open={warRoomShown} isMobile={isMobile} onToggle={toggleWarRoom} />}
-      {!forcesRoom && (hasFronts || isWarRoomOpen) && (
-        <WarRoomButton open={warRoomShown} isMobile={isMobile} onToggle={toggleWarRoom} />
-      )}
       <Suspense fallback={null}>
         <LazyAfterActionReports />
       </Suspense>
       <Suspense fallback={null}>
         <LazyWarSummaries />
-      </Suspense>
-      <Suspense fallback={null}>
-        {shouldLoadWarRoom && forcesRoom && (
-          <LazyForcesRoomPanel
-            open={warRoomShown}
-            onClose={closeWarRoomPanel}
-            width={advisorCssWidth}
-            onResize={handleAdvisorResize}
-            onResizeEnd={handleAdvisorResizeEnd}
-          />
-        )}
-        {shouldLoadWarRoom && !forcesRoom && (
-          <LazyWarRoomPanel
-            open={warRoomShown}
-            onClose={closeWarRoomPanel}
-            width={advisorCssWidth}
-            onResize={handleAdvisorResize}
-            onResizeEnd={handleAdvisorResizeEnd}
-          />
-        )}
       </Suspense>
       <Suspense fallback={null}>
         {/* A question the advisor has put to the player (advisorQuestions.jsx),
@@ -1209,7 +1038,7 @@ const Main = ({
       </Presence>
       <SettingsButton
         topOffset={TOP_BAR_OFFSET}
-        hidden={isSettingsOpen || warRoomShown}
+        hidden={isSettingsOpen}
         expanded={gameMenuItems({ seats: sharedSeats }).length ? isGameMenuDropOpen : undefined}
         onToggle={() => {
           // A shared game: the drop-down, with the game menu as its first item.
@@ -1223,7 +1052,7 @@ const Main = ({
         }}
       />
       <GameMenuDropdown
-        open={isGameMenuDropOpen && !isSettingsOpen && !warRoomShown}
+        open={isGameMenuDropOpen && !isSettingsOpen}
         seats={sharedSeats}
         top={`calc(${TOP_BAR_OFFSET} + ${isMobile ? "3.2rem" : "2.85rem"} + 0.35rem)`}
         onClose={closeGameMenuDrop}

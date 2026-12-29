@@ -373,6 +373,30 @@ test("a project the engine completes changes the world once, by its effects, bou
   assert.equal(twice.applied.length, 0);
 });
 
+test("a project can raise a country's manpower share, within bounds and never twice", () => {
+  const plan = { durationDays: 100, monthlyCost: 1, effects: [{ type: "stat", stat: "military.manpowerShare", change: 5 }] };
+  const before = statsWorld([finished({ plan })]);
+  before.countryStats.France.military.manpowerShare = 6;
+  const advanced = advanceProjectsInWorld({ baseWorld: before, world: before, fromDate: "1936-01-01", toDate: "1936-01-10", host: "France", round: 2 });
+  const { world, applied } = applyProjectOutcomesToWorld({ world: advanced.world, outcomes: advanced.outcomes, date: "1936-01-10", round: 2, host: "France" });
+  assert.equal(world.countryStats.France.military.manpowerShare, 11);
+  assert.equal(applied.length, 1);
+  const twice = applyProjectOutcomesToWorld({ world, outcomes: advanced.outcomes, date: "1936-01-10", round: 2, host: "France" });
+  assert.equal(twice.world.countryStats.France.military.manpowerShare, 11, "the effect lands once");
+  // The most one completion may move a 0-100 figure is 8 points.
+  const huge = statsWorld([finished({ plan: { durationDays: 100, monthlyCost: 1, effects: [{ type: "stat", stat: "military.manpowerShare", change: 50 }] } })]);
+  huge.countryStats.France.military.manpowerShare = 6;
+  const bigAdvance = advanceProjectsInWorld({ baseWorld: huge, world: huge, fromDate: "1936-01-01", toDate: "1936-01-10", host: "France", round: 2 });
+  const big = applyProjectOutcomesToWorld({ world: bigAdvance.world, outcomes: bigAdvance.outcomes, date: "1936-01-10", round: 2, host: "France" });
+  assert.equal(big.world.countryStats.France.military.manpowerShare, 14, "bounded by STAT_BOUNDS.points.once");
+  // It never falls below the sheet's floor of 0.1%.
+  const low = statsWorld([finished({ plan: { durationDays: 100, monthlyCost: 1, effects: [{ type: "stat", stat: "military.manpowerShare", change: -8 }] } })]);
+  low.countryStats.France.military.manpowerShare = 0.2;
+  const lowAdvance = advanceProjectsInWorld({ baseWorld: low, world: low, fromDate: "1936-01-01", toDate: "1936-01-10", host: "France", round: 2 });
+  const floored = applyProjectOutcomesToWorld({ world: lowAdvance.world, outcomes: lowAdvance.outcomes, date: "1936-01-10", round: 2, host: "France" });
+  assert.equal(floored.world.countryStats.France.military.manpowerShare, 0.1);
+});
+
 test("a completion's effects are bounded against the world as it stands when they land", () => {
   const world = statsWorld([finished({ plan: { durationDays: 100, monthlyCost: 1, effects: [{ type: "stat", stat: "stability", change: 90 }, { type: "stat", stat: "military.sea", change: 6 }] } })]);
   world.countryStats.France.military.sea = 98;

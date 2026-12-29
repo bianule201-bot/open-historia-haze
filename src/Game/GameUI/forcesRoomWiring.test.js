@@ -29,21 +29,11 @@ const panel = read("forcesRoom.jsx");
 const rail = read("forcesRail.jsx");
 const oldRail = read("warRoomRail.jsx");
 
-test("the war room is always there: its button does not wait for a battlefield, and is one of the game's own", () => {
-  // In every game that is entered, where the land war is the forces engine's.
-  assert.match(main, /const forcesRoom = gameEntered && forcesAllowed\(\);/);
-  assert.match(main, /\{forcesRoom && <ForcesRoomButton open=\{warRoomShown\} isMobile=\{isMobile\} onToggle=\{toggleWarRoom\} \/>\}/);
-  assert.match(main, /\{shouldLoadWarRoom && forcesRoom && \(\s*<LazyForcesRoomPanel\s+open=\{warRoomShown\}/);
-  assert.match(main, /const LazyForcesRoomPanel = lazy\(\(\) =>\s*import\("\.\/forcesRoom\.jsx"\)/, "nothing of it loads until it is opened");
-  // It stands where the war room's button stood, and Search begins beyond it.
-  assert.match(main, /<Search mapRef=\{mapRef\} besideWarRoom=\{forcesRoom \|\| hasFronts\} \/>/);
-  const from = main.indexOf("const ForcesRoomButton = ");
-  const button = main.slice(from, main.indexOf("\n};\n", from));
-  assert.match(button, /\.\.\.baseStyle,/, "the HUD's own glass");
-  assert.match(button, /isMobile \? `\$\{DOCK_LEFT_REM\}rem` : dock\.besideDockLeft\}/);
-  assert.match(button, /background: open\s*\? "var\(--oh-ui-glass-active, rgba\(255,255,255,0\.085\)\)"\s*: "var\(--oh-ui-glass-pill, rgba\(35,35,39,0\.53\)\)",/, "as the advisor's button is");
-  assert.doesNotMatch(button, /brushedMetal|backgroundImage|#a8181e/, "no red metal");
-  assert.match(button, /data-oh-war-room-button=""/);
+test("the old war room's button and panel are gone: wars are fought by named armies", () => {
+  // The old war room (forcesRoom.jsx / warRoom.jsx) is no longer part of the game screen.
+  assert.doesNotMatch(main, /ForcesRoomButton|WarRoomButton|LazyForcesRoomPanel|LazyWarRoomPanel/);
+  assert.doesNotMatch(main, /isWarRoomOpen|warRoomShown|toggleWarRoom|shouldLoadWarRoom/);
+  assert.match(main, /<Search mapRef=\{mapRef\} \/>/);
 });
 
 test("what the room tells the player goes through the translation: an order refused, a problem, never kept from it", () => {
@@ -290,7 +280,7 @@ test("which game is fought on the forces engine: every one but a game still stan
   assert.equal(onOldBattlefields({ battlefields: [{ name: "The Alba Front" }], forces: emptyForces() }), true, "forces with nobody in them are none");
   assert.equal(onOldBattlefields({ battlefields: [{ name: "The Alba Front" }], forces: armed }), false, "a game that has its formations is on the forces engine");
   const gate = read("../AI/frontsGate.js");
-  assert.match(gate, /export const forcesOn = \(world = null\) => forcesAllowed\(\) && !onOldBattlefields\(world\);/);
+  assert.match(gate, /export const forcesOn = \(world = null\) => forcesAllowed\(\) && !onOldBattlefields\(world\) && warSettingsOf\(world\)\.warfare !== "army";/);
   assert.match(gate, /if \(stored === "off"\) return false;\s*return typeof globalThis\.window !== "undefined" && Boolean\(globalThis\.localStorage\);/, "in a page it is on unless it was switched off");
   // The turn asks with the world it is about to fight.
   assert.match(read("../AI/frontApply.js"), /land: !forcesOn\(world\),/);

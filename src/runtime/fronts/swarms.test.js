@@ -167,16 +167,16 @@ test("a front a scenario begins with may have a side deployed as swarms", () => 
   assert.ok(swarmWar[0].length > 0 && swarmWar[1].length > 0);
 });
 
-test("how a game's wars are fought: as the scenario says, else in swarms before 1900", () => {
-  assert.equal(warfareOf({}, "1899-12-31"), "swarm");
-  assert.equal(warfareOf({}, "1900-01-01"), "front");
-  assert.equal(warfareOf({}, "-0480-08-20"), "swarm");
+test("how a game's wars are fought: named armies, unless a scenario names fronts or swarms", () => {
+  assert.equal(warfareOf({}, "1899-12-31"), "army");
+  assert.equal(warfareOf({}, "1900-01-01"), "army");
+  assert.equal(warfareOf({}, "-0480-08-20"), "army");
   assert.equal(warfareOf({ warSettings: { warfare: "front" } }, "1805-12-02"), "front");
   assert.equal(warfareOf({ warSettings: { warfare: "swarm" } }, "2024-03-01"), "swarm");
-  // A calendar of its own goes by the era the scenario set, and is the present's with none.
-  assert.equal(warfareOf({ warSettings: { era: 0 } }, "Year 12"), "swarm");
-  assert.equal(warfareOf({ warSettings: { era: 3 } }, "Year 12"), "front");
-  assert.equal(warfareOf({}, "Year 12"), "front");
+  // Old date-based defaults no longer decide the style.
+  assert.equal(warfareOf({ warSettings: { era: 0 } }, "Year 12"), "army");
+  assert.equal(warfareOf({ warSettings: { era: 3 } }, "Year 12"), "army");
+  assert.equal(warfareOf({}, "Year 12"), "army");
   assert.equal(normalizeWarSettings({ warfare: "swarm" }).warfare, "swarm");
   assert.equal(normalizeWarSettings({ warfare: "column" }).warfare, undefined);
 });

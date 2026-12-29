@@ -25,7 +25,7 @@ import { normalizeArmyTimeline } from "./armyTimeline.js";
 import { normalizeWarLedgers } from "./warLedgers.js";
 import { normalizeWarSummaries } from "./warSummary.js";
 import { normalizeAttrition } from "./attrition.js";
-import { eraSettingOf, normalizeWarSettings } from "./warSettings.js";
+import { armyWarSettings, eraSettingOf } from "./warSettings.js";
 import { UNIT_TYPES, findUnitType, mayFieldUnitType, normalizeUnitTypes, unitFigures, unitTypeRef, withUnitTypesApplied } from "./unitTypes.js";
 import { normalizeShipping, typeOfRole } from "./unitTypeSets.js";
 import { AIR_ROLES as UNIT_AIR_ROLES, OPERATION_APPROACHES } from "./fronts/constants.js";
@@ -4898,7 +4898,7 @@ export const normalizeWorldState = (world) => {
     warResources: normalizeWarResources(nextWorld.warResources),
     attrition: normalizeAttrition(nextWorld.attrition),
     // How the scenario's wars are fought (warSettings.js): null where it says nothing.
-    warSettings: normalizeWarSettings(nextWorld.warSettings),
+    warSettings: armyWarSettings(nextWorld.warSettings),
     // Its own unit types (unitTypes.js).
     unitTypes,
     // What it draws on its map for war (warGeography.js).
@@ -7544,6 +7544,8 @@ const statPatchForEarnedChange = (sheet, effect, change, customContract = null) 
     const tolerance = Math.max(1e-12, Number.EPSILON * Math.max(Math.abs(current), Math.abs(value)) * 2);
     if (Math.sign(actual) !== Math.sign(change) || Math.abs(actual) > Math.abs(change) + tolerance) return null;
   } else if (measure === "points" || (measure === "custom" && current >= 0 && current <= 100)) value = Math.max(0, Math.min(100, value));
+  // A country's manpower share keeps the sheet's own floor (0.1%).
+  if (effect.stat === "military.manpowerShare") value = Math.max(0.1, Math.min(100, value));
   if (measure === "rate" && key === "unemployment") value = Math.max(0, Math.min(100, value));
   if (measure === "debt") value = Math.max(0, value);
   if (measure === "percentPopulation") value = Math.round(value);

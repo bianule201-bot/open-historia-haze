@@ -18,6 +18,7 @@
 // disputed-region fill (world.regionClaimants, set by AI/armyTurn.js). The
 // records are world.armies, world.armyBattles and world.armyOccupations.
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { motionReduced } from "../../runtime/motion.js";
 import { Source, Layer, useMap } from "react-map-gl/maplibre";
 import { getNationColors } from "../../runtime/assets.js";
 import { armyMen } from "../../runtime/armies.js";
@@ -170,13 +171,7 @@ const ArmiesLayer = () => {
     const from = shownRef.current || {};
     const to = positions;
     const ids = Object.keys(to);
-    const reduced = (() => {
-      try {
-        return Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
-      } catch {
-        return false;
-      }
-    })();
+    const reduced = motionReduced("troops");
     const moving = ids.filter((id) => from[id] && placesNeedGlide(from[id], to[id]));
     if (reduced || !moving.length) {
       shownRef.current = to;

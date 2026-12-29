@@ -49,50 +49,22 @@ test("the war room is the player's when his troops are on a battlefield with a w
   assert.equal(placeName("Kharkiv"), "Kharkiv");
 });
 
-test("on battlefields the button is there only while there is a war, beside the dock where Search otherwise is", () => {
-  assert.match(main, /const warFronts = useRuntimeState\("world", \(world\) => playerFrontsKey\(world\?\.battlefields, playerCountry, world\?\.wars\), playerCountry\);/);
-  assert.match(main, /const hasFronts = Boolean\(warFronts\) && activeWars\(\)\.battlefields;/);
-  assert.match(main, /const atWar = hasFronts && fightingIn\(warFronts\);/);
-  // (Where the land war is the forces engine's the room is the player's army's, and its button is always there:
-  // forcesRoomWiring.test.js. This is the room of a game still fought on battlefields.)
-  assert.match(main, /\{!forcesRoom && \(hasFronts \|\| isWarRoomOpen\) && \(\s*<WarRoomButton open=\{warRoomShown\} isMobile=\{isMobile\} onToggle=\{toggleWarRoom\} \/>\s*\)\}/);
-  // It takes Search's place, and Search begins beyond it.
-  assert.match(main, /<Search mapRef=\{mapRef\} besideWarRoom=\{forcesRoom \|\| hasFronts\} \/>/);
-  // Both from the dock the game shows (hudDock.js useDockGeometry: Rostra can be switched off).
-  assert.match(read("search.jsx"), /besideWarRoom && !isMobile \? dock\.besideWarRoomLeft : dock\.besideDockLeft/);
-  assert.match(main, /isMobile \? `\$\{DOCK_LEFT_REM\}rem` : dock\.besideDockLeft\}/);
-  assert.equal(WAR_ROOM_BUTTON_REM, DOCK_HEIGHT_REM, "as tall as the dock it stands beside");
-  assert.ok(parseFloat(BESIDE_WAR_ROOM_LEFT) >= parseFloat(BESIDE_DOCK_LEFT) + WAR_ROOM_BUTTON_REM, "Search clears the button");
-  for (const buttons of [2, 3]) {
-    const dock = dockGeometry(buttons);
-    assert.ok(parseFloat(dock.besideWarRoomLeft) >= parseFloat(dock.besideDockLeft) + WAR_ROOM_BUTTON_REM, `Search clears the button beside a dock of ${buttons}`);
-  }
-  // Brushed metal, and the panel is not loaded until it is asked for.
-  assert.match(main, /backgroundImage: `url\(\$\{brushedMetalUrl\(160\)\}\)`/);
-  assert.match(main, /const LazyWarRoomPanel = lazy\(\(\) =>\s*import\("\.\/warRoom\.jsx"\)/);
-  assert.match(main, /const toggleWarRoom = \(\) => \{\s*setShouldLoadWarRoom\(true\);/);
-});
+test("the old war room's button and panel are gone from the game screen", () => {
+  assert.doesNotMatch(main, /WarRoomButton|ForcesRoomButton|LazyWarRoomPanel|LazyForcesRoomPanel/);
+  assert.doesNotMatch(main, /isWarRoomOpen|warRoomShown|toggleWarRoom|shouldLoadWarRoom/);
+  assert.match(main, /<Search mapRef=\{mapRef\} \/>/);
+  assert.equal(WAR_ROOM_BUTTON_REM, DOCK_HEIGHT_REM, "the dock geometry is unchanged for the other launchers");
 
-test("while the war room is open every other control is out of sight, and none of them is unmounted", () => {
-  assert.match(main, /const warRoomShown = isWarRoomOpen && !mainMenuOpen && !hasNoGames;/);
-  assert.match(main, /const hudStyle = warRoomShown \? HUD_OUT_OF_SIGHT : HUD_IN_SIGHT;/);
-  assert.match(main, /const HUD_OUT_OF_SIGHT = Object\.freeze\(\{ display: "none" \}\);/);
-  const from = main.indexOf('<div data-oh-hud="" style={hudStyle}>');
+  // Every control of the game stays in sight: there is no old war room to hide it.
+  assert.doesNotMatch(main, /HUD_OUT_OF_SIGHT|HUD_IN_SIGHT|hudStyle/);
+  assert.match(main, /<div data-oh-hud="">/);
+  assert.match(main, /hidden=\{isSettingsOpen\}/);
+  const from = main.indexOf('<div data-oh-hud="">');
   assert.notEqual(from, -1);
   const hud = main.slice(from, main.indexOf("\n      </div>", from));
-  // The bar with the game's name and the way out, the date, the launchers,
-  // the country badge, Search, the forces and the advisor are all inside it.
   for (const control of ["<LibraryTopBar", "<DateWidget", "<Toolbar", "<Other", "<Search", "<ForcesPanel", "<AdvisorButton"]) {
-    assert.ok(hud.includes(control), `${control} is not put out of sight with the rest`);
+    assert.ok(hud.includes(control), `${control} is in the HUD`);
   }
-  assert.ok(!hud.includes("<WarRoomButton") && !hud.includes("LazyWarRoomPanel"), "the war room itself is not");
-  assert.match(main, /<SettingsButton\s+topOffset=\{TOP_BAR_OFFSET\}\s+hidden=\{isSettingsOpen \|\| warRoomShown\}/);
-  // In the room the button goes to the corner of the screen.
-  assert.match(main, /left: `calc\(\$\{open \? `\$\{WAR_ROOM_OPEN_INSET_REM\}rem` : isMobile/);
-  // Opening it shuts the other drawers, and they shut it.
-  assert.match(main, /const toggleWarRoom = \(\) => \{\s*setShouldLoadWarRoom\(true\);\s*setIsAdvisorOpen\(false\);\s*setIsCountryOpen\(false\);\s*setIsWarRoomOpen\(\(open\) => !open\);/);
-  assert.match(main, /const toggleCountry = \(\) => \{\s*setIsWarRoomOpen\(false\);/);
-  assert.match(main, /useBackToClose\(isWarRoomOpen, \(\) => setIsWarRoomOpen\(false\)\);/);
 });
 
 test("on the map at large a troop has its counter only from close in; in the war room from far off", () => {

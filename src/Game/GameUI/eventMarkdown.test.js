@@ -47,7 +47,7 @@ test("model text on the timeline, the country panel and the institutions goes th
         assert.match(text, /import Markdown, \{ MarkdownStyleInjector \} from "\.\.?\/(?:GameUI\/)?markdown\.jsx"/, `${file} imports the shared renderer`);
         assert.match(text, /<MarkdownStyleInjector \/>/, `${file} mounts the shared sheet, which styles tables`);
     }
-    assert.match(source, /<Markdown bare className="timeline-markdown"[^>]*>\s*\{event\.description\}\s*<\/Markdown>/, "the event body");
+    assert.match(source, /<Markdown bare className="timeline-markdown"[^>]*>\s*\{armyBattleText \|\| event\.description\}\s*<\/Markdown>/, "the event body");
     assert.match(source, /<Markdown bare className="timeline-markdown"[^>]*>\s*\{report\.body\}\s*<\/Markdown>/, "a document on a card");
     assert.match(users["../Selection/CountryPanel.jsx"], /<Markdown bare[^>]*>\s*\{String\(report\)\}\s*<\/Markdown>/, "the Advisor Report");
     assert.match(users["InstitutionsWorkspace.jsx"], /<Markdown bare[^>]*>\{report\.body\}<\/Markdown>/, "an institution document, no longer raw pre-wrap text");

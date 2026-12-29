@@ -51,6 +51,10 @@ import { sharesHeld } from "../../runtime/dividedRegions.js";
 import { applyCountryStatPatchToWorld, applyEventImpactsToWorld } from "../../runtime/gameState.js";
 import {
   TERRITORY_AS_HELD,
+  TERRITORY_RESTORED,
+  standingOf,
+  termsOffered,
+  wouldAccept,
   clampTerms,
   describeTerms,
   normalizePeaceOffers,
@@ -986,6 +990,35 @@ export const proposePeace = (world, { warId = "", from = "", to: named = "", ter
 //   players     the countries people play
 //   chatId, messageId   the thread and the leader's message
 // Returns { world, outcome, reason }: outcome "peace" | "declined" | "offered" | "", `reason` when nothing was done.
+// The terms a country that refuses a person's offer counters with: the terms
+// the game's reckoning says it would accept (warStatsPrompt reckoning,
+// peaceTerms.js wouldAccept) among the plain grounds (each keeps what it holds,
+// or the old borders), keeping any payment the person offered it and, where
+// that is not enough, asking the person for 3% of its economy a year for 5
+// years. Null when none of them would satisfy it.
+const counterTermsFor = (world, { warId = "", from = "", to = "", put = null } = {}) => {
+  const war = list(world?.wars).find((entry) => clean(entry?.id) === clean(warId));
+  if (!war || !put) return null;
+  const ground = groundReader(world)(war.id, from);
+  const standing = standingOf(ground);
+  const weariness = wearinessOf(world?.warWeariness, from);
+  const paid = put.terms?.reparations;
+  const keeps = paid && fold(paid.receiver) === fold(from) ? paid : null;
+  const asks = keeps ?? { payer: to, receiver: from, share: 0.03, years: 5 };
+  const candidates = [
+    { territory: TERRITORY_AS_HELD, reparations: keeps },
+    { territory: TERRITORY_RESTORED, reparations: keeps },
+    { territory: TERRITORY_AS_HELD, reparations: asks },
+    { territory: TERRITORY_RESTORED, reparations: asks },
+  ];
+  const found = candidates.find((terms) => wouldAccept({ terms, country: from, standing, weariness }));
+  if (found) return clampTerms(found, { from, to });
+  // Nothing on offer would satisfy it: it counters with the terms it would
+  // itself offer, by how the war stands for it (as held when it is winning,
+  // the old borders when even, its own cession and payment when losing).
+  return clampTerms(termsOffered({ offerer: from, receiver: to, standing, weariness }), { from, to });
+};
+
 export const answerPeaceProposal = (world, { from = "", to = "", verdict = null, players = [], date = "", round = 0, chatId = "", messageId = "", regions = [] } = {}) => {
   const word = clean(verdict?.verdict).toLowerCase();
   const turn = Math.max(1, Math.round(figure(round)));
@@ -1000,6 +1033,16 @@ export const answerPeaceProposal = (world, { from = "", to = "", verdict = null,
   }
   if (word === "decline") {
     if (!put) return { world, outcome: "", reason: "nothing put" };
+    // A refusal comes back as a counter-offer: the terms the game's reckoning
+    // says the answering country would take (counterTermsFor), put before the
+    // person with Accept and Decline. Only when no terms would satisfy it does
+    // the offer stay declined.
+    const counter = counterTermsFor(world, { warId: put.warId, from, to, put });
+    if (counter) {
+      const base = { ...world, peaceOffers: marked(world.peaceOffers, "declined") };
+      const made = offerPeace(base, { from, to, terms: counter, players, date, round, source: "counter", chatId, messageId });
+      if (made.offer) return { world: made.world, outcome: "offered", reason: "" };
+    }
     return { world: { ...world, peaceOffers: marked(world.peaceOffers, "declined") }, outcome: "declined", reason: "" };
   }
   if (word === "counter" || word === "offer") {

@@ -235,8 +235,26 @@ export const runArmyField = ({
 
   const latLngOf = (entry) => {
     const lng = Number(entry?.lng);
-    const lat = Number(entry?.lat);
-    return Number.isFinite(lng) && Number.isFinite(lat) && lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90 ? { lng, lat } : null;
+  const lat = Number(entry?.lat);
+  if (Number.isFinite(lng) && Number.isFinite(lat) && lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90) return { lng, lat };
+  // The region catalog (runtime/assets.js loadRegionCatalog) gives most stock
+  // regions their bounding box only, with no lng/lat. Use the middle of the
+  // box so places can still be found and named.
+  const bounds = entry?.bounds;
+  if (Array.isArray(bounds) && bounds.length === 2) {
+    const west = Number(bounds[0]?.[0]);
+    const south = Number(bounds[0]?.[1]);
+    const east = Number(bounds[1]?.[0]);
+    const north = Number(bounds[1]?.[1]);
+    if ([west, south, east, north].every(Number.isFinite)) {
+      let x = (west + east) / 2;
+      if (x > 180) x -= 360;
+      if (x < -180) x += 360;
+      const y = (south + north) / 2;
+      return x >= -180 && x <= 180 && y >= -90 && y <= 90 ? { lng: x, lat: y } : null;
+    }
+  }
+  return null;
   };
 
   // ---- weariness (a captured capital pushes its country hard toward peace) ----
@@ -411,11 +429,19 @@ export const runArmyField = ({
     const targets = new Map();
     const key = fold(side.name);
     const ownLand = retreatCountriesOf(world, side.name);
-        const staffArmies = [...byId.values()]
+    const isLiveDirectAttack = (army) => {
+      if (army.order !== "attack" || !army.orderTargetArmyId) return false;
+      const wanted = byId.get(army.orderTargetArmyId);
+      return Boolean(wanted && !fallen.has(wanted.id) && side.enemies.has(fold(wanted.owner)));
+    };
+    const staffArmies = [...byId.values()]
       .filter((army) => (
         !fallen.has(army.id) && !army.seaVoyage && army.status !== "routed" && fold(army.owner) === key
+        && army.role !== "garrison"
         && !["hold", "dig", "retreat", "advance", "seize"].includes(army.order)
-      ))        .sort((one, two) => String(one.id).localeCompare(String(two.id)));
+        && !isLiveDirectAttack(army)
+      ))
+      .sort((one, two) => String(one.id).localeCompare(String(two.id)));
     if (!staffArmies.length) return targets;
     const takenArmies = new Set();
     const takenPlaces = new Set();
@@ -432,6 +458,8 @@ export const runArmyField = ({
       let bestKm = Infinity;
       for (const army of staffArmies) {
         if (strikerFor.has(army.id)) continue;
+        // A strike force, raider or reserve does not march on a capital.
+        if (army.role === "strike" || army.role === "raider" || army.role === "reserve") continue;
         if (!reachableFrom(army, goal)) continue;
         const km = distanceKm({ lng: army.lng, lat: army.lat }, goal);
         if (km < bestKm || (km === bestKm && String(army.id) < String(pick?.id ?? ""))) {
@@ -461,6 +489,8 @@ export const runArmyField = ({
         break;
       }
       if (targets.has(army.id)) continue;
+      // A reserve only relieves friendly besieged cities; with none, it rests.
+      if (army.role === "reserve") continue;
       // 2. Attack the nearest enemy army it is strong enough to beat, when no
       // other friendly army has claimed that enemy.
       const mineStrength = armyStrength(army);
@@ -478,10 +508,11 @@ export const runArmyField = ({
         helpers.sort((a, b) => b - a);
         return armyStrength(target) + helpers.slice(0, ARMY_REINFORCEMENTS_MOST).reduce((sum, value) => sum + value, 0);
       };
+      const huntsArmies = army.role !== "siege" && army.role !== "raider";
       let enemyTarget = null;
       let enemyKm = Infinity;
       for (const other of byId.values()) {
-        if (other.id === army.id || fallen.has(other.id) || takenArmies.has(other.id)) continue;
+        if (!huntsArmies || other.id === army.id || fallen.has(other.id) || takenArmies.has(other.id)) continue;
         if (other.status === "routed" || !side.enemies.has(fold(other.owner))) continue;
         if (!reachableFrom(army, { lng: other.lng, lat: other.lat })) continue;
         if (!(mineStrength > 0 && mineStrength >= enemySideStrength(other) * ARMY_ENGAGE_SHARE)) continue;
@@ -495,6 +526,32 @@ export const runArmyField = ({
         takenArmies.add(enemyTarget.id);
         targets.set(army.id, { lng: enemyTarget.lng, lat: enemyTarget.lat, kind: "army" });
         continue;
+      }
+      // A strike force with no enemy army it can beat holds for the next day.
+      if (army.role === "strike") continue;
+      // A siege army marches on the nearest enemy city or capital.
+      if (army.role === "siege") {
+        let cityTarget = null;
+        let cityKm = Infinity;
+        for (const city of warCities) {
+          const cityOwner = cityOwnerNow(city);
+          if (!cityOwner || !side.enemies.has(fold(cityOwner))) continue;
+          const point = { lng: city.lng, lat: city.lat };
+          const regionId = clean(city.regionId);
+          const key = `place:${regionId || clean(city.name)}`;
+          if (takenPlaces.has(key)) continue;
+          if (!reachableFrom(army, point)) continue;
+          const km = distanceKm(myPoint, point);
+          if (km < cityKm || (km === cityKm && clean(city.name) < clean(cityTarget?.name ?? ""))) {
+            cityKm = km;
+            cityTarget = { lng: point.lng, lat: point.lat, kind: "city", regionId, name: clean(city.name) };
+          }
+        }
+        if (cityTarget) {
+          takenPlaces.add(`place:${cityTarget.regionId || clean(cityTarget.name)}`);
+          targets.set(army.id, cityTarget);
+          continue;
+        }
       }
       // 3. March on an enemy capital, if this army is its striker.
       const capital = strikerFor.get(army.id);
@@ -1201,7 +1258,7 @@ export const runArmyField = ({
         const route = (army.route.length ? army.route : (army.orderTarget ? [army.orderTarget] : []))
           .map(latLngOf).filter(Boolean);
         if (!route.length) {
-          byId.set(army.id, { ...army, order: "hold", status: "ready", marchTo: null, route: [] });
+          byId.set(army.id, { ...army, order: army.role && army.role !== "garrison" ? "" : "hold", status: "ready", marchTo: null, route: [] });
           continue;
         }
         // A waypoint across open water is reached by sea, if the army can sail.
@@ -1236,7 +1293,16 @@ export const runArmyField = ({
         const place = nearestPlace(places, position);
         const here = { ...army, lng: position.lng, lat: position.lat, ...(place ? { regionId: place.regionId, regionName: place.regionName } : {}) };
         if (arrived) {
-          byId.set(army.id, { ...here, marchTo: null, route: [], orderTarget: null, order: "hold", status: "ready", orderReply: "We have reached the ground and hold here." });
+          const resumes = Boolean(army.role && army.role !== "garrison");
+          byId.set(army.id, {
+            ...here,
+            marchTo: null,
+            route: [],
+            orderTarget: null,
+            order: resumes ? "" : "hold",
+            status: "ready",
+            orderReply: resumes ? "We have reached the ground and await the staff." : "We have reached the ground and hold here.",
+          });
         } else {
           const rest = route.slice(index);
           byId.set(army.id, { ...here, route: rest, orderTarget: rest[rest.length - 1], marchTo: rest[0], status: "marching" });
@@ -1244,17 +1310,43 @@ export const runArmyField = ({
         continue;
       }
       let target = null;
+      let current = army;
       if (army.order === "attack" && army.orderTargetArmyId) {
         const wanted = byId.get(army.orderTargetArmyId);
         if (wanted && !fallen.has(wanted.id) && side.enemies.has(fold(wanted.owner))) target = { lng: wanted.lng, lat: wanted.lat };
+        else {
+          // The enemy army is gone or no longer at war: drop the direct attack
+          // order at once, so the card stops naming it and the army can take a
+          // staff target (or its role) on the same day.
+          current = {
+            ...army,
+            order: "",
+            orderTarget: null,
+            orderTargetArmyId: "",
+            orderTargetName: "",
+            orderReply: "The enemy army is gone. We await orders.",
+            marchTo: null,
+            marchToName: "",
+            status: army.status === "marching" ? "ready" : army.status,
+          };
+          byId.set(army.id, current);
+        }
       }
       if (!target) target = staffTargets.get(army.id) || null;
-      if (!target) continue;
-      const stepped = stepTo(army, myPoint, target, myStep, target.name || target.regionName);
+      if (!target) {
+        // No target today: stop where the army stands instead of keeping a
+        // stale march arrow (a strike force with no enemy in reach, a reserve
+        // with no city to relieve).
+        if (current.marchTo || current.status === "marching") {
+          byId.set(army.id, { ...current, marchTo: null, marchToName: "", status: current.status === "marching" ? "ready" : current.status });
+        }
+        continue;
+      }
+      const stepped = stepTo(current, myPoint, target, myStep, target.name || target.regionName);
       const moved = stepped.point;
       const place = nearestPlace(places, moved);
       byId.set(army.id, {
-        ...army,
+        ...current,
         lng: moved.lng,
         lat: moved.lat,
         marchTo: stepped.voyage ? null : { lng: target.lng, lat: target.lat },

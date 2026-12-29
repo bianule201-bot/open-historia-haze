@@ -684,7 +684,7 @@ test("a friendly army in reach can be merged into another, and an army can be di
 test("armies are a warfare form a scenario can choose beside fronts and swarms", () => {
   assert.equal(normalizeWarSettings({ warfare: "army" }).warfare, "army");
   assert.equal(warfareOf({ warSettings: { warfare: "army" } }, "1800-01-01"), "army");
-  // Unchanged defaults: swarms before 1900, fronts from then on.
-  assert.equal(warfareOf({ warSettings: null }, "1800-01-01"), "swarm");
-  assert.equal(warfareOf({ warSettings: null }, "1950-01-01"), "front");
+  // The beta's game fights every war with named armies unless a scenario names another style.
+  assert.equal(warfareOf({ warSettings: null }, "1800-01-01"), "army");
+  assert.equal(warfareOf({ warSettings: null }, "1950-01-01"), "army");
 });

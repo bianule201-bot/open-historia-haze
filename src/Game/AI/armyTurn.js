@@ -54,6 +54,7 @@ import {
   armyCompositionText,
   armyLevel,
   armyMen,
+  armyMusterReport,
   armyStrength,
   createArmy,
   dedupeBattleNames,
@@ -73,16 +74,15 @@ export const ARMY_MEETING_KM = 60;
 // within ARMY_CONTEST_KM to defend the province.
 const ARMY_CONTEST_KM = 450;
 const ARMY_CONTEST_SHARE = 0.5;
-// What one age allows a country at war to put in the field, from what history
-// allows rather than one flat number for every century. Each band is its own
-// ceiling, and inside a band the ceiling is soft: a country's own people,
-// manpower and land set what it actually raises, so two great powers of one age
-// do not field the same number and a small state raises only a few thousand
-// even in an age when great powers raise a million.
+// The age bands of the armies at war. There is no flat cap on men in the
+// field any more: what a country can really put there is its mobilisation
+// potential (fieldForceFor), a share of its men fit to fight that begins at
+// what its age allows and rises with its land and its military reform.
 //   id        the band's name and the year range it covers
-//   fieldMost a great power's field armies together saturate smoothly toward
-//             this many men (never reach it); before 1500 about 80,000, in the
-//             18th century up to 800,000, and from 1836 millions
+//   potential the base mobilisation potential of the age, in percent of a
+//             country's men fit to fight: how much of them its age lets it
+//             organise into field armies (before 1500 a small share, from 1836
+//             a larger one)
 //   targetMen men wanted in one army: a country raises as many armies as that
 //   armyMenMost never more men in one army
 //   armiesMost never more armies raised for one country
@@ -90,19 +90,19 @@ const ARMY_CONTEST_SHARE = 0.5;
 // (a calendar of its own) goes by the scenario's own era setting
 // (warSettings.js eraSettingOf), else the present.
 export const ARMY_ERAS = Object.freeze([
-  { id: "before-1500", label: "before 1500", fromYear: -Infinity, fieldMost: 80000, targetMen: 12000, armyMenMost: 30000, armiesMost: 6 },
-  { id: "1500-1699", label: "1500 to 1699", fromYear: 1500, fieldMost: 150000, targetMen: 18000, armyMenMost: 50000, armiesMost: 6 },
-  { id: "1700-1835", label: "1700 to 1835", fromYear: 1700, fieldMost: 800000, targetMen: 50000, armyMenMost: 150000, armiesMost: 8 },
-  { id: "1836-1945", label: "1836 to 1945", fromYear: 1836, fieldMost: 3000000, targetMen: 120000, armyMenMost: 450000, armiesMost: 10 },
-  { id: "from-1946", label: "from 1946", fromYear: 1946, fieldMost: 2500000, targetMen: 100000, armyMenMost: 400000, armiesMost: 8 },
+  { id: "before-1500", label: "before 1500", fromYear: -Infinity, potential: 0.35, targetMen: 12000, armyMenMost: 30000, armiesMost: 6 },
+  { id: "1500-1699", label: "1500 to 1699", fromYear: 1500, potential: 0.6, targetMen: 18000, armyMenMost: 50000, armiesMost: 6 },
+  { id: "1700-1835", label: "1700 to 1835", fromYear: 1700, potential: 3, targetMen: 50000, armyMenMost: 150000, armiesMost: 8 },
+  { id: "1836-1945", label: "1836 to 1945", fromYear: 1836, potential: 9, targetMen: 120000, armyMenMost: 450000, armiesMost: 10 },
+  { id: "from-1946", label: "from 1946", fromYear: 1946, potential: 8, targetMen: 100000, armyMenMost: 400000, armiesMost: 8 },
 ]);
 // The band a scenario's era setting picks where the date has no year to read:
 // era 0 before 1500, 1 the 1500s and 1600s, 2 the age from the railways to
 // 1945, 3 the present.
 const ERA_BANDS = Object.freeze([0, 1, 3, 4]);
 
-// The mobilisation limits of the age the game is in, for a world and a date:
-// the matching ARMY_ERAS band as { ...band, fieldOfManpower }.
+// The age band of the game, for a world and a date: the matching ARMY_ERAS
+// entry, which gives the age's base mobilisation potential and army limits.
 export const armyLimitsFor = (world, date = "") => {
   const year = parseGameDate(date)?.year;
   let index;
@@ -113,11 +113,11 @@ export const armyLimitsFor = (world, date = "") => {
     const setEra = eraSettingOf(world);
     index = setEra !== null && setEra !== undefined ? ERA_BANDS[setEra] : ARMY_ERAS.length - 1;
   }
-  return { ...ARMY_ERAS[index], fieldOfManpower: ARMY_FIELD_OF_MANPOWER };
+  return { ...ARMY_ERAS[index] };
 };
 
-// How far a country's military reforms lift its age's ceiling: up to half
-// again (ARMY_REFORM_BOOST_MOST). Its military figures say how far it has
+// How far a country's military reforms lift its mobilisation potential: up to
+// half again (ARMY_REFORM_BOOST_MOST). Its military figures say how far it has
 // reformed, against its age's norm (runtime/armyManpower.js reformFactorFor):
 //   manpower  its manpower share above the usual share of its people (the
 //             world's own, else 12): conscription, a reserve and a mass
@@ -171,20 +171,19 @@ export const musterDailyShareFor = (world, country = "", date = "") => {
 
 // How many men a country can put in the field (its field armies together),
 // from what it really has rather than the paper strength of its whole army:
-//   manpower   at most ARMY_FIELD_OF_MANPOWER of the men its military figures
-//              say can be called up (its people times its manpower share;
-//              militaryProfile.js): most stay behind as depots, training and
-//              home guard;
-//   land       scaled by the country's size on the map (landSizeFactor): a
-//              country with more regions held raises a larger field force
-//              than a smaller one with the same people and manpower, and one
-//              with fewer raises a smaller one;
-//   era        the age of the game caps it smoothly toward its ARMY_ERAS
-//              fieldMost: a medieval country cannot field a million men, and a
-//              19th-century great power can field more than an army of 1600.
+//   fitMen     the men its military figures say can be called up: its people
+//              times its manpower share (militaryProfile.js);
+//   potential  its mobilisation potential, the share of those fit men it can
+//              really put in the field. It begins at its age's base share
+//              (ARMY_ERAS potential: a small part of fit men before 1500, a
+//              larger part from 1836), is scaled by the land the country holds
+//              on the map (landSizeFactor) and by its military reform (up to
+//              half again, ARMY_REFORM_BOOST_MOST). Most of a country's men
+//              fit to fight always stay behind in farms, factories, depots and
+//              the home guard, so even a huge country cannot field them all;
+//   men        fitMen times the potential share, with no flat ceiling by age.
 // A country nobody counted gets a small force from the regions it holds, or
 // FIELD_MEN_FALLBACK men when its land is unknown too.
-export const ARMY_FIELD_OF_MANPOWER = 0.15;
 const ARMY_FIELD_MEN_LEAST = 1000;
 const ARMY_FIELD_MEN_PER_REGION = 1500;
 const FIELD_MEN_FALLBACK = 12000;
@@ -200,9 +199,6 @@ export const landSizeFactor = (regions) => {
   if (!Number.isFinite(count) || count <= 0) return 1;
   return clamp(Math.sqrt(count / LAND_SIZE_MEDIAN), LAND_SIZE_FACTOR_LEAST, LAND_SIZE_FACTOR_MOST);
 };
-// The field force a raw number of men comes to under the age's smooth ceiling.
-const softFieldForce = (raw, most) => (raw > 0 && most > 0 ? (raw * most) / (raw + most) : 0);
-
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const fold = (value) => clean(value).toLowerCase();
 const clamp = (value, least, most) => Math.min(most, Math.max(least, value));
@@ -211,9 +207,25 @@ const list = (value) => (Array.isArray(value) ? value : []);
 const latLngOf = (entry) => {
   const lng = Number(entry?.lng);
   const lat = Number(entry?.lat);
-  return Number.isFinite(lng) && Number.isFinite(lat) && lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90
-    ? { lng, lat }
-    : null;
+  if (Number.isFinite(lng) && Number.isFinite(lat) && lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90) return { lng, lat };
+  // The region catalog (runtime/assets.js loadRegionCatalog) gives most stock
+  // regions their bounding box only, with no lng/lat. Use the middle of the
+  // box so armies can still form in their country and places can be named.
+  const bounds = entry?.bounds;
+  if (Array.isArray(bounds) && bounds.length === 2) {
+    const west = Number(bounds[0]?.[0]);
+    const south = Number(bounds[0]?.[1]);
+    const east = Number(bounds[1]?.[0]);
+    const north = Number(bounds[1]?.[1]);
+    if ([west, south, east, north].every(Number.isFinite)) {
+      let x = (west + east) / 2;
+      if (x > 180) x -= 360;
+      if (x < -180) x += 360;
+      const y = (south + north) / 2;
+      return x >= -180 && x <= 180 && y >= -90 && y <= 90 ? { lng: x, lat: y } : null;
+    }
+  }
+  return null;
 };
 
 // Rough great-circle distance in kilometres.
@@ -446,8 +458,9 @@ const nearestPlace = (places, point) => {
 };
 
 // The men a country at war can put in the field, from its people, its
-// manpower figures and its land on the map (see the limits above). Also the
-// unit mix its military figures give it (cavalryShare, siegeShare) and its
+// manpower figures and its land on the map (see the notes above). Also the
+// country's mobilisation potential (the percent of its fit men it can field),
+// the unit mix its military figures give it (cavalryShare, siegeShare) and its
 // size on the map in regions.
 export const fieldForceFor = (world, country, places = [], date = "") => {
   const profile = militaryProfile(world, country);
@@ -457,26 +470,31 @@ export const fieldForceFor = (world, country, places = [], date = "") => {
   const regions = landSizeOf(world, country, places);
   const size = regions > 0 ? landSizeFactor(regions) : 1;
   const eraLimits = armyLimitsFor(world, date);
-  // The age's ceiling, lifted by the country's own military reforms, but never
-  // past what its armies of that age can hold.
+  // Its mobilisation potential: the age's base share of its fit men, scaled
+  // by its land and lifted by its military reform, up to half again.
   const reform = armyReformFactor(world, country, figures);
-  const fieldMost = Math.min(eraLimits.fieldMost * reform, eraLimits.armiesMost * eraLimits.armyMenMost);
+  const basePotential = eraLimits.potential;
+  const potential = clamp(basePotential * size * reform, 0, 100);
   // Every man its people and manpower share allow it to call up.
   const fitMen = people > 0 && Number.isFinite(share) && share > 0 ? (people * share) / 100 : 0;
-  const raw = fitMen * ARMY_FIELD_OF_MANPOWER * size;
+  const raw = fitMen > 0 ? (fitMen * potential) / 100 : 0;
   // A country nobody counted still fields men from the land it holds.
   const fallback = regions > 0 ? regions * ARMY_FIELD_MEN_PER_REGION : FIELD_MEN_FALLBACK;
-  const men = clamp(raw > 0 ? softFieldForce(raw, fieldMost) : fallback, ARMY_FIELD_MEN_LEAST, fieldMost);
+  const men = raw > 0 ? Math.max(ARMY_FIELD_MEN_LEAST, raw) : fallback;
   // Its own unit mix, where its military figures are counted: how much of its
   // army is horse (cavalry) and guns (artillery).
   const rating = profile?.counted ? militaryLookup(world)(country) : null;
   return {
+    people: Math.round(people),
+    manpowerShare: Number.isFinite(share) ? share : 0,
+    landFactor: size,
     men: Math.round(men),
     fitMen: Math.round(fitMen),
     quality: clamp(Math.round(Number(figures.quality ?? 50) || 50), 0, 100),
     power: Number.isFinite(Number(profile?.power)) ? Number(profile.power) : null,
     era: eraLimits.id,
-    fieldMost,
+    basePotential,
+    potential,
     reform,
     regions,
     cavalryShare: rating?.cavalryShare ?? null,
@@ -489,8 +507,11 @@ export const fieldForceFor = (world, country, places = [], date = "") => {
 //   lost       men lost in battle and not yet replaced (world.armyManpower)
 //   inArmies   men now in its field armies
 //   reserve    men it can still call up: fit - lost - inArmies, never below zero
-//   budget     men it may still put into new field armies this age
-//              (the age's field force minus the men already in its field armies)
+//   potential  its mobilisation potential, in percent of its fit men
+//   field      the men its mobilisation potential allows it in the field
+//   budget     men it may still put into new field armies
+//              (the field force its potential allows minus the men already in
+//              its field armies)
 //   canRaise   what a new army may take: min(budget, reserve)
 //   recoveryCap  the most men it may recover in one period through real
 //              measures (runtime/armyManpower.js): set by its military reform.
@@ -508,7 +529,7 @@ export const manpowerStateFor = (world, country, places = [], date = "") => {
   const budget = Math.max(0, Math.round(force.men) - inArmies);
   const canRaise = Math.max(0, Math.min(budget, reserve));
   const recoveryCap = manpowerRecoveryCap(world, country, lost);
-  return { fit, lost, inArmies, reserve, budget, canRaise, recoveryCap, field: Math.round(force.men) };
+  return { fit, lost, inArmies, reserve, budget, canRaise, recoveryCap, field: Math.round(force.men), potential: Math.round(force.potential * 10) / 10 };
 };
 
 // The default unit mix when a country's military figures give none: about two
@@ -569,6 +590,25 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], ci
 
   const sides = warSidesOf(world);
   const before = normalizeArmies(world.armies);
+  // Army ids stay unique across the whole war record, not only the armies that
+  // still stand: a destroyed army's id is still named in battle reports.
+  const usedArmyIds = new Set(before.map((army) => army.id));
+  for (const battle of list(world.armyBattles)) {
+    for (const side of [battle?.sides?.attacker, battle?.sides?.defender]) {
+      if (side?.armyId) usedArmyIds.add(clean(side.armyId));
+      for (const row of list(side?.reinforcements)) if (row?.armyId) usedArmyIds.add(clean(row.armyId));
+    }
+  }
+  let nextArmyNumber = 1 + [...usedArmyIds].reduce((highest, id) => {
+    const match = /^army-(\d+)$/.exec(clean(id));
+    return match ? Math.max(highest, Number(match[1])) : highest;
+  }, 0);
+  const nextArmyId = () => {
+    let id;
+    do { id = `army-${nextArmyNumber++}`; } while (usedArmyIds.has(id));
+    usedArmyIds.add(id);
+    return id;
+  };
   const daysRaw = diffGameDays(fromDate, toDate);
   const days = Number.isFinite(daysRaw) && daysRaw > 0 ? daysRaw : 1;
   // A saved army or battle may carry a unit's name ("Spain Field Army") where
@@ -735,10 +775,11 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], ci
       const mine = armies.filter((army) => fold(army.owner) === key);
       const have = mine.reduce((sum, army) => sum + armyMen(army), 0);
       // The number of armies follows the country's own strength, not one flat
-      // number for every nation: its share of the age's great-power force sets
-      // how near it comes to the age's limit (a great power near the top, a
-      // medium power about half, a small state 1 or 2).
-      const powerCeiling = Math.max(1, limits.fieldMost * (Number(force.reform) > 0 ? Number(force.reform) : 1));
+      // number for every nation: its field force against a reference near the
+      // most the age's armies can hold sets how near it comes to the limit (a
+      // great power near the top, a medium power about half, a small state 1
+      // or 2). This is a reference for the count, not a cap on men.
+      const powerCeiling = Math.max(1, limits.armiesMost * limits.armyMenMost * 0.8);
       const forceShare = clamp(Number(force.men) / powerCeiling, 0, 1);
       const wantedCount = clamp(Math.max(1, Math.round(1 + forceShare * (limits.armiesMost - 1))), 1, limits.armiesMost);
       const home = homeOf(world, side.name, places);
@@ -782,6 +823,7 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], ci
           men: Math.max(1, Math.round(division.men * MUSTER_START_SHARE)),
         }));
         const army = createArmy(armies, {
+          id: nextArmyId(),
           owner: side.name,
           commander,
           objective: objectiveFor(side, near ?? home, side.enemyNames),
@@ -791,6 +833,18 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], ci
           regionName: near?.regionName || home.regionName,
           divisions: draft,
           authorizedMen: menEach,
+          sizeBasis: {
+            people: force.people,
+            manpowerShare: force.manpowerShare,
+            fitMen: force.fitMen,
+            regions: force.regions,
+            landFactor: force.landFactor,
+            reform: force.reform,
+            basePotential: force.basePotential,
+            potential: force.potential,
+            fieldForce: force.men,
+            musterDailyShare: musterRateFor(side.name),
+          },
           quality: force.quality,
           created: toDate,
         });
@@ -958,6 +1012,18 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], ci
   // A country no longer at war sends its field armies home: they are disbanded
   // at the end of the turn. Provinces they occupied were already settled above
   // (the occupier keeps them at peace).
+  // An army's objective names a country it is fighting. After peace with one
+  // enemy, it retargets to a current enemy; while any enemy it names is still
+  // at war with it, the objective stands.
+  const refreshObjective = (army) => {
+    const side = sides.get(fold(army.owner));
+    if (!side) return army.objective;
+    const current = clean(army.objective);
+    const names = [...side.enemyNames.values()];
+    if (names.length === 0 || names.some((name) => fold(current).includes(fold(name)))) return current;
+    const held = current.match(/^Defend\s+(.+?)\s+and seek the enemy/i);
+    return objectiveFor(side, held ? { regionName: held[1] } : null, side.enemyNames);
+  };
   const surviving = armies
     .filter((army) => !fallen.has(army.id))
     .map((army) => byId.get(army.id) ?? army)
@@ -965,9 +1031,14 @@ export const runArmyTurn = (world, { fromDate = "", toDate = "", places = [], ci
     // The place an army stands in is the nearest named region to its spot.
     .map((army) => {
       const near = nearestPlace(places, { lng: army.lng, lat: army.lat });
-      return near && (army.regionName !== near.regionName || army.regionId !== near.regionId)
-        ? { ...army, regionId: near.regionId, regionName: near.regionName }
-        : army;
+      const objective = refreshObjective(army);
+      return {
+        ...army,
+        objective,
+        ...(near && (army.regionName !== near.regionName || army.regionId !== near.regionId)
+          ? { regionId: near.regionId, regionName: near.regionName }
+          : {}),
+      };
     });
   const result = {
     ...world,
@@ -1216,6 +1287,45 @@ export const armyTurnEvents = (before, after, { date = "", playerCountry = "" } 
   return events;
 };
 
+// The story's own events, less any that retell what the army turn itself
+// wrote: one card for each battle, siege, occupied province or blockade. An
+// event the game wrote (source "army") stays; another event that names the same
+// place, one of the same two countries, and the same kind of happening is
+// dropped as a duplicate.
+export const withoutArmyStoryDuplicates = (events, armyEvents = []) => {
+  const rows = (value) => (Array.isArray(value) ? value : []);
+  const army = rows(armyEvents).filter((event) => event && event.source === "army");
+  if (!army.length) return rows(events);
+  const rules = army.map((event) => {
+    const title = clean(event.title);
+    const lower = title.toLowerCase();
+    const places = rows(event.places).map((place) => clean(place?.name)).filter(Boolean);
+    const combatants = rows(event.combatants).map((name) => clean(name)).filter(Boolean);
+    const kind = / wins$/.test(lower) ? "battle" : /besieges|has fallen to|siege of/.test(lower) ? "siege" : /occupies/.test(lower) ? "occupation" : "";
+    // The place the game's own title names: the battle's name, the city under
+    // siege, the occupied province. A story event usually names these, not the
+    // map region the engine recorded.
+    const named = kind === "battle" ? [title.split(":")[0]]
+      : kind === "siege" ? [title.replace(/^.*?besieges\s+/i, "").replace(/\s+has fallen to\s+.*$/i, "").replace(/^.*?siege of\s+/i, "")]
+        : [title.replace(/^.*?occupies\s+/i, "")];
+    const names = named.map((name) => clean(name)).filter((name) => name && name.length >= 3);
+    return { kind, places, combatants, names };
+  }).filter((rule) => rule.kind && (rule.places.length || rule.names.length) && rule.combatants.length);
+  if (!rules.length) return rows(events);
+  const duplicate = (event) => {
+    if (!event || event.source === "army" || rules.length === 0) return false;
+    const text = `${clean(event.title)} ${clean(event.description)}`.toLowerCase();
+    return rules.some((rule) => {
+      if (![...rule.places, ...rule.names].some((place) => text.includes(place.toLowerCase()))) return false;
+      if (!rule.combatants.some((name) => text.includes(name.toLowerCase()))) return false;
+      if (rule.kind === "battle") return /\b(battle|victory|defeat|defeated|beaten|won|wins)\b/.test(text);
+      if (rule.kind === "siege") return /\b(siege|besieged|besieges|besieging|fallen|fall of|captured|took)\b/.test(text);
+      return /\b(occupies|occupied|occupation|captured|seized|took|taken)\b/.test(text);
+    });
+  };
+  return rows(events).filter((event) => !duplicate(event));
+};
+
 // The forces on the map listed for an AI prompt (promptContext.js forcePosture)
 // in the "army" war style: the named armies, owner by owner, the player's first.
 // "" in every other style, which lists its own units.
@@ -1245,11 +1355,13 @@ export const armiesPostureText = (world, playerCountry = "", date = "") => {
       const level = armyLevel(army).name;
       const status = army.status === "routed" ? `, routed (falling back to regroup${clean(army.marchToName) ? ` toward ${clean(army.marchToName)}` : ""}, cannot fight or take ground)` : army.status === "marching" ? ", marching" : "";
       const threshold = armyMen(army);
-      const muster = army.authorizedMen > threshold ? `, mustering (${threshold} of ${army.authorizedMen})` : "";
+      const composition = armyCompositionText(army);
+      const musterReport = armyMusterReport(army, army.sizeBasis?.musterDailyShare);
+      const muster = musterReport.mustering ? `, mustering ${musterReport.percent}% → 100% in ${musterReport.days} day${musterReport.days === 1 ? "" : "s"} (${threshold} of ${musterReport.target} men)` : "";
       const order = ORDER_LABELS[army.order] ? `; order: ${ORDER_LABELS[army.order]}` : "";
       const commander = clean(army.commander) ? `; commander ${clean(army.commander)}` : "";
       const goal = clean(army.objective) ? `; goal: ${clean(army.objective)}` : "";
-      return `- ${army.name}: ${armyMen(army)} men${muster}, ${level}${status}, at ${where}${commander}${order}${goal}`;
+      return `- ${army.name}: ${armyMen(army)} men${muster}, ${level}${status}, at ${where}${commander}${order}${composition ? `; divisions: ${composition}` : ""}${goal}`;
     }).join("\n");
     return `${header}:\n${lines}`;
   }).join("\n");
@@ -1264,7 +1376,7 @@ export const armiesPostureText = (world, playerCountry = "", date = "") => {
 // The [Armies] block of a time skip's prompt, for the "army" war style: the
 // named armies as they stand, so the turn's events tell of them and not of
 // armies of their own invention. "" in every other style.
-export const armiesPromptBlock = (world, game = {}) => {
+export const armiesPromptBlock = (world, game = {}, places = []) => {
   const date = clean(game?.gameDate || game?.startDate);
   if (warfareOf(world, date) !== "army") return "";
   const lines = [
@@ -1274,16 +1386,17 @@ export const armiesPromptBlock = (world, game = {}) => {
     "Each army is exactly where its line below says it is right now. Never write that a named army is stationed, based, training or fighting anywhere else, and never give a named army another place through unitOps (do not move a map unit as a stand-in for it).",
     "An army marked routed has just lost a battle. It is falling back to regroup inside its own country or an ally's, and it does not fight or take ground while routed. When an event tells of a routed army, say that it was routed and is falling back; do not write it as attacking or holding ground.",
     `A routed army falls back to its rally point in its own country or an ally's, rests there ${ARMY_REST_DAYS} days and recovers. An enemy army on the march that catches a routed army fights it again. An army that fought waits ${ARMY_VICTOR_REST_DAYS} days before it can fight again. Nearby armies of either side join a battle (at most two a side). An army within reach of an enemy capital or major city besieges it: the events tell of each siege, and a captured capital pushes its country hard toward peace.`,
+    "Speak of an army's men only by the named armies and the divisions each really has, as its line below lists them (infantry, cavalry, artillery, armor, engineer, support). Never write of armored divisions, panzer divisions, mechanized columns, motorized columns, tank columns, armored corps, brigades, regiments, air wings, fleets or any other unit or formation the list does not give; say the named army's infantry, cavalry and artillery when that is what it has. In an event's title write the named army, for example 1st France Army, not an unnamed column.",
   ];
   const limits = armyLimitsFor(world, date);
-  lines.push(`The armies of this age: the date is ${date || "the present"}, in the period ${limits.label}. In this period a great power can put at most about ${limits.fieldMost.toLocaleString("en-US")} men in the field at one time, and a country's own people, manpower and land decide what it actually raises: most countries raise far fewer, and a small state may raise only a few thousand even when great powers raise a million. A country whose military figures show real reform (a higher manpower share than usual, a stronger land army, better technology and more military spending) may raise this ceiling by up to half again. Never write a country raising more men in the field than this period allows.`);
+  lines.push(`The armies of this age: the date is ${date || "the present"}, in the period ${limits.label}. A country can put only a share of its men fit to fight in the field: its mobilisation potential. In this period that share begins at about ${limits.potential}% of its fit men, then rises or falls with the land it holds on the map and with its military reform (a higher manpower share than usual, a stronger land army, better technology and more military spending can lift it by up to half again). Most of a country's people never reach the field: they stay behind in farms, factories, depots and the home guard, so even a huge country cannot use all its people. Never write a country raising more men in the field than its mobilisation potential below allows.`);
   // The men each country at war can still call up, and how many of its losses
   // it may replace this period (runtime/armyManpower.js).
   const manpowerLines = [];
   for (const side of warSidesOf(world).values()) {
-    const state = manpowerStateFor(world, side.name, [], date);
+    const state = manpowerStateFor(world, side.name, places, date);
     if (!(state.fit > 0)) continue;
-    manpowerLines.push(`- ${side.name}: ${state.fit} men fit to fight, ${state.inArmies} in field armies, ${state.reserve} in reserve, ${state.lost} lost and not replaced; it may recover at most ${state.recoveryCap} men this period.`);
+    manpowerLines.push(`- ${side.name}: ${state.fit} men fit to fight, mobilisation potential about ${state.field} men (${state.potential}% of its fit men), ${state.inArmies} in field armies, ${state.reserve} in reserve, ${state.lost} lost and not replaced; it may recover at most ${state.recoveryCap} men this period.`);
   }
   if (manpowerLines.length) {
     lines.push("Manpower: a country's men fit to fight are its people who can serve. Battle losses are lost for good: manpower normally falls and does not come back by itself. Men return only when a real measure replaces them — a recruiting drive, conscription, calling up reservists, a new levy — and the country's military reform sets how many it can replace in one period. When an action or event this period really does this, write the men recovered on that country's polityChanges entry as military: { manpowerRecovered: N }, never more than its recovery cap above, and never without a real measure in the event. A measure that also raises its manpower share carries both: military: { manpower: +X, manpowerRecovered: N }.");
@@ -1291,7 +1404,7 @@ export const armiesPromptBlock = (world, game = {}) => {
   }
   const armies = normalizeArmies(world?.armies);
   if (!armies.length) {
-    lines.push("No army stands yet; the game raises them when a war begins.");
+    lines.push("No army stands yet; the game raises them when a war begins. Until then write only of mobilisation, orders and politics, and do not describe columns, divisions, wings or fleets of any country at war.");
     return lines.join("\n");
   }
   const byOwner = new Map();
@@ -1309,9 +1422,14 @@ export const armiesPromptBlock = (world, game = {}) => {
         : "";
       const level = armyLevel(army).name;
       const status = army.status === "routed" ? `, routed (falling back to regroup${clean(army.marchToName) ? ` toward ${clean(army.marchToName)}` : ""}, cannot fight or take ground)` : "";
-      const mustering = army.authorizedMen > armyMen(army) ? `, mustering to ${army.authorizedMen}` : "";
+      const composition = armyCompositionText(army);
+      const musterReport = armyMusterReport(army, army.sizeBasis?.musterDailyShare);
+      const mustering = musterReport.mustering ? `, mustering ${musterReport.percent}% → 100% in ${musterReport.days} day${musterReport.days === 1 ? "" : "s"} to ${musterReport.target} men` : "";
+      const divisions = composition ? `, divisions: ${composition}` : "";
       const attack = army.order === "attack" && clean(army.orderTargetName) ? `, attacking ${clean(army.orderTargetName)}` : "";
-      return `${army.name} (${armyMen(army)} men${mustering}, ${level}${status}) at ${where}${coords}${attack}`;
+      const role = army.role ? `, role ${clean(army.role)}` : "";
+      const group = army.groupId ? `, group ${clean(army.groupName) || clean(army.groupId)}` : "";
+      return `${army.name} (${armyMen(army)} men${mustering}${divisions}, ${level}${role}${group}${status}) at ${where}${coords}${attack}`;
     });
     lines.push(`- ${owner}: ${parts.join("; ")}${mine.length > 8 ? `; and ${mine.length - 8} more` : ""}`);
   }

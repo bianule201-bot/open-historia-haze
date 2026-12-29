@@ -292,6 +292,7 @@ const STAT_LABELS = {
   "military.sea": "Naval forces",
   "military.air": "Air forces",
   "military.spending": "Military spending",
+  "military.manpowerShare": "Manpower share",
   "economy.gdp": "GDP",
   "economy.gdpGrowth": "Annual GDP growth (%)",
   "economy.inflation": "Inflation",

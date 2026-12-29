@@ -1209,12 +1209,10 @@ test("the scene is where the player is", () => {
   assert.equal(musicSceneOf({}), "game");
   const screen = read("src/Game/GameUI/main.jsx");
   assert.ok(screen.includes("const battlefieldShown = useWarRoom((room) => room.open || Boolean(room.battlefield));"));
-  // At war is what puts the war room's button on the screen: the player's troops on a battlefield.
-  // (Battlefields being on is the Wars feature's Fronts switch.)
-  assert.ok(screen.includes("const atWar = hasFronts && fightingIn(warFronts);"));
+  // Wars are fought by named armies: the war music follows the war ledger alone.
   // The war room open on troops built up in peace (no war fought or frozen) is no war: the game's music
   // ("if you have deployed troops but no conflicts there should be no war music", 2026-11-13).
-  assert.ok(screen.includes("musicSceneOf({ inMenu: mainMenuOpen || hasNoGames, loading: showGameLoading && !reopening, atWar: atWar || inWar, war: battlefieldShown && (atWar || inWar) })"));
+  assert.ok(screen.includes("musicSceneOf({ inMenu: mainMenuOpen || hasNoGames, loading: showGameLoading && !reopening, atWar: inWar, war: battlefieldShown && inWar })"));
   assert.equal(musicSceneOf({ war: false, atWar: false }), "game", "war room open in peace");
   assert.ok(screen.includes("useEffect(() => { setMusicScene(musicScene); }, [musicScene]);"));
   // The open game's scenario's own music, told before the scene it is for.

@@ -25,7 +25,7 @@ import { DEFAULT_STAT_INDEX_KEYS, NATIONAL_NATIVE_METRICS, flattenStatSheetRows,
 // Readiness is listed only where the sheet handed in carries it: the project
 // planner hands in the sheet with the country's assessed readiness on it
 // (projectEngine.js projectStatSheetOf), and nothing else does.
-export const MILITARY_STAT_FIGURES = Object.freeze(["quality", "technology", "land", "sea", "air", "spending", "readiness"]);
+export const MILITARY_STAT_FIGURES = Object.freeze(["quality", "technology", "land", "sea", "air", "spending", "manpowerShare", "readiness"]);
 export const ECONOMY_RATE_FIGURES = Object.freeze(["gdpGrowth", "inflation", "unemployment", "budgetBalance"]);
 // The standard sheet's economy, as an effect may move it.
 export const ECONOMY_STAT_FIGURES = Object.freeze(["gdp", ...ECONOMY_RATE_FIGURES, "publicDebt"]);
@@ -40,7 +40,7 @@ const grammarOf = (military) => `stability, indices.<key>, military.<${military.
   + "economy.<gdp|gdpGrowth|inflation|unemployment|budgetBalance|publicDebt>, population.total, customStats.<key> "
   + "(the keys are the sheet's own: a scenario with a sheet of its own keeps every figure it shows under customStats)";
 // An agreement moves no readiness (agreementEffects.js); a project may.
-export const STAT_PATH_GRAMMAR = grammarOf(MILITARY_STAT_FIGURES.filter((figure) => figure !== "readiness"));
+export const STAT_PATH_GRAMMAR = grammarOf(MILITARY_STAT_FIGURES.filter((figure) => figure !== "readiness" && figure !== "manpowerShare"));
 export const PROJECT_STAT_PATH_GRAMMAR = grammarOf(MILITARY_STAT_FIGURES);
 
 // The path of one of the game's own figures as an effect names it, or "" for

@@ -29,6 +29,15 @@ const DIVISION_WEIGHT = Object.freeze({
 const ARMY_STATUSES = Object.freeze(["ready", "marching", "battle", "routed", "destroyed"]);
 export const ARMY_ORDER_TYPES = Object.freeze(["advance", "hold", "retreat", "dig", "attack", "seize"]);
 export const ORDER_LABELS = Object.freeze({ advance: "Advance", hold: "Hold position", retreat: "Retreat", dig: "Dig in", attack: "Attack", seize: "Seize towns and provinces" });
+// A standing role a player may give an army: the general staff (AI/armyField.js
+// staffTargetsFor) then picks that army's targets each day without a new order.
+// strike: seeks enemy armies it can beat. siege: marches on enemy cities and
+// capitals. raider: takes enemy provinces and avoids battle. reserve: only
+// relieves friendly besieged cities. garrison: holds where it stands.
+export const ARMY_ROLES = Object.freeze(["strike", "siege", "raider", "reserve", "garrison"]);
+export const ARMY_ROLE_LABELS = Object.freeze({ strike: "Strike force", siege: "Siege", raider: "Raider", reserve: "Reserve", garrison: "Garrison" });
+// The distance an army covers in one day, for the march ETA on its card.
+export const ARMY_MARCH_KM_PER_DAY = 35;
 
 // How battle-hardened an army is, from its experience points. Each level above
 // Green adds a little to its fighting strength (armyStrength).
@@ -115,6 +124,7 @@ export const MAX_ARMY_BATTLES = 60;
 const ARMY_BATTLE_SCREEN_VERSION = 1;
 
 const text = (value, most = 120) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, most);
+export const armyOwnerKey = (value) => text(value).toLowerCase();
 const idText = (value, most = 80) => text(value, most).replace(/[^A-Za-z0-9_.:-]+/g, "-");
 const finite = (value) => (value === null || value === undefined || value === "" || !Number.isFinite(Number(value)) ? null : Number(value));
 const commanderXpOf = (value) => {
@@ -198,6 +208,16 @@ const normalizeDivisions = (value) => {
 // One army as it is kept. An army with no owner or no divisions left is not a
 // field army; it is dropped by normalizeArmies (a destroyed army is removed,
 // the battle record keeps what became of it).
+const sizeBasisOf = (value) => {
+  if (!value || typeof value !== "object") return null;
+  const basis = {};
+  for (const key of ["people", "manpowerShare", "fitMen", "regions", "landFactor", "reform", "basePotential", "potential", "fieldForce", "musterDailyShare"]) {
+    const number = Number(value[key]);
+    if (value[key] !== null && value[key] !== undefined && value[key] !== "" && Number.isFinite(number)) basis[key] = Math.round(number * 1000) / 1000;
+  }
+  return Object.keys(basis).length ? basis : null;
+};
+
 export const normalizeArmy = (value) => {
   if (!value || typeof value !== "object") return null;
   const id = idText(value.id);
@@ -209,7 +229,10 @@ export const normalizeArmy = (value) => {
   const divisions = normalizeDivisions(value.divisions);
   const status = text(value.status).toLowerCase();
   const orderText = text(value.order).toLowerCase();
-  const order = ARMY_ORDER_TYPES.includes(orderText) ? orderText : "";
+  const roleText = text(value.role).toLowerCase();
+  const role = ARMY_ROLES.includes(roleText) ? roleText : "";
+  // A garrison holds its ground even when an old save kept no order beside it.
+  const order = ARMY_ORDER_TYPES.includes(orderText) ? orderText : (role === "garrison" ? "hold" : "");
   const targetLng = lngOf(value.orderTarget?.lng);
   const targetLat = latOf(value.orderTarget?.lat);
   const marchLng = lngOf(value.marchTo?.lng);
@@ -240,6 +263,11 @@ export const normalizeArmy = (value) => {
     orderTarget: order === "advance" && targetLng !== null && targetLat !== null ? { lng: targetLng, lat: targetLat } : null,
     orderTargetArmyId: order === "attack" ? idText(value.orderTargetArmyId) : "",
     orderTargetName: order === "attack" ? text(value.orderTargetName) : "",
+    // Standing role and army group (coordination): role drives the general
+    // staff, group lets several armies take one order together.
+    role,
+    groupId: text(value.groupId, 80),
+    groupName: text(value.groupName, 80),
     orderReply: text(value.orderReply, 240),
     orderDate: text(value.orderDate, 40),
     // Where the army is marching this turn, for the arrow on the map; for a
@@ -295,6 +323,8 @@ export const normalizeArmy = (value) => {
       divisions.reduce((sum, division) => sum + division.men, 0),
       Math.max(0, Math.round(Number(value.authorizedMen) || 0)),
     ),
+    // What the army's size was based on when it was raised, for its card.
+    sizeBasis: sizeBasisOf(value.sizeBasis),
     chat: Array.isArray(value.chat)
       ? value.chat
         .filter((entry) => entry && typeof entry === "object" && text(entry.text))
@@ -330,7 +360,12 @@ export const createArmy = (armies, input = {}) => {
   const existing = new Set(list.map((army) => text(army?.id)));
   let id = idText(input.id);
   if (!id) {
-    let number = list.length + 1;
+    // Never reuse a live army's number: after losses a short list would start
+    // again at a low number and shadow an army that already fought.
+    let number = list.reduce((highest, army) => {
+      const match = /^army-(\d+)$/.exec(text(army?.id));
+      return match ? Math.max(highest, Number(match[1])) : highest;
+    }, list.length) + 1;
     do { id = `army-${number++}`; } while (existing.has(id));
   } else if (existing.has(id)) {
     return null;
@@ -353,6 +388,9 @@ export const createArmy = (armies, input = {}) => {
     orderTarget: input.orderTarget,
     orderTargetArmyId: input.orderTargetArmyId,
     orderTargetName: input.orderTargetName,
+    role: input.role,
+    groupId: input.groupId,
+    groupName: input.groupName,
     orderReply: input.orderReply,
     orderDate: input.orderDate,
     marchTo: input.marchTo,
@@ -366,6 +404,7 @@ export const createArmy = (armies, input = {}) => {
     xp: input.xp,
     commanderXp: input.commanderXp,
     authorizedMen: input.authorizedMen,
+    sizeBasis: input.sizeBasis,
     chat: input.chat,
     created: input.created,
   });
@@ -654,6 +693,137 @@ export const setArmyOrder = (army, orderType, context = {}) => {
   });
 };
 
+// Give an army a standing role, or remove it (""). A role replaces any direct
+// order: the general staff takes over from the next day. Garrison holds its
+// ground; the other roles leave the army free for the staff to task.
+export const setArmyRole = (army, role) => {
+  const kept = normalizeArmy(army);
+  const next = text(role).toLowerCase();
+  if (!kept || (next && !ARMY_ROLES.includes(next))) return kept;
+  const routed = kept.status === "routed";
+  const garrison = next === "garrison";
+  return normalizeArmy({
+    ...kept,
+    role: next,
+    order: garrison ? "hold" : "",
+    orderTarget: null,
+    orderTargetArmyId: "",
+    orderTargetName: "",
+    orderReply: next ? (garrison ? "We hold this ground. No man leaves it without orders." : `We take up the role of ${ARMY_ROLE_LABELS[next].toLowerCase()}. The staff will direct us.`) : "",
+    orderDate: "",
+    route: [],
+    marchTo: null,
+    marchToName: "",
+    status: routed ? "routed" : "ready",
+  });
+};
+
+// Pick a role on the card: another role replaces it; picking the active role
+// resumes it after a direct order, or clears it when it is already in force.
+export const toggleArmyRole = (army, role) => {
+  const kept = normalizeArmy(army);
+  const next = text(role).toLowerCase();
+  if (!kept || !ARMY_ROLES.includes(next)) return kept;
+  if (kept.role !== next) return setArmyRole(kept, next);
+  const overridden = next !== "garrison" && Boolean(kept.order);
+  return setArmyRole(kept, overridden ? next : "");
+};
+
+// Put an army in an army group, or take it out (""). The group's name is kept
+// on every member so a card or roster can show it without the other armies.
+export const setArmyGroup = (army, groupId, groupName = "") => {
+  const kept = normalizeArmy(army);
+  if (!kept) return kept;
+  const id = text(groupId, 80);
+  return normalizeArmy({ ...kept, groupId: id, groupName: id ? text(groupName, 80) || id : "" });
+};
+
+// All armies of one country in one group, in world order.
+export const armyGroupMembers = (armies, owner, groupId) => {
+  const key = armyOwnerKey(owner);
+  const group = text(groupId);
+  if (!key || !group) return [];
+  return (Array.isArray(armies) ? armies : [])
+    .map(normalizeArmy)
+    .filter((army) => army && armyOwnerKey(army.owner) === key && army.groupId === group);
+};
+
+// The groups a country's armies form now: [{ id, name, count }], in name order.
+export const armyGroupsOf = (armies, owner) => {
+  const key = armyOwnerKey(owner);
+  const groups = new Map();
+  for (const raw of Array.isArray(armies) ? armies : []) {
+    const army = normalizeArmy(raw);
+    if (!army || armyOwnerKey(army.owner) !== key || !army.groupId) continue;
+    const entry = groups.get(army.groupId) || { id: army.groupId, name: army.groupName || army.groupId, count: 0 };
+    entry.count += 1;
+    groups.set(army.groupId, entry);
+  }
+  return [...groups.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+};
+
+// A new free group name for a country: "Army Group A", "Army Group B", ...
+export const newArmyGroup = (armies, owner) => {
+  const key = armyOwnerKey(owner);
+  const used = new Set((Array.isArray(armies) ? armies : [])
+    .map(normalizeArmy)
+    .filter((army) => army && armyOwnerKey(army.owner) === key)
+    .map((army) => army.groupId)
+    .filter(Boolean));
+  let index = 1;
+  while (used.has(`group-${index}`)) index += 1;
+  const letter = index <= 26 ? String.fromCharCode(64 + index) : String(index);
+  return { id: `group-${index}`, name: `Army Group ${letter}` };
+};
+
+// Change each listed army of one country and return a new list, or the same
+// list when nothing changed.
+const changeArmies = (armies, ids, owner, mutate) => {
+  const list = Array.isArray(armies) ? armies : [];
+  const wanted = new Set((Array.isArray(ids) ? ids : []).map((id) => text(id)).filter(Boolean));
+  const key = armyOwnerKey(owner);
+  let changed = false;
+  const next = list.map((raw) => {
+    const army = normalizeArmy(raw);
+    if (!army || !wanted.has(army.id) || armyOwnerKey(army.owner) !== key) return raw;
+    const updated = mutate(army);
+    if (!updated || JSON.stringify(updated) === JSON.stringify(army)) return raw;
+    changed = true;
+    return updated;
+  });
+  return changed ? next : list;
+};
+
+// Form a group from the given army ids of one country: returns a new army list
+// with them sharing the group, or the same list when none match.
+export const formArmyGroup = (armies, ids, owner, { groupId = "", name = "" } = {}) => {
+  const fresh = newArmyGroup(armies, owner);
+  const id = text(groupId, 80) || fresh.id;
+  const label = text(name, 80) || fresh.name;
+  return changeArmies(armies, ids, owner, (army) => setArmyGroup(army, id, label));
+};
+
+// One order to every listed own army: the same setArmyOrder each army would
+// get alone, so a group order never touches another country's armies.
+export const setArmiesOrder = (armies, ids, owner, orderType, context = {}) => (
+  changeArmies(armies, ids, owner, (army) => setArmyOrder(army, orderType, context))
+);
+
+// Rough days of march to the army's current destination: the next waypoint of
+// an advance, the target of an attack or the last march point. null when the
+// army stands still.
+export const armyEtaDays = (army) => {
+  const kept = normalizeArmy(army);
+  if (!kept) return null;
+  const target = kept.order === "advance"
+    ? (kept.route[0] ?? kept.orderTarget)
+    : (kept.order === "attack" || kept.order === "seize" || kept.role) ? kept.marchTo : null;
+  if (!target || !Number.isFinite(Number(target.lng)) || !Number.isFinite(Number(target.lat))) return null;
+  const km = kmBetweenPoints(kept, target);
+  if (!(km > 1)) return 0;
+  return Math.max(1, Math.ceil(km / ARMY_MARCH_KM_PER_DAY));
+};
+
 // One day of rest: the army gets back ARMY_RECOVER_DAILY_SHARE of its full
 // strength in men, toward its authorized strength (or, with none kept, toward
 // the men it had before its losses are not known; it never gains past
@@ -749,6 +919,18 @@ export const armyMuster = (army) => {
   const men = kept ? armyMen(kept) : 0;
   const target = Math.max(men, kept?.authorizedMen || 0);
   return { men, target, complete: target <= men, share: target > 0 ? men / target : 1 };
+};
+
+// How an army is mustering, for its card: { mustering, men, target, percent, days }.
+// days is how many more days of the age's muster pace until it reaches its full
+// strength. A full army reports mustering: false and days: 0.
+export const armyMusterReport = (army, dailyShare = MUSTER_DAILY_SHARE) => {
+  const { men, target, complete } = armyMuster(army);
+  if (complete) return { mustering: false, men, target, percent: 100, days: 0 };
+  const rate = Number(dailyShare) > 0 ? Number(dailyShare) : MUSTER_DAILY_SHARE;
+  const gain = Math.max(1, Math.round(target * rate));
+  const days = Math.max(1, Math.ceil((target - men) / gain));
+  return { mustering: true, men, target, percent: Math.round((men / target) * 100), days };
 };
 
 // One turn of mustering: the army gains men toward its full strength, at

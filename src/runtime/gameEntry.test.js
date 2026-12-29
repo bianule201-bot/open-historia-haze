@@ -192,7 +192,7 @@ test("a game's warm-ups run when the first game is entered, not with the page", 
 
 test("the game's own controls are mounted with a game, and nothing is told of one before", () => {
   assert.match(main, /const gameEntered = useGameEntered\(\);/);
-  const hud = main.slice(main.indexOf('<div data-oh-hud="" style={hudStyle}>'));
+  const hud = main.slice(main.indexOf('<div data-oh-hud="">'));
   const gate = hud.indexOf("{gameEntered && (");
   assert.notEqual(gate, -1);
   assert.ok(hud.indexOf("<LibraryTopBar") < gate, "the menu itself is always there");

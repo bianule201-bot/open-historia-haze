@@ -229,7 +229,7 @@ export const UNIT_FIGURE_LEAST = 0.5;
 export const UNIT_FIGURE_MOST = 1.6;
 const UNIT_BASES = Object.freeze(["infantry", "armor", "air", "naval", "artillery", "garrison"]);
 export const READINESS_PROJECT_STAT = "military.readiness";
-const MILITARY_FIGURES = Object.freeze(["quality", "technology", "land", "sea", "air", "spending", "readiness"]);
+const MILITARY_FIGURES = Object.freeze(["quality", "technology", "land", "sea", "air", "spending", "manpowerShare", "readiness"]);
 const ECONOMY_RATES = Object.freeze(["gdpGrowth", "inflation", "unemployment", "budgetBalance"]);
 const KEY = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
 
