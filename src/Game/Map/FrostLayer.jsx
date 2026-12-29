@@ -28,6 +28,8 @@ const FrostLayer = () => {
     let found = [];
     let shown = [];
     let followUntil = 0;
+    let moving = false;
+    let measured = { canvas: { left: 0, top: 0, width: 0, height: 0 }, boxes: [] };
 
     const look = () => {
       found = [...document.querySelectorAll(FROST_PANELS)].flatMap((element) => {
@@ -48,7 +50,8 @@ const FrostLayer = () => {
         const panel = panelBox(rect, canvas, cornerRadius(corner, rect.width, rect.height));
         return panel ? [panel] : [];
       });
-      return { canvas, boxes };
+      measured = { canvas, boxes };
+      return measured;
     };
     const fallBackToBrowserBlur = () => {
       failed.current = true;
@@ -56,9 +59,10 @@ const FrostLayer = () => {
     };
     const layer = createFrostLayer({
       panels: () => {
-        if (performance.now() < followUntil) map.triggerRepaint();
-        return measure();
+        if (!moving && performance.now() < followUntil) map.triggerRepaint();
+        return measured;
       },
+      moving: () => moving,
       onError: (error) => {
         console.warn("[frost] the map cannot paint the glass, so the browser blurs it:", error);
         fallBackToBrowserBlur();
@@ -75,8 +79,14 @@ const FrostLayer = () => {
       layer.forget();
       fallBackToBrowserBlur();
     };
+    const onMoveStart = () => { moving = true; };
+    const onMoveEnd = () => {
+      moving = false;
+      followUntil = performance.now() + FOLLOW_MS;
+      map.triggerRepaint();
+    };
     const watch = () => {
-      if (document.hidden) return;
+      if (document.hidden || moving) return;
       look();
       const { boxes } = measure();
       if (samePanels(shown, boxes)) return;
@@ -86,14 +96,19 @@ const FrostLayer = () => {
     };
 
     look();
+    measure();
     put();
     map.on("styledata", put);
     map.on("webglcontextlost", lost);
+    map.on("movestart", onMoveStart);
+    map.on("moveend", onMoveEnd);
     const timer = setInterval(watch, LOOK_MS);
     return () => {
       clearInterval(timer);
       map.off("styledata", put);
       map.off("webglcontextlost", lost);
+      map.off("movestart", onMoveStart);
+      map.off("moveend", onMoveEnd);
       for (const element of document.querySelectorAll(FROST_PANELS)) element.style.removeProperty("--oh-hud-blur");
       try {
         if (map.style && map.getLayer(FROST_LAYER_ID)) map.removeLayer(FROST_LAYER_ID);

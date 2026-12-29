@@ -101,6 +101,7 @@ const NEW_UPDATES = [
               "The Fleets section lists each of your fleets with its strength, what it is doing and where. Send it to blockade an enemy coast, or tell it to patrol, hold or withdraw. A fleet that is already on blockade can change its target or be called back.",
               "A blockaded country loses trade: its GDP and its budget balance fall each turn the blockade stands. Its armies also lose men, draw supplies from a shorter reach and grow weary of the war. The War overview panel shows each blockade, who lays it, how much trade it cuts and how long it has stood.",
               "The War panel now puts your side first. Battles won and lost and every number are shown from your side, and each recent battle badge shows your own result: a win, or a defeat when your side lost.",
+              "The panels over the map now keep their soft glass look while you move the map, but refresh it less often during the drag. They blur fully again when the map stops.",
             ],
           },
           {

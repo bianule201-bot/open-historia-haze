@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { FROST_CLASS, FROST_LAYER_ID, cornerRadius, frostSize, isOverlay, panelBox, samePanels } from "./frostedPanels.js";
+import { FROST_CLASS, FROST_LAYER_ID, FROST_MOVING_REFRESH_MS, cornerRadius, frostNeedsRefresh, frostSize, isOverlay, panelBox, samePanels } from "./frostedPanels.js";
 import { MAP_LAYER_ORDER } from "./mapLayerOrder.js";
 
 const canvas = { left: 0, top: 0, width: 384, height: 755 };
@@ -55,4 +55,22 @@ test("the map is asked to draw only when a panel has changed", () => {
 test("the small copy is never empty", () => {
   assert.deepEqual(frostSize(384, 755), [48, 95]);
   assert.deepEqual(frostSize(1, 1), [1, 1]);
+});
+
+test("the glass refreshes its blurred copy less often while the camera moves", () => {
+  const still = { ready: true, width: 384, height: 755, lastWidth: 384, lastHeight: 755, lastRefresh: 1000 };
+  assert.equal(frostNeedsRefresh({ ...still, moving: false, now: 1001 }), true, "a still map refreshes every frame");
+  assert.equal(frostNeedsRefresh({ ...still, moving: true, now: 1050 }), false, "inside the interval the last copy stays");
+  assert.equal(frostNeedsRefresh({ ...still, moving: true, now: 1000 + FROST_MOVING_REFRESH_MS }), true);
+  assert.equal(frostNeedsRefresh({ ...still, moving: true, now: 1050, width: 400 }), true, "a new canvas refreshes at once");
+  assert.equal(frostNeedsRefresh({ ...still, moving: true, now: 1050, ready: false }), true, "a new context refreshes at once");
+});
+
+test("the frost layer pauses its full blur and panel scan while the map moves", () => {
+  const layer = fs.readFileSync(new URL("./FrostLayer.jsx", import.meta.url), "utf8");
+  assert.match(layer, /map\.on\("movestart", onMoveStart\)/);
+  assert.match(layer, /map\.on\("moveend", onMoveEnd\)/);
+  assert.match(layer, /if \(document\.hidden \|\| moving\) return;/);
+  assert.match(layer, /moving: \(\) => moving/);
+  assert.doesNotMatch(layer, /return measure\(\);/, "a render frame reads cached panel boxes, not the page layout");
 });

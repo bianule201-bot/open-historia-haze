@@ -11,6 +11,9 @@ const SCALE = 8;
 const SPREAD = 1.5;
 // As the setting's saturate().
 const SATURATION = 1.18;
+// During camera motion the blurred copy refreshes at this rate; the panel glass
+// still draws every frame from the last copy.
+export const FROST_MOVING_REFRESH_MS = 120;
 
 // Menus and drawers cover the interface, which only the browser can blur. The map stands still behind them, so it costs nothing.
 const OVERLAY_HEIGHT = 120;
@@ -32,6 +35,25 @@ export const panelBox = (rect, canvas, radius = 0) => {
   const y = rect.top - canvas.top;
   if (x >= canvas.width || y >= canvas.height || x + rect.width <= 0 || y + rect.height <= 0) return null;
   return { x, y, width: rect.width, height: rect.height, radius };
+};
+
+// Whether the glass needs a new copy of the map this frame. During camera
+// motion it refreshes at a lower rate and keeps drawing the last copy; a still
+// map, a new canvas or a new context refreshes at once.
+export const frostNeedsRefresh = ({
+  moving,
+  now,
+  lastRefresh,
+  ready,
+  width,
+  height,
+  lastWidth,
+  lastHeight,
+  intervalMs = FROST_MOVING_REFRESH_MS,
+}) => {
+  if (!ready || width !== lastWidth || height !== lastHeight) return true;
+  if (!moving) return true;
+  return !(Number.isFinite(lastRefresh) && now - lastRefresh < intervalMs);
 };
 
 export const samePanels = (before, after) => before.length === after.length
@@ -108,7 +130,7 @@ const framebufferOf = (gl, texture) => {
 };
 
 // `panels()` says where the glass is: { canvas: {width, height}, boxes: [panelBox] }.
-export const createFrostLayer = ({ panels, onError }) => {
+export const createFrostLayer = ({ panels, moving = () => false, onError }) => {
   let drawn = null;
   let targets = null;
 
@@ -131,6 +153,8 @@ export const createFrostLayer = ({ panels, onError }) => {
       frameBuffer: framebufferOf(gl, frame),
       firstBuffer: framebufferOf(gl, first),
       secondBuffer: framebufferOf(gl, second),
+      sampled: false,
+      sampledAt: -Infinity,
     };
     return targets;
   };
@@ -176,6 +200,17 @@ export const createFrostLayer = ({ panels, onError }) => {
       const width = gl.drawingBufferWidth;
       const height = gl.drawingBufferHeight;
       const at = targetsFor(gl, width, height);
+      const now = typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now();
+      const refresh = frostNeedsRefresh({
+        moving: Boolean(moving()),
+        now,
+        lastRefresh: at.sampledAt,
+        ready: at.sampled,
+        width,
+        height,
+        lastWidth: at.width,
+        lastHeight: at.height,
+      });
       gl.disable(gl.DEPTH_TEST);
       gl.disable(gl.STENCIL_TEST);
       gl.disable(gl.BLEND);
@@ -183,15 +218,19 @@ export const createFrostLayer = ({ panels, onError }) => {
       gl.disable(gl.SCISSOR_TEST);
       gl.colorMask(true, true, true, true);
       gl.activeTexture(gl.TEXTURE0);
-      // A blit: copyTexSubImage2D from the canvas stalled the GPU for half a second at a time on the globe.
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, at.frameBuffer);
-      gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-      gl.bindVertexArray(drawn.array);
-      gl.viewport(0, 0, at.smallWidth, at.smallHeight);
-      pass(gl, drawn.shrink, at.firstBuffer, at.frame, () => gl.uniform2f(drawn.shrink.pixel, 1 / width, 1 / height));
-      pass(gl, drawn.blur, at.secondBuffer, at.first, () => gl.uniform2f(drawn.blur.step, SPREAD / at.smallWidth, 0));
-      pass(gl, drawn.blur, at.firstBuffer, at.second, () => gl.uniform2f(drawn.blur.step, 0, SPREAD / at.smallHeight));
+      if (refresh) {
+        // A blit: copyTexSubImage2D from the canvas stalled the GPU for half a second at a time on the globe.
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, at.frameBuffer);
+        gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+        gl.bindVertexArray(drawn.array);
+        gl.viewport(0, 0, at.smallWidth, at.smallHeight);
+        pass(gl, drawn.shrink, at.firstBuffer, at.frame, () => gl.uniform2f(drawn.shrink.pixel, 1 / width, 1 / height));
+        pass(gl, drawn.blur, at.secondBuffer, at.first, () => gl.uniform2f(drawn.blur.step, SPREAD / at.smallWidth, 0));
+        pass(gl, drawn.blur, at.firstBuffer, at.second, () => gl.uniform2f(drawn.blur.step, 0, SPREAD / at.smallHeight));
+        at.sampledAt = now;
+        at.sampled = true;
+      }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, width, height);
       gl.useProgram(drawn.panel.program);

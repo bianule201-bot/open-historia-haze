@@ -17342,6 +17342,7 @@
  "The packed games are missing.",
  "The palaces still stand. The Sea Peoples are coming.",
  "The panel remembers both the next time you open it.",
+ "The panels over the map now keep their soft glass look while you move the map, but refresh it less often during the drag. They blur fully again when the map stops.",
  "The part of the globe it shows, in degrees, west and east measured from the centre. A whole-world map is 90, -90, -180, 180.",
  "The parts of a sprite",
  "The passage or scenario context changed. Generate a new proposal before applying.",
