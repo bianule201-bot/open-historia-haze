@@ -103,6 +103,7 @@ const NEW_UPDATES = [
               "The War panel now puts your side first. Battles won and lost and every number are shown from your side, and each recent battle badge shows your own result: a win, or a defeat when your side lost.",
               "The panels over the map now keep their soft glass look while you move the map, but refresh it less often during the drag. They blur fully again when the map stops.",
               "Zooming the map now draws fewer terrain layers at a time, so the map stays smoother while you zoom in and out.",
+              "The map is now sharper when it is still, and zooming does less hidden work, so the first zoom after you open a game stutters less.",
             ],
           },
           {

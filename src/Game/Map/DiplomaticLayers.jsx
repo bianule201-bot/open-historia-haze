@@ -12,12 +12,26 @@
 //     (diplomaticSeats.js).
 // Stacking is MAP_LAYER_ORDER's (mapLayerOrder.js).
 import React from "react";
-import { Layer, Source } from "react-map-gl/maplibre";
+import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { BLOC_OUTLINE_COLOR, LINE_COLORS, RELATION_COLORS } from "../../runtime/diplomaticPalette.js";
 import { hatchPatternExpression } from "./diplomaticHatch.js";
 import { focusFilter, frontFilter } from "./diplomaticBorderFilters.js";
+import { useLayerOrder } from "./useLayerOrder.js";
 
 const EMPTY = Object.freeze({ type: "FeatureCollection", features: [] });
+const LAYERS = [
+  "diplomatic-hatch",
+  "diplomatic-fronts-casing",
+  "diplomatic-fronts",
+  "diplomatic-focus-outline",
+  "diplomatic-bloc-outline-casing",
+  "diplomatic-bloc-outline",
+  "diplomatic-lines-casing",
+  "diplomatic-lines-ally",
+  "diplomatic-lines-war",
+  "diplomatic-lines-ceasefire",
+  "diplomatic-seat",
+];
 const HATCH_PATTERN = hatchPatternExpression();
 
 const FRONT_WIDTH = ["interpolate", ["linear"], ["zoom"], 1, 1.6, 4, 2.6, 8, 3.6, 12, 4.6];
@@ -43,6 +57,13 @@ const DiplomaticLayers = ({ active, hatch, outlines, lines, seat, frontPairs, fo
   const overBorders = firstPresent(["group-areas-outline-casing", "war-walls-rubble", "units-heading", "country-curved-labels"]);
   const underLabels = firstPresent(["units-heading", "units-station", "country-curved-labels"]);
   const on = Boolean(active);
+  const { current: mapRef } = useMap();
+  const map = mapRef?.getMap?.() ?? mapRef ?? null;
+  useLayerOrder(map, LAYERS, on);
+  // The political map is the default view. With the diplomatic view off these
+  // layers draw nothing, but each one is still a pass in every terrain drape:
+  // leave them off the map until the view is turned on.
+  if (!on) return null;
   return (
     <>
       <Source id="diplomatic-hatch-source" type="geojson" data={on ? hatch : EMPTY} tolerance={0.6}>

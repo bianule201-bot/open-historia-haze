@@ -72,7 +72,7 @@ Defined in `World.jsx`. The `<Map>` has `key={mapInstanceKey}`, so **any change 
 | `crossSourceCollisions` | `true` | MapLibre's default, kept for visual fidelity: cities, labels and markers do not overlap while the camera moves. The R5.0 performance win came from collapsing the country-label layer fan-out, not from this |
 | `renderWorldCopies` | on | Wrap the map E/W infinitely. A click on a copy reports an unwrapped longitude (e.g. 210); the click handler wraps it before placing a unit (§9) |
 | `maxTileCacheSize` | `256` | **Caps per-source retained-tile GPU textures** (below) |
-| `pixelRatio` | `1` | **One fixed renderer density** (below) |
+| `pixelRatio` | `1` at mount | **Adaptive renderer density** (below): 1× while moving, screen density up to 2× at idle |
 | `projection` | `useMemo(() => ({type: projection}))` | `"globe"` or `"mercator"` |
 | `terrain` | memoized (below) | 3D terrain on built-in basemaps |
 | `mapStyle` | `worldStyle` | `buildWorldStyle(...)` ([§3](#3-the-base-style-buildworldstyle)), or the NatGeo Dark style |
@@ -86,9 +86,9 @@ Handlers:
 
 `onLoading` is not a react-map-gl event and is not used; the toast has its own listener (below).
 
-### Fixed pixel ratio (`pixelRatio={1}`)
+### Adaptive pixel ratio (`pixelRatio={1}` while moving)
 
-R5.1 uses one renderer density for the whole session. R5.0 switched between 1× and native DPR around z4.5/z5.0, and `setPixelRatio()` rebuilds the render targets — a hitch exactly as the player zoomed through that boundary. The 1× framebuffer performs well, and on a 2×–3× phone screen native density is 4–9 times the pixels (heat, RAM). It is a constructor option, so every instance starts at 1×: the ratio used to be set on the first instance's first idle, and a basemap or background remount brought the new map up at native density for the rest of the session.
+The map starts at 1× and stays at 1× while the camera moves (`handleMoveStart` sets it back), so panning and zooming pay for the same number of pixels as before. When the map is still (`handleIdle`), it is raised to the screen's own density, capped at 2× (`mapPixelRatio.js`), so on a 2×–3× phone screen the resting map is drawn at up to twice the resolution instead of once. Switching density resizes the canvas and rebuilds the render targets, so it is done only at those two points, never mid-move.
 
 ### `maxTileCacheSize={256}` (the OOM cap)
 
@@ -102,7 +102,7 @@ MapLibre is version 6.16.0 with the game's changes, kept as commits on MapLibre'
 - **Frame time.** Symbol placement is skipped while nothing it reads has changed and paced while the camera moves, so a label can appear or go up to 100 ms late while moving. Sources share one walk of the tile tree, and retained tiles and tile lists are kept while nothing changed. Clipping masks are kept from source to source. Terrain data has a uniform buffer for each tile.
 - **GL calls.** Uniforms a shader does not have are not set, a raster reads its second texture only while fading, and terrain textures are bound only when they change.
 
-With terrain on, flat layers (`background`, `fill`, `line`, `raster`, `hillshade`, `color-relief`) are not drawn to the screen. Each terrain tile paints them into a texture, its **drape**, and the terrain mesh is drawn with it. Custom layers and symbols split the layers into stacks, each with its own drape. Since 6.x MapLibre keeps these itself: a drape that differs only by zoom is kept while the camera moves and painted again one tile a frame once it stops, so lines can look soft for a moment after a zoom.
+With terrain on, flat layers (`background`, `fill`, `line`, `raster`, `hillshade`, `color-relief`) are not drawn to the screen. Each terrain tile paints them into a texture, its **drape**, and the terrain mesh is drawn with it. Custom layers and symbols split the layers into stacks, each with its own drape. Every layer in a stack is another pass over the tile, so `DiplomaticLayers.jsx` mounts its layers only while the diplomatic view is on. Since 6.x MapLibre keeps these itself: a drape that differs only by zoom is kept while the camera moves and painted again one tile a frame once it stops, so lines can look soft for a moment after a zoom.
 
 **To test a change here:** compare fixed cameras byte for byte against a build of the published package on the same game code, with two runs of that build as the noise floor, terrain on and off, with symbols and custom layers hidden as well as shown. Include the poles, the date line, high zoom, and tilt with rotation: a bug that only showed near Antarctica passed nine cameras elsewhere. An opening view compares the same way only straight after the game opens, as city labels pick their side from how the camera got there.
 
