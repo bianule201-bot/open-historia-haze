@@ -15,7 +15,6 @@ import { loadNatGeoDarkStyle } from "./natGeoDarkStyle.js";
 import { isMapPerfVerbose, recordMapFreeze, recordMapTrace } from "../../runtime/mapPerfTrace.js";
 import { attachMapInstrumentation } from "./mapInstrumentation.js";
 import { attachMapGestures } from "./mapGestures.js";
-import { MOTION_PIXEL_RATIO, stillPixelRatioFor } from "./mapPixelRatio.js";
 import { motionReduced } from "../../runtime/motion.js";
 import {
   DEFAULT_BASEMAP_ID,
@@ -884,26 +883,8 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
       detail: { active: moving },
     }));
   }, []);
-  // Resizing the canvas and its render targets is done only at the start of
-  // a move (1×, the fast moving density) and at idle (the screen's own, sharp).
-  // setPixelRatio calls resize, which fires movestart/moveend itself: without
-  // this guard handleMoveStart would drop the ratio back at once and the two
-  // handlers would keep resizing the canvas every frame.
-  const pixelRatioChangingRef = useRef(false);
-  const applyMapPixelRatio = useCallback((ratio) => {
-    const mapInstance = mapRef?.current?.getMap?.();
-    if (!mapInstance || mapInstance._removed) return;
-    if (Math.abs((mapInstance.getPixelRatio?.() ?? 1) - ratio) <= 0.001) return;
-    pixelRatioChangingRef.current = true;
-    try {
-      mapInstance.setPixelRatio(ratio);
-    } catch { /* the map is between styles: the next idle sets it again */ } finally {
-      pixelRatioChangingRef.current = false;
-    }
-  }, [mapRef]);
   const handleMoveStart = useCallback(() => {
     emitMapMotion(true);
-    if (!pixelRatioChangingRef.current) applyMapPixelRatio(MOTION_PIXEL_RATIO);
     // The frame sampler (and the freeze detector inside it) is a debugging
     // aid: it costs a callback on every frame of every pan.
     if (!isMapPerfVerbose()) return;
@@ -954,7 +935,7 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
       perf.raf = requestAnimationFrame(sample);
     };
     perf.raf = requestAnimationFrame(sample);
-  }, [applyMapPixelRatio, emitMapMotion, mapRef]);
+  }, [emitMapMotion, mapRef]);
   const handleMove = useCallback(({ viewState }) => {
     viewStateRef.current = viewState;
   }, []);
@@ -1036,13 +1017,6 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
       settleTimerRef.current = setTimeout(() => mapRef?.current?.getMap?.()?.triggerRepaint?.(), SETTLE_MARGIN_MS);
     }
     emitMapMotion(false);
-    // The camera is at rest: draw at the screen's own density (up to 2×) so
-    // the map is sharp. A move drops back to 1× in handleMoveStart.
-    const stillMap = mapRef?.current?.getMap?.();
-    if (stillMap && !stillMap._removed && !stillMap.isMoving?.()) {
-      applyMapPixelRatio(stillPixelRatioFor(globalThis.devicePixelRatio));
-    }
-
     const transition = basemapTransitionRef.current;
     if (transition.active) {
       // NatGeo Dark deliberately mounts a label-free dark fallback while its
@@ -1077,7 +1051,6 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
     onInitialIdle?.();
     stopLoadingToast();
   }, [
-    applyMapPixelRatio,
     emitMapMotion,
     finishBasemapTransition,
     mapRef,

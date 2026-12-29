@@ -72,7 +72,7 @@ Defined in `World.jsx`. The `<Map>` has `key={mapInstanceKey}`, so **any change 
 | `crossSourceCollisions` | `true` | MapLibre's default, kept for visual fidelity: cities, labels and markers do not overlap while the camera moves. The R5.0 performance win came from collapsing the country-label layer fan-out, not from this |
 | `renderWorldCopies` | on | Wrap the map E/W infinitely. A click on a copy reports an unwrapped longitude (e.g. 210); the click handler wraps it before placing a unit (§9) |
 | `maxTileCacheSize` | `256` | **Caps per-source retained-tile GPU textures** (below) |
-| `pixelRatio` | `1` at mount | **Adaptive renderer density** (below): 1× while moving, screen density up to 2× at idle |
+| `pixelRatio` | `1` | **Fixed renderer density** (below): one density for the whole session |
 | `projection` | `useMemo(() => ({type: projection}))` | `"globe"` or `"mercator"` |
 | `terrain` | memoized (below) | 3D terrain on built-in basemaps |
 | `mapStyle` | `worldStyle` | `buildWorldStyle(...)` ([§3](#3-the-base-style-buildworldstyle)), or the NatGeo Dark style |
@@ -86,9 +86,9 @@ Handlers:
 
 `onLoading` is not a react-map-gl event and is not used; the toast has its own listener (below).
 
-### Adaptive pixel ratio (`pixelRatio={1}` while moving)
+### Fixed renderer density (`pixelRatio={1}`)
 
-The map starts at 1× and stays at 1× while the camera moves (`handleMoveStart` sets it back), so panning and zooming pay for the same number of pixels as before. When the map is still (`handleIdle`), it is raised to the screen's own density, capped at 2× (`mapPixelRatio.js`), so on a 2×–3× phone screen the resting map is drawn at up to twice the resolution instead of once. Switching density resizes the canvas and rebuilds the render targets, so it is done only at those two points, never mid-move.
+The map draws one screen pixel per CSS pixel for the whole session. A basemap or background change remounts the map, and MapLibre keeps that density. Do not switch it while the camera moves or rests: `setPixelRatio()` resizes the canvas and rebuilds the render targets, which causes a stall and a flash on every move start and stop, and on a phone it makes panning and zooming feel broken.
 
 ### `maxTileCacheSize={256}` (the OOM cap)
 
