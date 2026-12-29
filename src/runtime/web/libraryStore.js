@@ -2416,8 +2416,10 @@ const syncBundledScenariosFromSeed = async () => {
         changed = true;
         continue;
       }
-      const mod = await entry.load();
-      const seed = mod?.default;
+      if (!entry.url) continue;
+      const response = await fetch(entry.url);
+      if (!response.ok) continue;
+      const seed = await response.json();
       if (!seed?.bundle) continue;
       await importScenarioBundle(seed.bundle);
       marker[entry.id] = { revision: entry.revision };
