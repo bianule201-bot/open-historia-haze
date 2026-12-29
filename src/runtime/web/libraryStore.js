@@ -2387,6 +2387,48 @@ const syncBuiltInScenarioFromSeed = async () => {
   console.info(`[built-in scenario] Modern Day updated to ${BUILT_IN_MAP}`);
 };
 
+// Scenarios that ship with the game (server/seed/bundled; bundled for the web by
+// scripts/seed-web-defaults.mjs): the desktop server seeds them on start
+// (server/bundledScenarios.js seedBundledScenarios), and the web and Android
+// builds seed them here the same way — on a first run each is imported and
+// selected, and it is not brought back if the player deletes it. A copy that is
+// already in the library is the player's and is left alone.
+let _bundledSeedIndexPromise = null;
+const loadBundledSeedIndex = () =>
+  (_bundledSeedIndexPromise ??= import("./generated/bundledScenarios.js").then((m) => m.default ?? []).catch(() => []));
+
+const syncBundledScenariosFromSeed = async () => {
+  const entries = await loadBundledSeedIndex();
+  if (!Array.isArray(entries) || !entries.length) return;
+  let marker = await kvGet("bundled-scenarios", {});
+  if (!marker || typeof marker !== "object") marker = {};
+  let changed = false;
+  for (const entry of entries) {
+    try {
+      const record = typeof marker[entry.id] === "string" ? { revision: marker[entry.id] } : marker[entry.id] || null;
+      if (record?.revision === entry.revision) continue;
+      const existing = await getScenario(entry.id);
+      // Seeded before and deleted by the player since: it stays deleted.
+      if (!existing && record) continue;
+      if (existing) {
+        // Already in the library (the player's own copy): never written over.
+        marker[entry.id] = { revision: entry.revision };
+        changed = true;
+        continue;
+      }
+      const mod = await entry.load();
+      const seed = mod?.default;
+      if (!seed?.bundle) continue;
+      await importScenarioBundle(seed.bundle);
+      marker[entry.id] = { revision: entry.revision };
+      changed = true;
+    } catch (error) {
+      console.warn(`[bundled scenarios] ${entry.id}: ${error.message}`);
+    }
+  }
+  if (changed) await kvPut("bundled-scenarios", marker);
+};
+
 export const ensureSeeded = async () => {
   if (!(await kvGet("seeded", false))) {
     if (!(await getScenario(DEFAULT_SCENARIO_ID))) {
@@ -2398,6 +2440,7 @@ export const ensureSeeded = async () => {
     await kvPut("seeded", true);
   }
   await syncBuiltInScenarioFromSeed();
+  try { await syncBundledScenariosFromSeed(); } catch (error) { console.warn("Seeding bundled scenarios failed:", error); }
   // What was deleted more than a week ago, or before the last five, goes for good.
   try { await purgeTrash(); } catch { /* tried again on the next listing */ }
 };

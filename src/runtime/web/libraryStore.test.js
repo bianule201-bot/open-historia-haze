@@ -108,6 +108,7 @@ const GENERATED = {
   "fallbackColors.js": `export default { Palette: [9, 9, 9] };`,
   // The seed's [formal, common] names (scripts/seed-web-defaults.mjs).
   "commonNames.js": `export default [["Kingdom of Spain", "Spain"], ["French Republic", "France"]];`,
+  "bundledScenarios.js": `export default [];`,
 };
 const moduleUrl = (source) => `data:text/javascript,${encodeURIComponent(source)}`;
 

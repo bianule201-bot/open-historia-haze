@@ -43,7 +43,7 @@ const readJson = (file, fallback) => {
 // The bundle with its lifted assets put back from the folder, exactly as an import of the zip puts them back
 // (src/runtime/bundleFiles.js restoreBundleFiles, which the installed app does not carry, so it is done here the same
 // way). A missing file is left as a default slot. Paths never leave the folder.
-const restoreFromFolder = (bundle, dir) => {
+export const restoreFromFolder = (bundle, dir) => {
   const root = path.resolve(dir);
   const assets = {};
   for (const [key, descriptor] of Object.entries(bundle?.assets ?? {})) {
@@ -67,7 +67,7 @@ const restoreFromFolder = (bundle, dir) => {
 };
 
 // A bundled scenario's revision: what its files hold, so any change to them is a new one.
-const revisionOf = (dir, bundle) => {
+export const revisionOf = (dir, bundle) => {
   const hash = crypto.createHash("sha256").update(fs.readFileSync(path.join(dir, "scenario.json")));
   for (const descriptor of Object.values(bundle?.assets ?? {})) {
     if (descriptor?.mode === "file" && descriptor.file && fs.existsSync(path.join(dir, descriptor.file))) hash.update(fs.readFileSync(path.join(dir, descriptor.file)));
