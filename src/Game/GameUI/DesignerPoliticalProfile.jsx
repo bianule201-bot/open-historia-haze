@@ -10,6 +10,7 @@ import DesignerPoliticalPerceptions from "./DesignerPoliticalPerceptions.jsx";
 import PoliticalElectionAuthoring from "./PoliticalElectionAuthoring.jsx";
 import { politicalSeatDiagram, politicalPartyDisplayColour as colour } from "./designerPoliticalSeatDiagram.js";
 import {POLITICAL_PRESSURE_AXES} from "../../runtime/politicalIssueRegistry.js";
+import {copyToClipboard} from "../../runtime/clipboard.js";
 import "./designerPoliticalProfile.css";
 import "./designerPoliticalDraftReview.css";
 
@@ -220,7 +221,7 @@ function JsonEditor({label,value,change}) {
   const [editing,setEditing]=useState(false);
   let parsed,error="";
   try { parsed=JSON.parse(String(value??"{}").trim()||"{}");if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))error="Expected a JSON object."; } catch(e){error=e.message;}
-  return <Card title={label} action={<><button type="button" disabled={!!error} onClick={()=>setEditing(!editing)}>{editing?"Preview JSON":"Edit JSON"}</button><button type="button" disabled={!!error} onClick={()=>change(JSON.stringify(parsed,null,2))}>Format</button><button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(value??"{}");setCopyStatus("Copied");}catch{setCopyStatus("Copy unavailable");}}}>Copy JSON</button></>}>
+  return <Card title={label} action={<><button type="button" disabled={!!error} onClick={()=>setEditing(!editing)}>{editing?"Preview JSON":"Edit JSON"}</button><button type="button" disabled={!!error} onClick={()=>change(JSON.stringify(parsed,null,2))}>Format</button><button type="button" onClick={async()=>{try{if(!(await copyToClipboard(value??"{}")))throw new Error("copy unavailable");setCopyStatus("Copied");}catch{setCopyStatus("Copy unavailable");}}}>Copy JSON</button></>}>
     {editing||error?<textarea className="oh-pwp-json" aria-label={label} rows={16} spellCheck={false} value={value??"{}"} onChange={e=>change(e.target.value)}/>:<JsonPreview value={value}/>}
     <p role={error?"alert":"status"}>{error||"JSON object syntax valid · checked by the existing save validator on save."} {copyStatus}</p>
   </Card>;

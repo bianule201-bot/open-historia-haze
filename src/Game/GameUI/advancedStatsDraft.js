@@ -16,7 +16,7 @@ export function addCompositionCategories(config,labels){
   for(const raw of labels){
     const label=String(raw).trim();
     if(!label||label.length>60)fail("Enter a category name between 1 and 60 characters.");
-    const key="cat"+globalThis.crypto.randomUUID().replaceAll("-","").slice(0,21);
+    const key="cat"+(globalThis.crypto?.randomUUID?.()||`${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`).replaceAll("-","").slice(0,21);
     categories.push({key,label,color:compositionColors[categories.length%compositionColors.length]});
   }
   return {...config,categories};

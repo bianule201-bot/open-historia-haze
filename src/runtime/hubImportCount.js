@@ -27,6 +27,7 @@
 
 import { HUB_COUNT_KEY, normalizeHubCountKey, normalizeHubImported } from "../../server/hubImported.js";
 import { fetchHubIndex } from "./hubFiles.js";
+import { sha256Hex } from "./sha256.js";
 
 export const IMPORT_COUNTER_URL = "https://oh-import-counter.nichojkrol.workers.dev";
 // Kept 30 minutes, and between sessions (localStorage): the counter keeps them an hour anyway, and every read is a
@@ -91,8 +92,8 @@ export const installCountKey = async () => {
 // key and the post's number, as 64 hex digits. null without WebCrypto.
 export const importToken = async (key, postId) => {
   const post = normalizeHubImported([postId])[0];
-  if (!normalizeHubCountKey(key) || !post || typeof globalThis.crypto?.subtle?.digest !== "function") return null;
-  return hex(await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(`open-historia-import/${key}/${post}`)));
+  if (!normalizeHubCountKey(key) || !post) return null;
+  return sha256Hex(`open-historia-import/${key}/${post}`);
 };
 
 // The counts the page has read (fetchImportCounts); `fallback` when they are the hub index's.

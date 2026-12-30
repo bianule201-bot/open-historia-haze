@@ -84,7 +84,7 @@ export default function DesignerDeployment({details,form,onDetailsChange,parentB
  };
  const finishPlacement=({point,fields})=>{
   if(locked||!picker)return;
-  const id=picker.mode==="place"?"unit_"+crypto.randomUUID():picker.id;
+  const id=picker.mode==="place"?"unit_"+(globalThis.crypto?.randomUUID?.()||`${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`):picker.id;
   const next=applyDeploymentPlacement(deployment,{...picker,id,point,fields},world);
   if(next.error){state.setMessage(next.error);setPicker(null);return;}
   state.change(next.draft);pick(id);setOwner("*");setKind("*");setQuery("");setShown(WORKSPACE_PAGE_SIZE);setPicker(null);

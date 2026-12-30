@@ -52,6 +52,7 @@ import { latestNoticeAbout, unreadNotices } from "../client/threadNotes.js";
 import { askingLabel, barStatus, failureText, readyText, roundClockText, unreadLabel, waitsForTheHost } from "./roundBar.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { SAFE_LEFT, SAFE_RIGHT, SAFE_TOP } from "../../runtime/mobileUi.js";
+import { copyToClipboard } from "../../runtime/clipboard.js";
 import { GameMasterBox, GameMasterChanges, GameMasterMark, GameRules, HostAnswersSetting, PayItYourself, PayerLine } from "./GameRules.jsx";
 import { hostBusyLine } from "./hostBusy.js";
 import { RECONNECTING } from "../client/hostGone.js";
@@ -268,7 +269,7 @@ const HostInvite = ({ shared }) => {
   const people = hostLines(engine);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(token);
+      if (!(await copyToClipboard(token))) throw new Error("copy unavailable");
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {

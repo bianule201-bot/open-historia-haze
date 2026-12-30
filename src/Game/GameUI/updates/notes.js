@@ -53,6 +53,20 @@ import { RELEASES } from "./notesReleases.js";
 // The updates since the notice existed, newest first (new ones at the top); with the past (notesPast.js) they
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
+  // Markers on the phone: crypto.randomUUID is not there on the app's http origin.
+  {
+    id: "2026-12-markers-on-the-phone",
+    kind: "minor",
+    date: "2026-12-30",
+    banners: [{
+      title: "Your markers work on the phone",
+      items: [
+        "Press New marker and tap the map to place it. The map no longer stops with an error.",
+        "You can name your marker, pick its colour, move it, or delete it. Only you see it.",
+        "Your saved games are safe. The map error did not change them.",
+      ],
+    }],
+  },
   // Fate (adult sandbox) 2.0 is back in the bundled scenarios.
   {
     id: "2026-12-fate-sandbox-back",
