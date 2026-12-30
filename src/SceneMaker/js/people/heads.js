@@ -2,8 +2,8 @@
 // The whole head is one piece: it blinks and smiles, its mouth opens (mouth.js), and its eyes, which are painted on, look aside by the picture `sight`.
 import { scaleColours, scalesOff } from "./scales.js";
 import { ShaderChunk, BufferGeometry, BufferAttribute, DataTexture, RepeatWrapping, MeshStandardMaterial, SRGBColorSpace, Texture, Vector2, Vector3, Vector4, Color, LinearFilter, RGFormat, LinearMipmapLinearFilter } from "three";
-import { bitmapOf } from "./data.js"; import { mouthed } from "./opened.js"; import { opened } from "./opening.js"; import { WHOLE_HEADS } from "./heads-list.js"; import { neckOf } from "./fit.js"; import { across } from "./build.js"; import { EYE_COLOURS, LID_COLOURS, LIP_COLOURS, SKINS } from "./names.js"; import { THROAT_AT, THROAT_BY, HIDE_AT, shadowMaterials } from "./materials.js"; import { BEND, HIDE, JAW } from "./mouth.js";
-export { WHOLE_HEADS }; export { fitHead, jawOf } from "./fit.js";
+import { atOnce } from "./steps.js"; import { bitmapOf } from "./data.js"; import { mouthed } from "./opened.js"; import { opened } from "./opening.js"; import { WHOLE_HEADS } from "./heads-list.js"; import { neckOf } from "./fit.js"; import { across } from "./build.js"; import { EYE_COLOURS, LID_COLOURS, LIP_COLOURS, SKINS } from "./names.js"; import { THROAT_AT, THROAT_BY, HIDE_AT, shadowMaterials } from "./materials.js"; import { BEND, HIDE, JAW } from "./mouth.js";
+export { WHOLE_HEADS }; export { fitHead, fitting, jawOf } from "./fit.js";
 
 // Heads of a people of the game's own (`apart` in tools/scene-maker-heads/heads.json): nobody is offered them, and only whoever asks for one by its key has it.
 const lent = new Map();
@@ -108,12 +108,16 @@ vec2 q=vec2(vHead.x*mouth.y,y-mouth.x-mouth.z*(vHead.x*vHead.x)/(mouth.w*mouth.w
 ${SCALED}if(hideKind>0){
 hideP=hideAt(vRest)*on;rel=mix(clamp(rel,.3,1.5),1.,.8*vLow);diffuseColor.rgb=mix(diffuseColor.rgb,hideB*(.30+.70*rel)*(1.-.25*hideP.y),hideP.x*hideSet.x);diffuseColor.rgb*=1.-.35*hideP.y*hideSet.x;}}
 `;
-/** Stubble (look.beard), as our own face has it (materials.js): a soft shadow under the skin first, then short fine hairs in it, close enough together at the end to be the ground a full beard stands on. None on the lips. */
+/** Stubble (look.beard), as our own face has it (materials.js): a soft shadow under the skin first, then short fine hairs in it, close enough together at the end to be the ground a full beard stands on. None on the lips. Light hair just out of the skin (`pale`) is single hairs with the skin between them, never a patch of its colour, and some dark ones among them where it is grey. */
 const BRISTLY = `float bristle(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);vec4 a=vec4(0.,1.,57.,58.)+dot(i,vec3(1.,57.,113.));vec4 l=fract(sin(a)*43758.5453),h=fract(sin(a+113.)*43758.5453);vec4 m=mix(l,h,f.z);vec2 n=mix(m.xz,m.yw,f.x);return mix(n.x,n.y,f.y);}`;
 const STUBBLE = (skin) => `if(beard>0.&&vBeard>.01&&${skin}){float a=vBeard*beard*mix(1.,2.3-2.*smoothstep(1.95,2.15,abs(vHead.x)),smoothstep(.5,1.,beard)),grown=smoothstep(.45,.68,beard),fair=smoothstep(.06,.42,dot(hairTone,vec3(.33))),deep=smoothstep(.05,.50,.55-dot(skinOf*skinBy,vec3(.33)));
 vec2 q=vec2(vHead.x*mouth.y,vHead.y-mouth.x-mouth.z*(vHead.x*vHead.x)/(mouth.w*mouth.w));if(abs(q.x)<1.2&&abs(q.y)<.68&&vHead.z>1.6){vec4 t=rimAt(q.x/2.5+.5,2.);vec3 at=t.xyz*1.4-.7;a*=1.-smoothstep(.015,-.03,q.y-at.x)*smoothstep(-.015,.03,q.y-at.y)*smoothstep(.2,.8,t.w);}
 vec3 p=vRest*vec3(2700.,820.,2700.);float w=smoothstep(1.1,.35,length(fwidth(p))),w2=smoothstep(2.4,.7,length(fwidth(p))),n=mix(mix(.5,bristle(p*.55+3.),w2*.6),bristle(p)*.6+bristle(p*2.3+7.)*.4,w),hairs=smoothstep(.30,.74,n);a*=smoothstep(mix(.05,.35,grown),mix(1.05,.85,grown),vBeard+(n-.5)*.5);
-vec3 ht=hairTone*mix(vec3(1.),vec3(.62,.55,.48),fair),c=diffuseColor.rgb;c=mix(c,c*mix(vec3(.74,.69,.67),vec3(.66,.63,.62),deep)+ht*.12,clamp(a*mix(1.5,.3,grown),0.,1.));diffuseColor.rgb=mix(c,ht+c*.10,clamp(a*grown*1.35+hairs*clamp(a*2.1,0.,.85),0.,.95));}
+float pale=smoothstep(.07,.20,dot(hairTone,vec3(.33)))*(1.-grown);
+vec3 ht=hairTone*mix(vec3(1.),vec3(.62,.55,.48),fair),c=diffuseColor.rgb,bare=c;c=mix(c,c*mix(vec3(.74,.69,.67),vec3(.66,.63,.62),deep)+ht*.12,clamp(a*mix(1.5,.3,grown),0.,1.));c=mix(c,ht+c*.10,clamp(a*grown*1.35+hairs*clamp(a*2.1,0.,.85),0.,.95));
+if(pale>0.){float top=max(hairTone.r,max(hairTone.g,hairTone.b)),grey=1.-smoothstep(.15,.45,(top-min(hairTone.r,min(hairTone.g,hairTone.b)))/top),k=clamp(a*2.1,0.,1.),w3=smoothstep(1.9,.6,length(fwidth(p))),dark=mix(mix(.12,smoothstep(.52,.74,bristle(p*.72+41.))*.50,w3),smoothstep(.54,.74,bristle(p*1.1+19.)*.65+bristle(p*2.1+31.)*.35)*.75,w),light=mix(mix(.17,smoothstep(.46,.74,bristle(p*.72+3.))*.54,w3),smoothstep(.50,.74,n)*.85,w);
+vec3 one=hairTone*mix(vec3(.66,.57,.47),vec3(.62),grey),few=bare*mix(vec3(.90,.87,.85),vec3(.88,.84,.82),grey);few=mix(bare,few,k);few=mix(few,bare*vec3(.42,.38,.38),dark*k*grey*(1.-smoothstep(.35,.8,top)*.6));few=mix(few,mix(one,bare,.24),light*k);c=mix(c,few,pale);}
+diffuseColor.rgb=c;}
 `;
 /** The brows (look.heads[key].brows, 0 as they were made to 1): as far as they are darker than the skin they take the colour of the hair, and get finer. */
 const BROWS = `if(brows>0.&&vHead.z>1.6){float x=abs(vHead.x),own=max(.01,dot(skinOf*skinBy,vec3(.30,.59,.11))),k=dot(diffuseColor.rgb,vec3(.30,.59,.11))/own,on=smoothstep(.34,.44,vHead.y)*smoothstep(1.04,.88,vHead.y)*smoothstep(.12,.30,x)*smoothstep(2.05,1.8,x)*(1.-lidOn)*smoothstep(.82,.45,k)*brows;
@@ -183,7 +187,9 @@ const arc = (y, x) => { const a = Math.abs(y), b = Math.abs(x), t = a < b ? a / 
 
 /** A bald head wears our hair, which was made round our own skull: `seat(figure, fit, head, was)` (`was`: an earlier one, whose `skull` is kept) gives (positions of hair) => moved in place so that every lock stands as far from this skull as it stood from ours,
     and hangs as it hung; and `tint(edge)`: how much of the hair's colour is on the skin of each corner of the head, as the style has it on ours. */
-export const seat = (f, fit, { data: H }, was = null) => {
+export const seat = (...of) => atOnce(seating(...of));
+/** The same a little at a time: next() until it is done. */
+export const seating = function* (f, fit, { data: H }, was = null) {
   const ROWS = 60, ROUND = 120, D = f.data, h = D.meta.bones.indexOf("head") * 6, hy = f.joints[h + 1], hz = f.joints[h + 2], ours = [], theirs = [], n = fit.pos.length / 3, own = H.skull?.I ?? H.I; for (const v of D.headV) if (f.pos[v * 3 + 1] > hy - .03) ours.push(v); for (let i = 0; i < (H.skull?.many ?? n); i++) if (fit.pos[i * 3 + 1] > hy - .03) theirs.push(i);
   // the middle of each skull: a little above the eyes, halfway from the forehead to the back of the head
   const mid = (P, ids, eye) => { let a = -9, b = 9; for (const i of ids) if (Math.abs(P[i * 3 + 1] - eye - .045) < .012 && Math.abs(P[i * 3]) < .03) { a = Math.max(a, P[i * 3 + 2]); b = Math.min(b, P[i * 3 + 2]); } return [eye + .03, (a + b) / 2]; }, [y0, z0] = mid(f.pos, ours, hy + f.eyes.left[1]), [y1, z1] = mid(fit.pos, theirs, hy + fit.lies.eye[1]);
@@ -209,8 +215,8 @@ export const seat = (f, fit, { data: H }, was = null) => {
     for (let go = 0; go < 60; go++) { let holes = 0; const was = out.slice(); for (let r = 0; r < ROWS; r++) for (let g = 0; g < ROUND; g++) if (!was[r * ROUND + g]) { let s = 0, m = 0; for (const [a, b] of [[r - 1, g], [r + 1, g], [r, g - 1], [r, g + 1]]) if (a >= 0 && a < ROWS) { const v = was[a * ROUND + (b + ROUND) % ROUND]; if (v) { s += v; m++; } } if (m) out[r * ROUND + g] = s / m; else holes++; } if (!holes) break; } return out; };
   const blur = (A, times) => { let a = A; for (let go = 0; go < times; go++) { const b = new Float32Array(a.length); for (let r = 0; r < ROWS; r++) for (let g = 0; g < ROUND; g++) { let s = 0, w = 0; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) { const q = r + i; if (q < 0 || q >= ROWS) continue; const k = (2 - Math.abs(i)) * (2 - Math.abs(j)); s += k * a[q * ROUND + (g + j + ROUND) % ROUND]; w += k; } b[r * ROUND + g] = s / w; } a = b; } return a; };
   const read = (A, r, g) => { const a = Math.min(ROWS - 2, Math.floor(r)), b = Math.floor(g) % ROUND, u = r - a, v = g - Math.floor(g), c = (b + 1) % ROUND; return (A[a * ROUND + b] * (1 - v) + A[a * ROUND + c] * v) * (1 - u) + (A[(a + 1) * ROUND + b] * (1 - v) + A[(a + 1) * ROUND + c] * v) * u; };
-  const O = blur(round(f.pos, D.headI, D.headV, y0, z0), 1), M = was?.skull ?? blur(round(fit.pos, own, null, y1, z1), 1), far = blur(M.map((v, i) => v - O[i]), 14), near = M.map((v, i) => v - O[i]);
-  const back = BACK * Math.PI / 180, C = Math.cos(back), S_ = Math.sin(back);
+  const O = blur(round(f.pos, D.headI, D.headV, y0, z0), 1); yield; const M = was?.skull ?? blur(round(fit.pos, own, null, y1, z1), 1); yield; const far = blur(M.map((v, i) => v - O[i]), 14), near = M.map((v, i) => v - O[i]);
+  yield; const back = BACK * Math.PI / 180, C = Math.cos(back), S_ = Math.sin(back);
   // what runs inside our neck, unseen, stays in it: the neck is ours, whoever's head is on it, and only the hair round the skull goes along with the skull
   // (not what is near the nape: the hair over that goes along with the skull, and what stayed behind came out through it, as black patches at her shoulders)
   const neck = D.neckTri && neckOf(f.pos, D.neckTri, hy - .135, hy - .05, 0, fit.z0), inNeck = (x, y, z) => (neck && y < hy - .055 && y > hy - .16 ? (1 - soft(.001, .006, Math.hypot(x, z - fit.z0) - neck(Math.atan2(x, z - fit.z0), y))) * (1 - soft(hy - .075, hy - .055, y)) * soft(-.04, -.02, z - fit.z0) : 0);
@@ -229,7 +235,7 @@ export const seat = (f, fit, { data: H }, was = null) => {
     const Y = y * C + z * S_, Z = z * C - y * S_, [r1, g1, d1] = at(x, Y, Z), up = (read(skins[1], r1, g1) + rise) / d1, over = (skins[3](a, P[i + 1]) + rise) / wide;
     return [x * (over + (up - over) * b), P[i + 1] + (Y * up + y1 - P[i + 1]) * b, z * over + z1 + (Z * up - z * over) * b, k]; };
   // Ears that stand out further than anybody's (put on by ears.js) have the hair behind them: seen from the side, no lock lies further out than the back of the ear there, and round it that goes over softly. Null where they don't. Hair that hangs over the whole ear (`over`: it lies on the lower half too) stays as it falls, and only the tip comes through it.
-  const WILD = .020, CELL = .0015, WIDE = 100, behind = !H.skull ? null : [1, -1].map((s) => {
+  yield; const WILD = .020, CELL = .0015, WIDE = 100, behind = !H.skull ? null : [1, -1].map((s) => {
     const back = new Float32Array(WIDE * WIDE).fill(9), from = H.skull.many, y2 = hy + fit.lies.lobe[1] - .03, z2 = hz + fit.lies.lobe[2] - .09, off = (i) => { const [r, g, d] = at(fit.pos[i * 3], fit.pos[i * 3 + 1] - y1, fit.pos[i * 3 + 2] - z1); return d - read(M, r, g); }; let most = 0;
     for (let t = 0; t < H.I.length; t += 3) { const c = [H.I[t], H.I[t + 1], H.I[t + 2]]; if (c.some((i) => i < from || H.skull.far[i - from] !== 0 || fit.pos[i * 3] * s < 0)) continue; most = Math.max(most, Math.min(...c.map(off))); for (let a = 0; a < 4; a++) for (let b = 0; b < 4 - a; b++) { const w = [a / 3, b / 3, 1 - (a + b) / 3], [x, y, z] = [0, 1, 2].map((k) => w.reduce((sum, v, j) => sum + v * fit.pos[c[j] * 3 + k], 0)), q = Math.round((y - y2) / CELL), e = Math.round((z - z2) / CELL); if (q >= 0 && q < WIDE && e >= 0 && e < WIDE) back[q * WIDE + e] = Math.min(back[q * WIDE + e], x * s); } }
     if (most < WILD) return null; const rows = [], low = new Set(), spot = (q, e) => (q / 3 | 0) * WIDE + (e / 3 | 0); back.forEach((v, i) => { if (v < 9) rows.push(i / WIDE | 0); }); const half = rows[0] + (rows.at(-1) - rows[0]) * .4; back.forEach((v, i) => { if (v < 9 && i / WIDE < half) low.add(spot(i / WIDE | 0, i % WIDE)); }); const skin = back.slice();
