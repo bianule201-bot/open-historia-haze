@@ -10,11 +10,12 @@ To add a head: [add-a-head.md](add-a-head.md). The heads one by one: [README.md]
 
 ## Rules the owner has set
 
-- **Every head must look clearly grown up by itself,** whatever age is typed beside it. One that could pass for under 18 isn't fitted. Compare each new 3D file with the picture that was agreed.
+- **Every head must look over 18** 
 - **No face of a real person.**
 - The heads and their skins are the base of the whole game. The older faces are deleted and don't come back.
 - No time goes into old saves or old looks: the next big update is for new games.
 - Looks go to the owner as pictures, before and after. Thirty sliders moved at once were turned down ("deformed"): mix heads, and move few sliders a little.
+- Heads and bodies need to go together care for neck and fingers and arms.
 
 ## Where a look is kept
 
@@ -50,7 +51,7 @@ What a head is and can do stands in `tools/scene-maker-heads/heads.json`. `many.
 ## How a name becomes a face
 
 1. The country on the card gives the family of faces, the name picks within it, and the age decides between younger and older heads.
-2. Every head has a number of its own with each name; the highest is theirs. So a head added later moves only the people who go to it.
+2. Every head has a number of its own with each name; the highest is theirs. So a head added later moves only the people who go to it. And in a running game it moves nobody who is there already (`joined.js`): the game's record keeps how many heads there were when it began (`faces`), and the card of somebody whom the story adds later how many there were by then. A game that says nothing is from before this and counts as 68 (`BEFORE`, the heads of version 0.0.43): never change that number, and only ever add heads at the end of the list. Faces chosen in the Editor are not touched by it.
 3. For eyes, nose, mouth and jaw, seven times in ten another head gives the part. The first 36 heads give and take (`FIRST`). A later one only takes, or everybody would change with each new head. Raise `FIRST` only before a version has reached players.
 4. Men also get their own build of face (`linesOf`), as there are only seven of their heads.
 5. About one man in three from 25 up has stubble or a beard. Fair and red-haired people get brows to match.

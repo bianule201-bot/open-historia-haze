@@ -10,7 +10,7 @@ import { EARTH_DIALS, ECONOMY_DIALS, HOME_DIALS } from "./dials.js";
 import { leadsBy } from "./named.js";
 import { leftWith } from "./theirs.js";
 import { moreBy } from "./gains.js";
-import { isGone } from "./gone.js";
+import { fieldsLeft, isEaten, isGone } from "./gone.js";
 import { knows } from "./knows.js";
 import { landOfPort, portOf } from "./port.js";
 import { ageOf } from "./record.js";
@@ -87,15 +87,20 @@ const countOf = (world, date) => ageOf(world).weapons.reduce((sum, { kind, on, a
 const goesWith = (world, date) => (countOf(world, date) ? fleetsOf(world).find((one) => ARMED.has(one.order?.do) && one.ships.cruiser && fleetAt(world, one.id, date).over)?.id : "");
 // Those over a country with Cruisers in them: [{ id, name, do, cruisers, landed, soldiers }]. `landed`: how many of the soldiers are from his garrisons.
 export const fleetsOver = (world, country, date) => fleetsOf(world).filter((one) => ARMED.has(one.order?.do) && fold(one.order.to) === fold(country) && one.ships.cruiser && fleetAt(world, one.id, date).over).map((one) => { const own = aboardOn(world, date)[one.id] || 0, more = goesWith(world, date) === one.id ? countOf(world, date) : 0; return { id: one.id, name: one.name, do: one.order.do, cruisers: one.ships.cruiser, landed: own, soldiers: Math.round((one.ships.cruiser * leadsBy(world, one, "war") + more) * soldiersEach(world, date)) + own }; }).concat(legionsIn(world, country, date));
-// The Falling Legion, while it is down in a country that is at war (weapons.js, `drop`): it fights against that country, beside whoever is at war with it.
-const legionsIn = (world, country, date) => ageOf(world).weapons.filter(({ kind, on, at, leg, drop }) => kind === "legion" && on && on <= date && !leg && at === "sun" && drop?.on <= date && fold(drop.country) === fold(country) && isAtWar(world, country, { fought: true })).map(({ id, name }) => ({ id, name, do: "fight", cruisers: 0, landed: 0, soldiers: ruleNumber(world, "n-legion-soldiers") }));
+// The Falling Legion, while it is down in a country that is at war, and the Storm Crown, while it hangs over one (weapons.js, `drop`): they fight against that country, beside whoever is at war with it.
+const SOLDIERS = Object.freeze({ legion: "n-legion-soldiers", storm: "n-storm-soldiers" }), isOver = ({ on, at, leg, drop }, country, date) => on && on <= date && !leg && at === "sun" && drop?.on <= date && fold(drop.country) === fold(country);
+/** Whether a Hush hangs over a country: its army can't fight while it is there (wars.js). */
+export const isHushed = (world, country, date) => ageOf(world).weapons.some((one) => one.kind === "hush" && isOver(one, country, date));
+const legionsIn = (world, country, date) => ageOf(world).weapons.filter((one) => SOLDIERS[one.kind] && isOver(one, country, date) && isAtWar(world, country, { fought: true })).map(({ id, name, kind }) => ({ id, name, do: "fight", cruisers: 0, landed: 0, soldiers: ruleNumber(world, SOLDIERS[kind]) }));
 // The countries one of his fleets has gone to begin a war with, on his word, each with the day he said so and his name: [{ country, on, by }]. And whether he has told any to.
 export const foughtFromAbove = (world, date) => fleetsOf(world).filter((one) => one.order?.do === "fight" && one.order.war && one.ships.cruiser && fleetAt(world, one.id, date).over).map((one) => ({ country: one.order.to, on: one.order.on || "", by: one.order.by || "" }));
+/** The last day he told a fleet to fight a country, of those that do; "" where none does. */
+export const toldToFightOn = (world, country) => fleetsOf(world).filter((one) => one.order?.do === "fight" && fold(one.order.to) === fold(country)).map((one) => one.order.on || "").sort().at(-1) || "";
 export const toldToFight = (world, countries = null) => fleetsOf(world).some((one) => ["fight", "guard"].includes(one.order?.do) && (!countries || countries.includes(fold(one.order.to))));
 // How many Freighters are carrying help to a country on a day; and how many bring metal home from the asteroids, once they have been there and back.
 const helping = (world, fleet, date) => fleet.order?.do === "help" && Boolean(fleet.ships.freighter) && Boolean(fleetAt(world, fleet.id, date).over);
 export const freightersHelping = (world, country, date) => fleetsOf(world).filter((one) => helping(world, one, date) && fold(one.order.to) === fold(country)).reduce((sum, one) => sum + one.ships.freighter * leadsBy(world, one, "rescue"), 0);
-export const metalFreighters = (world, date) => (knows(world, "Asteroid Mines", date) || Object.keys(ageOf(world).gone).length ? fleetsOf(world).filter((one) => one.order?.do === "trade" && one.trips && [one.order.from, one.order.to].some((key) => placeOf(world, key) === "ceres" || (!starOf(placeOf(world, key)) && isGone(world, placeOf(world, key))))).reduce((sum, one) => sum + (one.ships.freighter || 0), 0) : 0);
+export const metalFreighters = (world, date) => (knows(world, "Asteroid Mines", date) || fieldsLeft(world).length ? fleetsOf(world).filter((one) => one.order?.do === "trade" && one.trips && [one.order.from, one.order.to].some((key) => placeOf(world, key) === "ceres" || (!starOf(placeOf(world, key)) && isGone(world, placeOf(world, key)) && !isEaten(world, placeOf(world, key))))).reduce((sum, one) => sum + (one.ships.freighter || 0), 0) : 0);
 // And how many bring goods to the Earth, from wherever they trade, once they have been there and back: they land at his port, where he has one.
 export const freightersLanding = (world) => fleetsOf(world).filter((one) => one.order?.do === "trade" && one.trips && [one.order.from, one.order.to].some((key) => placeOf(world, key) === "earth")).reduce((sum, one) => sum + (one.ships.freighter || 0), 0);
 // Everybody aboard, for how many people he leads (growing.js).
@@ -117,7 +122,9 @@ const fuelled = (world, country, date) => { const on = `${date.slice(0, -2)}01`;
 const PORT_NEED = "Goods from space land at your port there";
 const upTo = (most, half, count) => (count > 0 ? (most * count) / (count + half) : 0);
 const day = (world, date) => date || normalizeSpace(world?.hisSpace).on;
-export const here = (one, country) => Boolean(one.country) && fold(one.country) === fold(country);
+// (The names of countries, the same few hundred asked for every day of a skip: each made small once.)
+const small = new Map(), low = (name) => { let has = small.get(name); if (has === undefined) { if (small.size > 4000) small.clear(); small.set(name, (has = fold(name))); } return has; };
+export const here = (one, country) => Boolean(one.country) && low(one.country) === low(country);
 const salesOn = (world, date) => ageOf(world).sells.filter((one) => one.country && one.on <= date);
 // What his colonies round the Sun have for the Earth in a month, while any Freighter lands to bring it: `metal`, what their mines and works dig beyond
 // what those who live there use, in Freighters' worth; `medicine`, what their laboratories make, one of a camp as 1. Both by how much is built and how many
@@ -139,9 +146,16 @@ export const fromColonies = (world, date) => {
 export const comes = (world, what, date) => (what === "metal" ? metalFreighters(world, date) + fromColonies(world, date).metal : fromColonies(world, date).medicine);
 const eachOf = (world, what, date) => { const buyers = salesOn(world, date).filter((one) => one.what === what).length; return buyers ? comes(world, what, date) / buyers : 0; };
 // What a country takes on a day: { power: stations, metal: Freighters, medicine: laboratories, help: Freighters, port: Freighters that land there }.
+// (Who buys what on a day is put in order once for all the countries of that day.)
+const bought = new WeakMap(), NOTHING = Object.freeze([]);
+const boughtBy = (world, country, now) => {
+  const { sells } = ageOf(world); let had = bought.get(sells);
+  if (had?.now !== now) { had = { now, by: new Map() }; for (const one of salesOn(world, now)) { const key = fold(one.country); had.by.has(key) ? had.by.get(key).push(one) : had.by.set(key, [one]); } bought.set(sells, had); }
+  return had.by.get(fold(country)) || NOTHING;
+};
 const takes = (world, country, date) => {
-  const now = day(world, date), rows = salesOn(world, now).filter((one) => here(one, country));
-  return { power: rows.filter((one) => one.what === "power").reduce((sum, one) => sum + one.many, 0), ...Object.fromEntries(["metal", "medicine"].map((what) => [what, rows.some((one) => one.what === what) ? eachOf(world, what, now) : 0])), help: freightersHelping(world, country, now), port: portOf(world) && fold(landOfPort(world)) === fold(country) ? freightersLanding(world) : 0 };
+  const now = day(world, date), rows = boughtBy(world, country, now);
+  return { power: rows.filter((one) => one.what === "power").reduce((sum, one) => sum + one.many, 0), ...Object.fromEntries(["metal", "medicine"].map((what) => [what, rows.some((one) => one.what === what) ? eachOf(world, what, now) : 0])), help: freightersHelping(world, country, now), port: portOf(world) && low(landOfPort(world)) === low(country) ? freightersLanding(world) : 0 };
 };
 const inSpace = (world) => Boolean(world?.hisSpace?.age);
 // What it needs him for, as a contract's is (stateContracts.js neededFor): [{ what, worth }].
@@ -154,7 +168,8 @@ export const needsFromSpace = (world, country, date = "") => {
 // What the better it is for it, by what he brings: [{ name, parts: { "<part>": points } }], as a contract's are. For its card (fromSpaceSaid) and for its numbers.
 const lifts = (world, country, date) => {
   if (!inSpace(world)) return [];
-  const { power, metal, medicine, help, port } = takes(world, country, date), one = (value) => Math.round(value * 10) / 10, { power: byPower, metal: byMetal, medicine: byMedicine, half } = HOME_DIALS;
+  const { power, metal, medicine, help, port } = takes(world, country, date); if (!power && !metal && !medicine && !help && !port) return [];
+  const one = (value) => Math.round(value * 10) / 10, { power: byPower, metal: byMetal, medicine: byMedicine, half } = HOME_DIALS;
   return [
     ["Power", { growth: upTo(16, 1, power), prices: upTo(byPower.prices, 1, power) }], ["Metal", { trade: upTo(12, 10, metal), prices: upTo(byMetal.prices, 10, metal) }], ["Medicine", { services: upTo(byMedicine.services, half, medicine) }],
     ["Goods at your port", { trade: upTo(EARTH_DIALS.portTrade, EARTH_DIALS.portHalf, port) }], ["Help", { services: upTo(14, 5, help), safety: upTo(6, 5, help) }],

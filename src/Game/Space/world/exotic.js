@@ -23,11 +23,15 @@ export const EXOTIC = Object.freeze({
 // its `paint` and `sea`, with `water` (0 to 100) and `haze` in place of the world's own.
 const ball = (odd, paint, more = {}) => row("", { odd, side: [-0.74, 0.34, 0.52], paint, style: "patches", sea: [1, 1, 1], air: [55, 60, 0, 0], water: 0, haze: 0, ...more });
 export const HOME_LOOKS = Object.freeze({
-  kept: ball(11, ["#5c5e60", "#85868a", "#a5a6a8", "#2c4a5c"], { side: [-0.8, 0.22, 0.34], air: [52, 50, 0, 0] }),
+  kept: ball(11, ["#15191d", "#2a3138", "#4a5661", "#16303f"], { side: [-0.8, 0.22, 0.34], air: [52, 50, 0, 0] }),
   forge: ball(12, ["#0c0a0a", "#1c1817", "#332a26", "#ff7a22"], { side: [-0.7, 0.4, 0.45], air: [0, 40, 0, 0], style: "strata" }),
   mind: ball(13, ["#0e1114", "#1c2126", "#30383f", "#8fd0e4"], { wide: 1.1, side: [-0.75, 0.42, 0.45], air: [0, 40, 0, 0], style: "cracks" }),
   hurn: ball(14, ["#5c2312", "#a04a24", "#c27a48", "#6e2c18"], { side: [-0.8, 0.3, 0.3], air: [14, 55, 3, 0], style: "dunes" }),
-  liss: ball(15, ["#1f7f86", "#48b0a8", "#d8d2b0", "#5a8a5c"], { wide: 1.35, side: [-0.62, 0.4, 0.62], air: [80, 75, 95, 40], sea: [1, 2, 1.7], water: 84, haze: 60 }),
+  liss: ball(15, ["#1f7f86", "#48b0a8", "#d8d2b0", "#5a8a5c"], { wide: 1.35, side: [-0.62, 0.4, 0.62], air: [80, 75, 95, 62], sea: [1, 2, 1.7], water: 84, haze: 60 }),
+  kessari: ball(0, ["#7a5228", "#c08a4a", "#e2bd82", "#4d3420"], { side: [-0.78, 0.36, 0.4], air: [40, 78, 4, 4], style: "dunes" }),
+  green: ball(0, ["#21401f", "#3d6b30", "#7f9a4e", "#2c5247"], { side: [-0.7, 0.4, 0.5], air: [84, 66, 62, 90], sea: [0.55, 1.15, 1.05], water: 48, haze: 40 }),
+  naiun: ball(0, ["#0e1c33", "#1d4468", "#2f6fa8", "#3a3a5c"], { side: [-0.7, 0.42, 0.5], air: [82, 70, 60, 20], sea: [0.35, 0.8, 1.4], water: 96, haze: 50 }),
+  velune: ball(0, ["#4a3d5c", "#7d6e8c", "#cdbfa8", "#3a4a5c"], { side: [-0.72, 0.4, 0.5], air: [76, 60, 50, 40], sea: [0.6, 0.9, 1.3], water: 42, haze: 55 }),
   thrum: ball(16, ["#1d1511", "#3a2a20", "#5a4434", "#e8862a"], { wide: 1.35, side: [-0.7, 0.45, 0.45], air: [0, 40, 0, 0], style: "cracks" }),
   ouranth: ball(17, ["#4a2a14", "#a8571c", "#f0a040", "#39424e"], { wide: 1.25, side: [-0.75, 0.45, 0.42], air: [0, 40, 0, 0] }),
   ...Object.fromEntries(YOUNG.map((_, n) => { const { thin, paint, ...more } = youngBall(n + 1); return [`y${n + 1}`, ball(101 + n, paint, { ...more, ...(thin ? { air: [30, 60, 0, 0] } : {}) })]; })),

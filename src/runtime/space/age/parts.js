@@ -9,6 +9,7 @@ import { novaPart } from "./nova.js";
 import { salesPart } from "./sales.js";
 import { himPart } from "./him.js";
 import { hurnPart } from "./throneHurn.js";
+import { governmentsPart } from "./governments.js";
 import { comersPart } from "./comes.js";
 import { lifePart } from "./lifeFound.js";
 import { GOVERNORS } from "./governors.js";
@@ -28,6 +29,8 @@ import { factionPart } from "./factions.js";
 import { farPiratesPart } from "./farPirates.js";
 import { pilotPart } from "./pilot.js";
 import { jobsPart } from "./jobs.js";
+import { powersPart } from "./powers.js";
+import { lairsPart } from "./lairs.js";
 import { policePart } from "./police.js";
 import { piratesPart } from "./pirates.js";
 import { STANDS } from "./stands.js";
@@ -55,7 +58,8 @@ import { youngPart } from "./young.js";
 //   after(world, day, kept)                         once all parts have had that day: to look at what the days after go by
 //   month(world, date)                               [{ key, name, amount }], pounds a month, less than nothing for what it costs.
 //                                                    `waits`: taken after all the rest, a whole day of it or none (research)
-//   moved(was, now)                                  lines for the history of changes, from the two records (ageOf)
+//   moved(was, now, world)                           lines for the history of changes, from the two records (ageOf)
+//   first                                            its lines stand before those of all other parts: what he ordered, before what came of it
 //
 // All but `key` may be left out. Two rules keep a year in one skip and in 365 the same:
 //   1. onDay is called for every part on each day that any part has something, AND on a skip's last day, whatever that is. So a part that moves a
@@ -68,7 +72,7 @@ import { youngPart } from "./young.js";
 // just before the colonies, which grow by it, and the worlds have turned greener before either: both go by how
 // green they are that day. Pirates and storms after the ships have moved and the month's goods have gone. Governors look at their worlds once that is done. The galaxy after all of those: a region begins with a colony, or with a technology, of the same day; and the pirates out there after it.
 // Those who come to want something of their own after that, and what lives on the worlds reached that day, and whoever isn't of the Earth, after them. Then his admirals and governors, who are known for what came of all of it; the crews of his ships after them; his legend, which has the great days of it, and whoever is by then better known than he is. What is told of life there, and what he is asked, come after all that happened that day.)
-const PARTS_OF = () => [treePart, vaultPart, STAR_GATES, fleetPart, designPart, salesPart, GREEN, waresPart, sparePart, ECONOMY, piratesPart, battlesPart, surprisesPart, COLONIES, relicsPart, GOVERNORS, himPart, pilotPart, stationsPart, novaPart, countriesPart, backersPart, portPart, GALAXY, worksPart, weaponsPart, farPiratesPart, factionPart, lifePart, youngPart, meetingsPart, comersPart, lissPart, hurnPart, policePart, jobsPart, NAMES, CREW, LEGEND, STANDS, newsPart, choicesPart];
+const PARTS_OF = () => [treePart, vaultPart, STAR_GATES, fleetPart, designPart, salesPart, GREEN, waresPart, sparePart, ECONOMY, piratesPart, battlesPart, surprisesPart, COLONIES, relicsPart, GOVERNORS, himPart, pilotPart, stationsPart, novaPart, countriesPart, backersPart, portPart, GALAXY, worksPart, weaponsPart, farPiratesPart, factionPart, lifePart, youngPart, meetingsPart, comersPart, powersPart, lissPart, hurnPart, governmentsPart, policePart, lairsPart, jobsPart, NAMES, CREW, LEGEND, STANDS, newsPart, choicesPart];
 let stand = null;
 export const partsOf = () => stand || PARTS_OF();
 // For tests only: other parts in their place, until it is called again with nothing.

@@ -5,13 +5,13 @@ import React, { useEffect, useRef, useState } from "react";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
 import { readAdvisorMessages, readChatsState, readEventsState } from "../../runtime/gameState.js";
 import { useTouchPrimary } from "../../runtime/mobileUi.js";
-import { CHIEF_ADVISOR_THREAD, advisorContacts, advisorGroups, advisorMessagesFor, chiefAdvisorProfile } from "../../runtime/advisorThreads.js";
+import { CHIEF_ADVISOR_THREAD, advisorContacts, advisorGroups, advisorMessagesFor, chiefAdvisorProfile, withIdentityNames } from "../../runtime/advisorThreads.js";
 import { normalizeRostra } from "../../runtime/rostraPeople.js";
 import { markOf, newSince } from "./phoneSeen.js";
 import { answerPhoneGift, answerPhoneText } from "./phoneText.js";
-import { useAnswering } from "./phoneAnswering.js";
+import { useAnswering, useWhyNoAnswer } from "./phoneAnswering.js";
 import { RetryButton } from "./RetryButton.jsx";
-import { askForScene } from "./sceneOpen.js";
+import { askForEvening } from "./evening/eveningOpen.js";
 import { toYou } from "./household.jsx";
 import { keepUnsent, unsentTo } from "./phoneUnsent.js";
 import { Link } from "./window/Link.jsx";
@@ -37,7 +37,7 @@ const theirMarks = (messages, theirs) => messages.filter(theirs).slice(-60).map(
 // `marks`: the other side's messages (markOf), for the badge.
 // In a game where he is one person the Advisor is the voice the game is played through, not someone who texts
 // him, so its own thread is left out (its contacts and groups are people and stay).
-export const conversationsOf = ({ chats, advisor, rostra, phone, person = false, onPhone = false }) => {
+export const conversationsOf = ({ chats, advisor, rostra, phone, identities = [], person = false, onPhone = false }) => {
   const list = [];
   // His texts with the people in his life (runtime/phoneTexts.js), opened here on the phone.
   for (const thread of normalizePhone(phone).threads) {
@@ -56,7 +56,7 @@ export const conversationsOf = ({ chats, advisor, rostra, phone, person = false,
   const chiefLast = lastSaid(chief);
   if (!person) list.push({ key: `advisor:${CHIEF_ADVISOR_THREAD}`, kind: "advisor", id: CHIEF_ADVISOR_THREAD, name: profile?.name || "Advisor", sub: profile?.title || "Your advisor",
     last: text(chiefLast?.text), mine: chiefLast?.role === "user", time: text(chiefLast?.time), marks: theirMarks(chief, (m) => m.role === "advisor"), pinned: 1 });
-  for (const entry of [...advisorContacts(advisor), ...advisorGroups(advisor)]) {
+  for (const entry of [...withIdentityNames(advisorContacts(advisor), identities), ...advisorGroups(advisor)]) {
     if (entry.archived) continue;
     const said = advisorMessagesFor(advisor, entry.id).filter((m) => m?.role === "user" || m?.role === "advisor");
     const last = lastSaid(said);
@@ -180,7 +180,7 @@ export const TextThread = ({ person, phone, world = null, date = "", schedule = 
   const setDraft = (text) => { setWords(text); keepUnsent(person.author, text, unsent.current); };
   const [sending, setSending] = useState(false);
   // (Asked from here before he left this screen, or from another: an offer, wornPanel.jsx.)
-  const answering = useAnswering(person.author);
+  const answering = useAnswering(person.author), whyNot = useWhyNoAnswer(person.author);
   const [note, setNote] = useState("");
   // Sending a photo: what it shows, in his words.
   const [photo, setPhoto] = useState(false);
@@ -282,7 +282,7 @@ export const TextThread = ({ person, phone, world = null, date = "", schedule = 
                 {message.sent && <span style={{ display: "block", fontSize: "1.05rem", fontWeight: 800 }}>{message.sent}</span>}
                 {message.gift && <span style={{ display: "block", fontSize: "0.75rem", fontWeight: 700, opacity: 0.75 }}>{`Gift: ${message.gift}`}</span>}
                 {message.photo && <span style={{ alignItems: "center", display: "flex", fontSize: "0.75rem", fontWeight: 700, gap: "0.3rem", marginBottom: "0.15rem", opacity: 0.75 }}><PhotoGlyph />Photo</span>}
-                {message.sent && message.text === `Sent ${message.sent}` ? null : message.text}
+                {(message.sent && message.text === `Sent ${message.sent}`) || (message.gift && message.text === message.gift) ? null : message.text}
               </div>
               {planAt.has(index) && <PlanChip plan={planAt.get(index)} />}
               {message.date && (index === messages.length - 1 || messages[index + 1]?.date !== message.date) && (
@@ -297,7 +297,7 @@ export const TextThread = ({ person, phone, world = null, date = "", schedule = 
             <span data-no-translate>{person.author}</span> <span>is typing…</span>
           </div>
         )}
-        {note && <div role="status" style={{ color: INK_FAINT, fontSize: "0.75rem", fontStyle: "italic" }}>{note}</div>}
+        {(note || (cutOff && whyNot)) && <div role="status" style={{ color: INK_FAINT, fontSize: "0.75rem", fontStyle: "italic" }}>{note || whyNot}</div>}
         <div ref={endRef} />
       </div>
       {dirty && (
@@ -312,7 +312,7 @@ export const TextThread = ({ person, phone, world = null, date = "", schedule = 
           {winding && (
             <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
               {dirtyLines(world?.household, person.author).map((line) => <button key={line.label} type="button" className="oh-tap" disabled={!canAct || sending} onClick={() => setDraft(line.text)} style={{ background: "none", border: "1px solid rgba(251,113,133,0.55)", borderRadius: 999, color: INK, cursor: "pointer", fontFamily: FONT, fontSize: "0.75rem", fontWeight: 700, minHeight: "1.9rem", padding: "0 0.65rem" }}>{line.label}</button>)}
-              <button type="button" className="oh-tap" disabled={!canAct || sending} onClick={() => askForScene({ with: [person.author], start: true })} style={{ background: "#be123c", border: "none", borderRadius: 999, color: "white", cursor: "pointer", fontFamily: FONT, fontSize: "0.75rem", fontWeight: 800, minHeight: "1.9rem", padding: "0 0.75rem" }}>Start a scene with her</button>
+              <button type="button" className="oh-tap" disabled={!canAct || sending} onClick={() => askForEvening({ with: person.author, drawn: "her" })} style={{ background: "#be123c", border: "none", borderRadius: 999, color: "white", cursor: "pointer", fontFamily: FONT, fontSize: "0.75rem", fontWeight: 800, minHeight: "1.9rem", padding: "0 0.75rem" }}>Spend the evening with her</button>
             </div>
           )}
         </div>

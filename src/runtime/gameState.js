@@ -2,7 +2,6 @@
 import { takeLimits } from "./rules/numbers.js";
 import { generationText } from "./generationLimits.js";
 import { normalizeBuiltInRules } from "./rules/builtIn.js";
-import { lockedId, lockedText } from "./rules/locks.js";
 import { normalizePromptReference, normalizePromptSnapshot } from "./promptSnapshot.js";
 import { normalizeCanonFacts, normalizeHistoryEras, normalizeHistoryYears } from "./historyTiers.js";
 import { JSON_URLS, getPrimedScenarioRegionCatalog, loadTurnRestorePoint, primeJson, publishJsonWriteBatch, readJson, reportPerfOperation, writeJson } from "./assets.js";
@@ -4947,9 +4946,6 @@ export const normalizeWorldState = (world) => {
     makerRules: generationText(nextWorld.makerRules),
     intimacyRules: generationText(nextWorld.intimacyRules),
     builtInRules: normalizeBuiltInRules(nextWorld.builtInRules),
-    // The rules the admin locked in its scenario (rules/locks.js). Only where there are any.
-    ...(lockedText(nextWorld.lockedRules) ? { lockedRules: lockedText(nextWorld.lockedRules) } : {}),
-    ...(lockedId(nextWorld.lockedScenario) ? { lockedScenario: lockedId(nextWorld.lockedScenario) } : {}),
     startingTimelineText: normalizeOptionalString(nextWorld.startingTimelineText),
     units,
     // Pruned against the units computed just above, on every read AND write, so
@@ -5199,20 +5195,20 @@ export const writeWorldState = async (world, options = {}) => {
   // translation: the AI writes them in the player's language already, and the
   // player types theirs in it. A scenario's own polities are content, queued
   // when the game opens and when the scenario is saved (translator.js).
-  return writeJson(JSON_URLS.world, normalized, { pretty: true, ...options, normalized: true });
+  return writeJson(JSON_URLS.world, normalized, { ...options, normalized: true });
 };
 
 export const readGameData = async ({ force = false } = {}) =>
   normalizeGameData(await readJson(JSON_URLS.game, { defaultValue: GAME_DEFAULTS, force }));
 
 export const writeGameData = async (game, options = {}) =>
-  writeJson(JSON_URLS.game, normalizeGameData(game), { pretty: true, ...options });
+  writeJson(JSON_URLS.game, normalizeGameData(game), options);
 
 export const readActionsState = async ({ force = false } = {}) =>
   normalizeActions(await readJson(JSON_URLS.actions, { defaultValue: [], force }));
 
 export const writeActionsState = async (actions, options = {}) =>
-  writeJson(JSON_URLS.actions, normalizeActions(actions), { pretty: true, ...options });
+  writeJson(JSON_URLS.actions, normalizeActions(actions), options);
 
 export const readEventsState = async ({ force = false } = {}) =>
   normalizeEvents(await readJson(JSON_URLS.events, { defaultValue: [], force }));
@@ -5235,7 +5231,7 @@ export const writeEventsState = async (events, options = {}) => {
   // A scenario's own events follow the UI language immediately (see above);
   // the AI's are written in it.
   enqueueEventStrings(normalized);
-  return writeJson(JSON_URLS.events, normalized, { pretty: true, ...writeOptions });
+  return writeJson(JSON_URLS.events, normalized, { ...writeOptions });
 };
 
 // Spy intercepts live in their own asset rather than in world.json: they are
@@ -5247,7 +5243,7 @@ export const readInterceptsState = async ({ force = false } = {}) => {
 };
 
 export const writeInterceptsState = async (intercepts, options = {}) =>
-  writeJson(JSON_URLS.intercepts, intercepts && typeof intercepts === "object" ? intercepts : {}, { pretty: true, ...options });
+  writeJson(JSON_URLS.intercepts, intercepts && typeof intercepts === "object" ? intercepts : {}, options);
 
 // The conversations, the player's and the advisor's: a failed read THROWS. It
 // used to come back as [] like an empty file, and every writer that read,
@@ -5274,12 +5270,12 @@ let chatWriteQueue = Promise.resolve();
 
 // Unqueued: only for callers already running inside the canonical queue.
 const writeChatsNow = (chats, options = {}) =>
-  writeJson(JSON_URLS.chat, cloneValue(normalizeChats(chats)), { pretty: true, ...options });
+  writeJson(JSON_URLS.chat, cloneValue(normalizeChats(chats)), options);
 
 export const writeChatsState = async (chats, options = {}) => {
   const normalized = normalizeChats(chats);
   const snapshot = cloneValue(normalized);
-  const write = () => writeJson(JSON_URLS.chat, snapshot, { pretty: true, ...options });
+  const write = () => writeJson(JSON_URLS.chat, snapshot, options);
   const pending = chatWriteQueue.then(write, write);
   chatWriteQueue = pending.then(() => undefined, () => undefined);
   return pending;
@@ -5698,7 +5694,7 @@ const mutatePlayerRecordsState = (key, mutator, options = {}) => {
     if (replacement.length!==next.length) throw new Error("Player control: malformed "+key+" mutation");
     const merged=scoped ? replaceActorRecords(raw,replacement,game,world,field) : replacement;
     assertCampaign();
-    const saved=await writeJson(url,merged,{pretty:true,...options});
+    const saved=await writeJson(url,merged,options);
     return scoped ? actorRecords(saved,game,world,field) : saved;
   });
 };

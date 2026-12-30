@@ -61,9 +61,9 @@ export const dockLaunchers = ({ social = true, laws = true, government = false, 
 // Not in a shared game, whose texts are not on the phone yet.
 export const usesPhoneForChats = (world) => keepsPerson(world) && !inSharedGame();
 
-// The bar of six (window/BarButton.jsx), in a game played as one person: the Advisor, the phone, and You · People · Business · Power · Science · Plan, with
+// The bar of six (window/BarButton.jsx), in a game played as one person: the Advisor, the phone, and You · People · Actions · Power · Science · Business (the owner's order, 30 December 2026), with
 // their names where the window is wide enough for them beside Search and the map's own switch. On a phone the six are the whole width of the bottom.
-export const BAR_SCREENS = Object.freeze(["you", "people", "business", "power", "science", "plan"]);
+export const BAR_SCREENS = Object.freeze(["you", "people", "plan", "power", "science", "business"]);
 export const BAR_WIDTH_REM = 44;
 export const BAR_SMALL_REM = 30;
 const BAR_NAMES_FROM = 1040;
@@ -76,7 +76,10 @@ const drawerTells = new Set();
 export const noteRightDrawer = (px) => { const now = Math.max(0, Number(px) || 0); if (now === drawer) return; drawer = now; for (const tell of [...drawerTells]) tell(); };
 export const barRoomRem = (named = false) => tidy(DOCK_LEFT_REM + (named ? BAR_WIDTH_REM : BAR_SMALL_REM) + BAR_SEARCH_REM);
 export const namesFit = () => typeof window === "undefined" || !window.innerWidth || (window.innerWidth >= sized(BAR_NAMES_FROM) && (!drawer || window.innerWidth - drawer >= sized(barRoomRem(true) * 16)));
-const onWidth = (tell) => {
+// Whether so many rem fit beside the drawer (the buttons along the bottom: menu/Menu.jsx).
+export const useRoomFor = (rem) => useSyncExternalStore(onWidth, () => window.innerWidth - drawer >= sized(rem * 16), () => true);
+export const drawerWidth = () => drawer;
+export const onWidth = (tell) => {
     window.addEventListener("resize", tell);
     drawerTells.add(tell);
     return () => { window.removeEventListener("resize", tell); drawerTells.delete(tell); };

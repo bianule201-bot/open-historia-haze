@@ -46,6 +46,8 @@ test("levels, and the words for them", () => {
   assert.deepEqual([38, 19, 88].map(toNextLevel), [2, 1, 0]);
   assert.match(barDoes("fitness", 31), /8 men/); assert.match(barDoes("leadership", 19), /5% more done/); assert.match(barDoes("underworld", 27), /8% less.*14% more/);
   for (const key of ALL) assert.ok(barDoes(key, 50), key);
+  // At level 5 the loans are said once: as what it gives besides.
+  assert.match(barDoes("reputation", 60), /Loans and mortgages/); assert.doesNotMatch(barDoes("reputation", 100), /Loans/); assert.match(barDoes("reputation", 100), /100% further when you ask/); assert.match(barExtra("reputation"), /half the interest/);
   for (const { key } of BARS) assert.ok(barExtra(key), key);
 });
 
@@ -126,4 +128,9 @@ test("this month is one month, whatever he skips by, and how he began moved noth
   assert.equal(lastMonth(two, "fitness", "2016-03-01").by, 1.3);
   assert.equal(lastMonth(withYourStatsBegun(first), "fitness", "2016-01-31"), null);
   assert.equal(barValue(withYourStatsBegun(first), "fitness"), 31.3);
+});
+
+test("a bar that gives nothing yet says what it will give, never 0%", () => {
+  for (const key of ALL) for (const value of [0, 1, 5, 20, 60, 100]) assert.doesNotMatch(barDoes(key, value), /\b0%/, `${key} at ${value}`);
+  assert.match(barDoes("underworld", 0), /^As it rises/); assert.match(barDoes("underworld", 27), /8% less/);
 });

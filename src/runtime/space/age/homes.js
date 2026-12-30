@@ -4,6 +4,7 @@
 // in the game yet. A home is seen as one from the day he has met its people (others.js): before that it looks like any other world. Where people of his live
 // round the same star it stays an ordinary world, unless a young people lives there too. Looks and words only: it is worth what it was. Kept nowhere. Pure.
 import { placeName } from "../places.js";
+import { isFlat } from "./gone.js";
 import { othersOf } from "./others.js";
 import { peopleNamed, peopleOn, peoples } from "./peoples.js";
 import { coloniesOf } from "./standing.js";
@@ -11,17 +12,21 @@ import { regionOfStar, starOf } from "./stars.js";
 import { youngOnWorld } from "./young.js";
 
 const home = (people, look, says) => Object.freeze({ people, look, says });
-// By the world's key. (The Hurn are five houses, `hurn-1` to `hurn-5`: whichever he has met.)
+// By the world's key. All round the galaxy, and none in its middle (galaxyShape.js MIDDLE). The Hurn have the Liss and the Kessari within reach, and the machines have the Thrum. (The Hurn are five houses, `hurn-1` to `hurn-5`: whichever he has met.)
 export const GREAT_HOMES = Object.freeze({
   "p:r165-3:3": home("liss", "liss", "Warm seas no deeper than a tree is high, towns like flowers on them, and a thin ring of docks."),
-  "p:r62-7:3": home("hurn", "hurn", "Rust red and windy, with fortresses cut into its canyons."),
-  "p:r2-3:3": home("thrum", "thrum", "Eaten hollow, and glowing from inside."),
+  "p:r212-3:3": home("hurn", "hurn", "Rust red and windy, with fortresses cut into its canyons."),
+  "p:r258-3:3": home("kessari", "kessari", "One long summer of sand, and a round city in it where everything has a price."),
+  "p:r300-5:4": home("green", "green", "One wood from sea to sea, older than any of the towns in its branches."),
+  "p:r356-9:4": home("velune", "velune", "It is always dusk there, and its people sleep by day in dark lofts and fly to the lamps at night."),
+  "p:r373-6:3": home("naiun", "naiun", "One sea, with a few islands in it. Its towns are at the bottom, and on dark nights one sees them shine from above."),
+  "p:r185-2:3": home("thrum", "thrum", "Eaten hollow, and glowing from inside."),
   "p:r416-7:3": home("ouranth", "ouranth", "A dim star, half wrapped in a shell that nobody finished."),
-  "p:r8-6:3": home("ordin", "kept", "One city from pole to pole, with its lights in perfect lines."),
-  "p:r14-11:1": home("ordin", "forge", "Black drums that turn, with fire between them."),
-  "p:r16-3:4": home("ordin", "mind", "A whole planet turned into one mind."),
+  "p:r235-8:3": home("ordin", "kept", "One city from pole to pole, with its lights in perfect lines."),
+  "p:r280-6:1": home("ordin", "forge", "Black drums that turn, with fire between them."),
+  "p:r224-4:4": home("ordin", "mind", "A whole planet turned into one mind."),
 });
-const CALLED = Object.freeze({ liss: "Liss", hurn: "Hurn", thrum: "Thrum", ouranth: "Ouranth", ordin: "Ordin" });
+const CALLED = Object.freeze({ liss: "Liss", hurn: "Hurn", thrum: "Thrum", ouranth: "Ouranth", ordin: "Ordin", kessari: "Kessari", velune: "Velune", naiun: "Naiun", green: "green Liss" });
 // Of the young ones, by their number there.
 export const YOUNG_HOMES = Object.freeze([
   "Its hills are cut into steps, with water standing on them.", "Its ice is wound into one great shell.", "Blue ice, with long dark cracks side by side.", "Golden grass, and woods that grow in rings.", "Fields in strips, and one road right round the world.",
@@ -38,6 +43,7 @@ export const homeWorlds = () => [...Object.keys(GREAT_HOMES), ...peoples().map((
 
 /** Whose home a world is, as he knows it on a day: { name, look, says }, or null. */
 export const homeWorldOf = (world, place, date) => {
+  if (isFlat(world, place, date)) return null;
   const great = Object.hasOwn(GREAT_HOMES, place) ? GREAT_HOMES[place] : null;
   if (!great) { if (!peopleOn(place)) return null; const lived = youngOnWorld(world, place, date); return lived ? { name: lived.people.name, look: `y${lived.people.n}`, says: YOUNG_HOMES[lived.people.n - 1] } : null; }
   const { people, look, says } = great; if (!othersOf(world).some(({ id, met }) => (id === people || id.startsWith(`${people}-`)) && met && met <= date)) return null;

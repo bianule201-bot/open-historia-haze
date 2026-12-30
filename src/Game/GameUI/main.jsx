@@ -1,6 +1,8 @@
 /*! Open Historia — portions (mobile HUD wiring + advisor/forces launchers) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import { SCENE_ASKED } from "./sceneOpen.js";
+import { EVENING_ASKED } from "./evening/eveningOpen.js";
 import { ADVISOR_PROMPT_EVENT } from "../../runtime/quickCommands.js";
+import { formatGameDateReadable } from "../../runtime/gameDates.js";
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { GenerationRatingToast } from "./generationRatingToast.jsx";
 import { SettingsButton, SettingsMenu } from "./settings";
@@ -30,7 +32,7 @@ import { Toolbar } from "./chat";
 import MapModeSelector from "./MapModeSelector.jsx";
 import "./window/fold.css";
 import { DevModeSign } from "./devMode.jsx";
-import { BESIDE_MENU, useClear, useClearPage } from "./menu/clear.js";
+import { OVER_ALONG_REM, useClear, useClearPage } from "./menu/clear.js";
 import { Menu } from "./menu/Menu.jsx";
 import { SpaceHost, SpaceSaid, useSpaceOver, useSpaceShown } from "../Space/SpaceHost.jsx";
 import { openSpace } from "../Space/openSpace.js";
@@ -140,6 +142,8 @@ const baseStyle = {
 };
 
 const selectMidScene = (world) => Boolean(world?.scene);
+// An evening with somebody (evening/), loaded with the first one asked for.
+const LazyEveningHost = lazy(() => import("./evening/EveningHost.jsx"));
 const LazyAdvisorPanel = lazy(() =>
   import("./advisor").then((module) => ({ default: module.AdvisorPanel })),
 );
@@ -328,8 +332,8 @@ const WarRoomButton = ({ open, isMobile, onToggle }) => {
       ...baseStyle,
       // While the war room is open the dock it stood beside is out of sight, so
       // it goes to the corner of the screen, inside the frame round the map.
-      left: `calc(${open ? `${WAR_ROOM_OPEN_INSET_REM}rem` : isMobile ? `${DOCK_LEFT_REM}rem` : clear ? BESIDE_MENU : dock.besideDockLeft} + ${SAFE_LEFT})`,
-      bottom: `calc(${open ? WAR_ROOM_OPEN_INSET_REM : isMobile ? DOCK_BOTTOM_REM + DOCK_HEIGHT_REM + 0.35 : DOCK_BOTTOM_REM}rem + ${SAFE_BOTTOM})`,
+      left: `calc(${open ? `${WAR_ROOM_OPEN_INSET_REM}rem` : isMobile ? `${DOCK_LEFT_REM}rem` : clear ? "1.4rem" : dock.besideDockLeft} + ${SAFE_LEFT})`,
+      bottom: `calc(${open ? WAR_ROOM_OPEN_INSET_REM : isMobile ? DOCK_BOTTOM_REM + DOCK_HEIGHT_REM + 0.35 : clear ? OVER_ALONG_REM : DOCK_BOTTOM_REM}rem + ${!open && clear ? "var(--oh-bars-up, 0px)" : "0px"} + ${SAFE_BOTTOM})`,
       height: buttonSize, width: buttonSize,
       borderRadius: "50%",
       cursor: "pointer",
@@ -420,6 +424,12 @@ const Main = ({
   // object each time, so asking twice for the same tab still switches to it.
   const [actionsTab, setActionsTab] = useState(null);
   const [shouldLoadAdvisor, setShouldLoadAdvisor] = useState(false);
+  const [shouldLoadEvening, setShouldLoadEvening] = useState(false);
+  useEffect(() => {
+    const load = () => setShouldLoadEvening(true);
+    window.addEventListener(EVENING_ASKED, load);
+    return () => window.removeEventListener(EVENING_ASKED, load);
+  }, []);
   const [shouldLoadCountry, setShouldLoadCountry] = useState(false);
   const [isFullscreenEnabled, setIsFullscreenEnabled] = useState(false);
   const [showWebGLWarning, setShowWebGLWarning] = useState(false);
@@ -994,7 +1004,7 @@ const Main = ({
           {!flat.shapes ? <FlatMapComing /> : <div style={spaceOver ? MAP_UNDER_SPACE : hudStyle}><LazyPoliticalMap key={activeGame?.id} game={String(activeGame?.id || "")} shapes={flat.shapes} net={flat.net} covered={isMobile && Boolean(activeBottomPanel || isAdvisorOpen || isCountryOpen)} drawer={rightDrawerOpen && !isMobile ? advisorWidth : 0} events={eventsOpen && !isMobile} /></div>}
         </Suspense>
       )}
-      {gameEntered && <div style={hudStyle}><SpaceHost drawer={rightDrawerOpen && !isMobile ? advisorWidth : 0} events={eventsOpen && !isMobile} /></div>}
+      {gameEntered && <div style={hudStyle}><SpaceHost drawer={rightDrawerOpen && !isMobile ? advisorWidth : 0} events={eventsOpen && !isMobile} page={activeBottomPanel} onPage={toggleBottomPanel} /></div>}
       <div data-oh-hud="" style={hudStyle}>
         <LibraryTopBar settingsOpen={isSettingsOpen} onOpenSettings={() => {
           setSettingsScope("app");
@@ -1075,6 +1085,7 @@ const Main = ({
           />
         )}
       </Suspense>
+      <Suspense fallback={null}>{shouldLoadEvening && gameEntered && !mainMenuOpen && <LazyEveningHost key={playerActorEpoch} />}</Suspense>
       <Suspense fallback={null}>
         {shouldLoadAdvisor && (
           <LazyAdvisorPanel
@@ -1185,7 +1196,7 @@ const Main = ({
             scenarioName: runtimeScenario?.name || "",
             countryName: activeCountryName || activeGame?.country || "",
             // (As it is now: the library's own entry is not refreshed every turn, and stayed a skip behind.)
-            date: liveGameDate || activeGame?.currentDate || "",
+            date: formatGameDateReadable(liveGameDate || activeGame?.currentDate || "", "D MMMM YYYY"),
           }}
           initialSection={settingsInitialSection}
           scope={settingsScope}

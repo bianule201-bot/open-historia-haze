@@ -16,7 +16,9 @@ import { lifeOf } from "../../../runtime/personalLife.js";
 import { askAdvisor, commandText } from "../../../runtime/quickCommands.js";
 import { isFollowing, withFollow } from "../../../runtime/rostraPeople.js";
 import { MARK_LABEL, markShown } from "../../../runtime/marks.js";
+import { RaceTag, useRace } from "../raceTag.jsx";
 import { sceneGate } from "../../../runtime/sceneGate.js";
+import { PLAN_WITH } from "../../../runtime/schedule.js";
 import { mix } from "../../PoliticalMap/paint.js";
 import { AffairsTab } from "../affairsTab.jsx";
 import { Expecting } from "../expecting.jsx";
@@ -24,9 +26,10 @@ import { LOOKS_LABEL, STAGE_LABEL, STANDING_LABEL, STATUS_LABEL, looksBadge, pro
 import { RecordForm, RecordList, Together, toYou } from "../household.jsx";
 import { PersonalLife } from "../PersonalLife.jsx";
 import { lookFor } from "../../../runtime/lookAlone.js";
+import { kindOf } from "../../../runtime/talk/where.js";
 import { EditLook } from "../editLook.jsx";
 import { openPlanWith, openTextsWith } from "../personOpen.js";
-import { askForScene } from "../sceneOpen.js";
+import { askForEvening } from "../evening/eveningOpen.js";
 import { card as cardLook, field, pill } from "../window/kit.js";
 import { Link } from "../window/Link.jsx";
 import { herSentence } from "../../../runtime/mirrors.js";
@@ -65,11 +68,11 @@ export const WaysIn = ({ meet = "", knows }) => <Card title="How you could meet"
 </Card>;
 // The top of anybody's page: who they are, and what he can do.
 export const LOOKS_BIG = Object.freeze({ fontSize: "0.95rem", fontWeight: 800, letterSpacing: 0, padding: "0.12rem 0.65rem", textTransform: "none" });
-// `mark`: Adult, Child or Ageless, on their name (runtime/marks.js). `looks`: how they look, in words, and `rating`, right under the name. `photo`: a person's page, where he can put a photo of his own on it.
-export function Hero({ one, line, mark = "", looks = "", rating = 0, photo = false, children }) {
+// `mark`: Adult, Child or Ageless, on their name (runtime/marks.js). `race`: what they are, beside it (runtime/raceTags.js). `looks`: how they look, in words, and `rating`, right under the name. `photo`: a person's page, where he can put a photo of his own on it.
+export function Hero({ one, line, mark = "", race = null, looks = "", rating = 0, photo = false, children }) {
   return <section className="ohc-card oh-person-hero" aria-label={one.name} style={{ "--party": one.colour, "--light": mix(one.colour, "#ffffff", 0.45) }}>
     {photo ? <FacePick name={one.name}><Face name={one.name} colour={one.colour} big /></FacePick> : <Face name={one.name} colour={one.colour} big />}
-    <div><h3><span data-no-translate>{one.name}</span>{" "}{MARK_LABEL[mark] && <em className="oh-mark" data-mark={mark}>{MARK_LABEL[mark]}</em>}</h3><p className="oh-person-who" data-no-translate>{line}</p>
+    <div><h3><span data-no-translate>{one.name}</span>{" "}{MARK_LABEL[mark] && <em className="oh-mark" data-mark={mark}>{MARK_LABEL[mark]}</em>}{" "}<RaceTag race={race} /></h3><p className="oh-person-who" data-no-translate>{line}</p>
       {(looks || rating > 0) && <p className="oh-person-look">{rating > 0 && <span style={{ ...looksBadge(rating), ...LOOKS_BIG }} aria-label={`Attractiveness ${rating} out of 10: ${LOOKS_LABEL[rating]}`}>{rating} {LOOKS_LABEL[rating]}</span>}{looks && <span data-no-translate>{looks}</span>}</p>}{children}</div>
   </section>;
 }
@@ -91,7 +94,8 @@ export function PersonPage({ one, world, date, player, people, commands, texting
   const [sure, setSure] = useState(false), [naming, setNaming] = useState(false);
   const { card, name } = one, { busy, locked, home } = people, household = people.household;
   const kept = useMemo(() => personOf(household, name), [household, name]), profile = profileOf(household, name) || {}, record = recordOf(household, name) || one.record;
-  const age = card ? ageNow(card, date) : null, mark = useMemo(() => markShown(world, name, date), [world, name, date]), young = mark === "child" || childByCard(card) || (age !== null && age < 18), works = Boolean(card) && worksForHim(card), alive = !one.gone;
+  const died = card?.status === "dead", age = card ? ageNow(card, (died && card.died) || date) : null, mark = useMemo(() => markShown(world, name, date), [world, name, date]), young = mark === "child" || childByCard(card) || (age !== null && age < 18), works = Boolean(card) && worksForHim(card), alive = !one.gone;
+  const race = useRace(card);
   const stage = card?.stage || one.stage, romance = ["talking", "dating", "girlfriend", "wife"].includes(stage), unmet = one.place === "new";
   const rating = card && canRateLooks(household, name, atLeast(card, date)) ? Number(profile.attraction) || 0 : 0;
   const together = togetherWith(household, name), lines = personLines(household, kept).map(toYou);
@@ -99,24 +103,24 @@ export function PersonPage({ one, world, date, player, people, commands, texting
   const agreed = household.arrangements.filter((arrangement) => arrangementPeople(household, arrangement).some((who) => who.toLowerCase() === name.toLowerCase()));
   const private_ = card ? lifeOf(household, card) : null, rows = leadsTo(world, one, { date, at }), past = pastWith(world, one);
   const since = togetherSince(one, record);
-  const line = [one.job, toYou(one.tie || tieOf(card)), age === null || !knowsAge(card) ? "" : `${/^-?\d+$/.test(card.born) ? "about " : ""}${age}`].filter(Boolean).join(" · ");
+  const line = [one.job, toYou(one.tie || tieOf(card)), age === null || !knowsAge(card) || (died && !card.died) ? "" : `${/^-?\d+$/.test(card.born) ? "about " : ""}${age}`].filter(Boolean).join(" · ");
   const text = () => openTextsWith({ name, role: card ? cardRoleOf(card) : "" });
   const look = useMemo(() => lookFor(world, name, date), [world, name, date]);
   const contact = household.contacts.find((entry) => entry.name.toLowerCase() === name.toLowerCase());
   const notes = [card?.notes || contact?.notes, record?.notes && !String(card?.notes || "").includes(record.notes) ? record.notes : ""].filter(Boolean).join(" ");
   return <div className="oh-person-page">
-    <Hero one={one} line={line} mark={mark} photo looks={profile.looks || record?.looks || ""} rating={rating}>
+    <Hero one={one} line={line} mark={mark} race={race} photo looks={profile.looks || record?.looks || ""} rating={rating}>
       {alive && <div className="oh-person-press">
         {unmet && !locked && <button type="button" data-strong="" onClick={() => askAdvisor(meetWords(name, one.job))}>Meet them</button>}
         {!locked && texting && <button type="button" data-strong={unmet ? undefined : ""} onClick={text}>Text</button>}
         {!locked && texting && !unmet && <button type="button" onClick={() => openTextsWith({ name, role: card ? cardRoleOf(card) : "", call: true })}>Ring</button>}
         {!locked && !texting && card && <button type="button" data-strong="" onClick={() => people.talk(card)}>Talk to</button>}
-        {!locked && !unmet && <button type="button" onClick={() => openPlanWith(romance ? { what: `Date with ${name}`, kind: "date", with: name } : { what: `See ${name}`, kind: "social", with: name })}>Plan something</button>}
+        {!locked && !unmet && <button type="button" onClick={() => openPlanWith(romance ? { what: PLAN_WITH.date(name), kind: "date", with: name } : { what: PLAN_WITH.see(name), kind: "social", with: name })}>Plan something</button>}
         {unmet && <button type="button" onClick={() => askAdvisor(lookWords(name, one.job))}>Look into them</button>}
         {unmet && !locked && texting && <FollowButton world={world} name={name} busy={busy} write={people.write} />}
         {!locked && look.shown && <EditLook name={card?.name || name} you={player} hers={romance || Boolean(record || kept.lover || herSentence(world, name))} ready={look.ready} why={look.why} world={world} date={date} born={look.born} origin={look.origin} portrait={look.portrait} />}
-        {/* A scene with them, for a grown-up he is seeing and has met (runtime/sceneGate.js checks again before it starts). */}
-        {!locked && keepsBedroom(household.bedroom) && !young && one.stage !== "enemy" && (card ? !neverMet(card) && Boolean(romance || recordOf(household, name) || kept.lover || kept.log) : Boolean(record || kept.lover || kept.log)) && <button type="button" onClick={() => askForScene({ with: [name] })}>Start a scene</button>}
+        {/* An evening with them, for a grown-up friend or somebody he is seeing, once he has met them (runtime/talk/evening.js checks again before it starts). */}
+        {!locked && !young && one.stage !== "enemy" && (card ? !neverMet(card) && Boolean(kindOf(card) !== "known" || romance || recordOf(household, name) || kept.lover || kept.log) : Boolean(record || kept.lover || kept.log)) && <button type="button" onClick={() => askForEvening({ with: name })}>Spend the evening</button>}
         {/* (A scenario's own Message button only wrote the same text through the Advisor: Text does it.) */}
         {commands.filter((command) => !texting || command.label !== "Message").map((command) => <button type="button" key={command.label} title={commandText(command, name)} onClick={() => askAdvisor(commandText(command, name))}>{command.label}</button>)}
       </div>}
@@ -135,9 +139,9 @@ export function PersonPage({ one, world, date, player, people, commands, texting
         {/* (Nothing where there is none: people.css.) */}
         <Card title="Children with you" at={4}><Expecting mother={name} /></Card>
         {unmet && <WaysIn meet={meet} knows={knows} />}
-        {works && <Card title={card.group === "secret" ? "Your secret agent" : "Working for you"} at={5}>
+        {works && <Card title={!alive ? "Passed away" : card.group === "secret" ? "Your secret agent" : "Working for you"} at={5}>
           <Row label="They are">{STATUS_LABEL[card.status]}</Row>
-          <Said label="Doing now">{card.where}</Said>
+          <Said label={alive ? "Doing now" : "Where"}>{card.where}</Said>
           <Said label="Orders">{card.orders ? `${card.orders}${card.ordersPeriods > 0 ? ` (no result yet after ${card.ordersPeriods} time skip${card.ordersPeriods > 1 ? "s" : ""}: due next skip)` : ""}` : ""}</Said>
           {/* Only for one still at work: a retired, missing or captured one owes no word (review, 2026-12-10). */}
           {card.quiet && atWork(card) ? <p className="oh-person-warn">No word from them in the time skip to <span data-no-translate>{card.quiet}</span>. The next skip is told to answer them first.</p> : null}

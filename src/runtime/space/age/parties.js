@@ -18,9 +18,12 @@ import { peopleNamed } from "./peoples.js";
 import { ageOf } from "./record.js";
 import { coloniesOf } from "./standing.js";
 import { factionBy, leftWith } from "./theirs.js";
+import { whereNow } from "./lands.js";
 import { thinksOf as youngThink } from "./young.js";
 
 export const YOU = "you";
+/** Those who rob the long roads (pirates.js): they have no row of their own in age.others. */
+export const ROAD_PIRATES = "other:pirates";
 export const PARTY_KINDS = Object.freeze(["you", "other", "faction", "country", "person"]);
 /** The text for one: partyRef("other", "liss") is "other:liss". */
 export const partyRef = (kind, id = "") => (kind === YOU ? YOU : PARTY_KINDS.includes(kind) && id ? `${kind}:${id}` : "");
@@ -40,6 +43,7 @@ export const partyOf = (world, ref) => {
   if (kind === "country") return made(withThe(id));
   if (kind === "faction") { const one = factionBy(world, id); return one && made(factionName(world, one)); }
   if (kind === "person") return made(id);
+  if (ref === ROAD_PIRATES && !otherBy(world, id)) return made("Pirates");
   const row = otherBy(world, id), power = POWERS[id], young = row?.kind === "young" ? peopleNamed(id) : null;
   return row || power ? made(row?.name || power?.name || young?.name || id, row?.colour || power?.colour || "") : null;
 };
@@ -63,7 +67,7 @@ export const partyThinks = (world, ref, date, player = "") => {
  */
 export const placesOf = (world, date) => {
   const { others, stations } = ageOf(world), list = (value) => (Array.isArray(value) ? value : []), stands = (one) => Boolean(one?.id) && one.since <= date;
-  const row = (kind, owner) => (one) => ({ id: one.id, kind, name: one.name || "", owner, people: Math.max(0, Math.floor(Number(one.people)) || 0), at: { world: one.place || "", ...(Number.isFinite(one.spot?.lng) && Number.isFinite(one.spot?.lat) ? { lng: one.spot.lng, lat: one.spot.lat } : {}), level: "city", id: one.id } });
+  const row = (kind, owner) => (one) => ({ id: one.id, kind, name: one.name || "", owner, people: Math.max(0, Math.floor(Number(one.people)) || 0), at: { world: one.place || "", ...(Number.isFinite(one.spot?.lng) && Number.isFinite(one.spot?.lat) ? (({ lng, lat }) => ({ lng, lat }))(whereNow(one.place, one.spot)) : {}), level: "city", id: one.id } });
   return [
     ...coloniesOf(world, date).map((one) => { const left = leftWith(world, one.id); return row("colony", left ? partyRef("faction", left.id) : YOU)(one); }),
     ...normalizeSpace(world?.hisSpace).bases.filter((one) => !one.colony && baseOn(one, date)).map((one) => row("base", YOU)({ ...one, people: baseOn(one, date).people })),

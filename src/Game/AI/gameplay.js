@@ -431,7 +431,7 @@ import { settleSuppliers } from "../../runtime/turf/suppliers.js";
 import { fileLedgerSkipLines, speakerLedgerBlock, turfPaymentsFor, warlordsLedgerBlock } from "../../runtime/warlordsLedger.js";
 import { fileParagonSkipLines, giftRoyaltiesFor, paragonsLedgerBlock, speakerParagonBlock } from "../../runtime/paragonsLedger.js";
 import { appearanceText, withTraining } from "../../runtime/appearance.js";
-import { cardLineOf, datingLikesLine, groupLooksLine, hisLooksLine, pastWithHimLine, strangerToHim, diedOnHisCards, isWaitingOnHim, lastSenders, notesFromPeople, sceneHoldsTexts, latestSceneText, normalizePhone, peopleOfHisLife, phoneTextsPromptBlock, placesOfHisLife, resolveTextName, textThreadLines, textThreadWith, withTextLeft, waitingOnHim, withSkipTexts, withText, withTextsRead } from "../../runtime/phoneTexts.js";
+import { cardLineOf, datingLikesLine, groupLooksLine, hisLooksLine, pastWithHimLine, strangerToHim, diedOnHisCards, isWaitingOnHim, lastSenders, notesFromPeople, sceneHoldsTexts, latestSceneText, normalizePhone, peopleOfHisLife, peopleOthersKnow, phoneTextsPromptBlock, placesOfHisLife, resolveTextName, textThreadLines, textThreadWith, withTextLeft, waitingOnHim, withSkipTexts, withText, withTextsRead } from "../../runtime/phoneTexts.js";
 import { groupPlanLine, readTextAnswer, settledPlan, textAskLines, withTextAnswer } from "../../runtime/phoneReplies.js";
 import { cameDown, dealerBlock, withoutDeals } from "../../runtime/talk/dealer.js";
 import { crewLine } from "../../runtime/space/age/crewed.js";
@@ -487,7 +487,7 @@ import { eraSettingOf } from "../../runtime/warSettings.js";
 import { PLACEMENT_DIRECTIVE, describeApproximatePlacement, describeOtherKind, distanceKm as placementDistanceKm, hashText as placementHash, homeWaters, isOpenSea, nearestInteriorPoint, nearestSea, pointInGeometry, regionWithinContainer, resolvePlacement, resolveRegionPlacement, seasForMap } from "./placement.js";
 import { loadWorldCities } from "./worldCities.js";
 import { FOOTPRINT_KM, obstaclesOf, spaceOut } from "../../runtime/featureSpacing.js";
-import { restorePointsWithin } from "../../runtime/restorePointBudget.js";
+import { restorePointsWith } from "../../runtime/restorePointBudget.js";
 import { LOOKUP_DIRECTIVE, buildLookupContext, executeLookup, lookupDirective, lookupToolsFor, placesListed, withPastTalks, withSimilarEvents } from "./lookupTools.js";
 import { findPastTalks, findRelatedForSkip, installRelatedEventsIndexer, pastTalksSearch, similarEventsSearch } from "./relatedEventsSearch.js";
 import { renderDiplomaticRelatedHeadlines } from "./relatedEvents.js";
@@ -584,7 +584,7 @@ import { lovedCloseness, lovedPace, spotText } from "../../runtime/herSpot.js";
 import { impactOf, sizeText } from "../../runtime/sizeImpact.js";
 import { pactsTonight } from "../../runtime/dicksBook.js";
 import { skipNightsBlock, withSkipNights } from "../../runtime/skipNights.js";
-import { withToWrite } from "../../runtime/rules/locks.js";
+import { withLastTwo } from "../../runtime/rules/alwaysOn.js";
 import { strikingSkipText } from "../../runtime/strikingPeople.js";
 import { withHerReminded, fedTonight, herMirrorText, mirrorsBlock, settleMirrors } from "../../runtime/mirrors.js";
 import { tidyLife } from "../../runtime/tidyLife.js";
@@ -3736,7 +3736,7 @@ const buildJumpLiveState = async ({ variables = {}, lookups = null, reminders = 
     if (web) blocks.push(web);
     // And the line for a night with a woman already his (runtime/skipNights.js).
     const nights = keepsPerson(world) ? skipNightsBlock(world, { player: leaderOf(world, playerName) || playerName, date: normalizeString(game?.gameDate) }) : "";
-    if (nights) blocks.push(withToWrite(nights));
+    if (nights) blocks.push(withLastTwo(nights));
   }
   // The Warlord's Ledger (runtime/warlordsLedger.js): his enemies and his turf, carried on, and the lines that move them.
   if (!amendRetry) {
@@ -5970,6 +5970,8 @@ const runJsonTask = async (taskKey, {
     payload: await fallback(),
     // Beside the generation, not in it: that record is written into the game's
     // history, and this is for the caller alone.
+    // (`unanswered`: no answer came at all, so the reason is the provider's or a missing key's, in words for the player.)
+    unanswered: !firstFailureReason,
     ...(transportFailure ? { transportFailure: true } : {}),
   };
 };
@@ -9387,7 +9389,7 @@ const normalizeGeneratedEvent = (entry, index = 0) => {
 };
 
 // At most twelve restore points, and no more than fit the server's limit for the archive
-// (runtime/restorePointBudget.js restorePointsWithin).
+// (runtime/restorePointBudget.js restorePointsWith).
 
 // flags.json as a rename is about to rewrite it, or null when it could not be
 // read. Read with no default: getNationFlags answers {} on an error, and the
@@ -9469,7 +9471,7 @@ export const captureRollbackSnapshot = async ({ campaignId = "", round, fromDate
     // The read and the copies above took a moment: the list is this campaign's.
     assertCampaignUnchanged(campaignId, activeCampaignId(), "restore point");
     // (Only the new one goes to the store whole: it has the others, up to 24 MB of them.)
-    const points = left ? [...list, snapshot] : [...restorePointsWithin([snapshot, ...list]), ...(dayLeft ? [dayLeft] : [])];
+    const points = left ? [...list, snapshot] : restorePointsWith([snapshot, ...list], dayLeft);
     await writeJson(JSON_URLS.snapshots, points, {
       wire: points.map((point) => (point === snapshot ? point : storedRestorePoint(point))),
       cacheClone: false,
@@ -9965,7 +9967,7 @@ const applySimulationResult = async ({
   replay = null,
   baseWorld,
   result,
-}) => {
+}, dayCache) => {
   replay?.rewind();
   // Coming home from space (runtime/space/age/homecoming.js): the days on Earth have been worked out, so what goes by them has been too, and
   // nothing goes against him for having been away.
@@ -11689,7 +11691,7 @@ const applySimulationResult = async ({
       // On the days they do their books (runtime/businessDays.js), so however the time is skipped they come to the same: each in
       // its place among the country's own days, whose good times bring them customers (runtime/goodTimes.js).
       // (A war the story began is in the world by now, and its days are the country's too.)
-      const days = !result.loop || away ? null : daysBeside(baseWorld, { ...result.loop, beats: calendarBeats(), fired: nextGame.scriptedEventState, land: await warLandOf(baseWorld, baseGame, { may: wars.length > 0 }),
+      const days = !result.loop || away ? null : daysBeside(baseWorld, { ...result.loop, dayCache, beats: calendarBeats(), fired: nextGame.scriptedEventState, land: await warLandOf(baseWorld, baseGame, { may: wars.length > 0 }),
         given: { ...result.loop.given, wars, leaders: leadersInEvents(baseWorld, recordEvents) } }, worldWithImpacts);
       const done = settleBusiness(worldWithImpacts, player, { from: normalizeString(baseGame.gameDate), to: stop, lines: skipLines, orders: hisOrders, days });
       recordEffectsApplied ||= done.managed.length > 0 || done.changed;
@@ -11790,7 +11792,8 @@ const applySimulationResult = async ({
   // What he has in space over the same days (runtime/space/program.js): what it earned and cost, what came to where it was going, and the
   // rockets that went up on their day, for the map to show. A game with nothing up there is left as it is.
   readIn(worldWithImpacts, { ...baseGame, ...nextGame });
-  worldWithImpacts = settleSpace(worldWithImpacts, normalizeString(nextGame.country) || normalizeString(baseGame.country), normalizeString(baseGame.gameDate), normalizeString(nextGame.gameDate), { round: Number(nextGame.round) || 0 }).world;
+  const inSpace = settleSpace(worldWithImpacts, normalizeString(nextGame.country) || normalizeString(baseGame.country), normalizeString(baseGame.gameDate), normalizeString(nextGame.gameDate), { round: Number(nextGame.round) || 0 });
+  worldWithImpacts = inSpace.world;
   // And what of it is on Rostra, from the accounts of what is his up there (runtime/space/age/posts.js): written by the game, by no request.
   if (isActiveFeatureEnabled("socialMedia")) worldWithImpacts = withSpacePosts(worldWithImpacts, { from: normalizeString(baseGame.gameDate), to: normalizeString(nextGame.gameDate), round: Number(nextGame.round) || 0 });
   // What he has on the Net over the same days (runtime/net/program.js): the break-ins that are done, each country's Notice, and those that
@@ -11900,7 +11903,7 @@ const applySimulationResult = async ({
   // kept with his schedule; shown at the top of the period's events (GameUI/YourWeek.jsx). After the history of
   // changes, which it is not one of. Only where days passed and something of his own life is there to tell.
   if (result.mode !== "interactive") {
-    const recap = buildRecap({ before: baseWorld, after: worldWithImpacts, ventureTotals, unpaid: billsUnpaid, from: normalizeString(baseGame.gameDate), to: normalizeString(nextGame.gameDate) });
+    const recap = buildRecap({ before: baseWorld, after: worldWithImpacts, ventureTotals, unpaid: billsUnpaid, research: inSpace.research, home: Boolean(away), from: normalizeString(baseGame.gameDate), to: normalizeString(nextGame.gameDate) });
     if (recap) worldWithImpacts = { ...worldWithImpacts, schedule: withRecap(worldWithImpacts.schedule, recap) };
   }
   // The routine of months ago put into totals (runtime/tidyLife.js), so a long life's save and its rollback points stay
@@ -12253,7 +12256,7 @@ const applySimulationResult = async ({
     // What its events built, took away and bombed, by the province it stands in (runtime/regions/days.js).
     const locate = placedAnew(baseWorld, nextWorld) ? await regionFinder() : null;
     const regions = [...regionOpsOf(baseWorld, nextWorld, { events: freshEvents, to: result.loop.to, locate, start }), ...normalizeArray(result.loop.given.regions)];
-    const ran = runDays(start, { ...result.loop, given: { ...result.loop.given, leaders, staff: staffDays, stats: [...normalizeArray(result.loop.given.stats), ...stoppedBetween(baseWorld.deals, nextWorld.deals, result.loop.to)], wars: [...ops, ...normalizeArray(result.loop.given.wars)], regions }, beats, fired: nextGame.scriptedEventState, at: baseWorld, land });
+    const ran = runDays(start, { ...result.loop, dayCache, given: { ...result.loop.given, leaders, staff: staffDays, stats: [...normalizeArray(result.loop.given.stats), ...stoppedBetween(baseWorld.deals, nextWorld.deals, result.loop.to)], wars: [...ops, ...normalizeArray(result.loop.given.wars)], regions }, beats, fired: nextGame.scriptedEventState, at: baseWorld, land });
     nextWorld = ran.world;
     // What a country did to him after he demanded it, as it came to with all his Actions changed: told so (runtime/standoff.js).
     const real = ran.events.filter(isStandoff), first = normalizeArray(result.loop.given.standoffs), added = [];
@@ -12543,7 +12546,8 @@ export const generateActionSuggestions = async ({ force = true } = {}) => {
   // Suggestions answer the moment the player is looking at (readSeenGameStateBundle).
   const bundle = await readSeenGameStateBundle({ force });
   const variables = await buildTemplateVariables(bundle, { taskKey: "actions", lookups: true });
-  const { payload, generation } = await runJsonTask("actions", {
+  const { payload, generation, unanswered = false } = await runJsonTask("actions", {
+    salvage: true,
     lookups: buildTaskLookups(bundle),
     fallback: () => fallbackActionSuggestions(bundle),
     // The direction the suggestions serve (runtime/playerGoal.js), when the
@@ -12614,7 +12618,7 @@ export const generateActionSuggestions = async ({ force = true } = {}) => {
   await mutateWorldState((latest) => ({ ...latest, actionSuggestions: topics }),
     playerWriteOptions(bundle.savedGame??bundle.game,campaign));
 
-  return { topics, source, fallbackReason, rawResponse: fallbackReason ? normalizeString(generation?.rawResponse) : "" };
+  return { topics, source, fallbackReason, unanswered, rawResponse: fallbackReason ? normalizeString(generation?.rawResponse) : "" };
 };
 
 // Everything the game state actually records about ONE polity — the target's
@@ -14891,7 +14895,7 @@ export const generatePlaceFeed = async ({ place, language: askedLanguage, signal
     saveLanguage: bundle.world?.language || bundle.game?.language,
   });
   const { payload } = await runJsonTask("placeFeed", {
-    signal,
+    signal, salvage: true,
     userMessage: placeFeedRequest(shown),
     variables: {
       ...variables,
@@ -14934,7 +14938,7 @@ export const generateRostraPosts = async ({ signal } = {}) => {
   const variables = await buildTemplateVariables(bundle, { taskKey: "rostraFeed" });
   const read = (posts, feed, latest) => readSkipPosts(posts, { feed, from: "", to: gameDate, round, knownNames: knownPolityNames(latest), persons: rostraPersonsOf(latest, bundle.game), own: ownAccountNames(latest, bundle.game), now: (person) => roleNow(latest, person) });
   const { payload } = await runJsonTask("rostraFeed", {
-    signal,
+    signal, salvage: true,
     userMessage: "Nothing has been posted on Rostra yet. Write the first posts.",
     variables: {
       ...variables,
@@ -15106,10 +15110,11 @@ export const answerPollsAfterSkip = async ({ from = "", signal } = {}) => {
   return { answered: 0 };
 };
 
-export const refreshRostraAfterSkip = async ({ from = "", to = "", round: skipRound = 0, signal } = {}) => {
+export const refreshRostraAfterSkip = async ({ from = "", to = "", round: skipRound = 0, signal, asked = false } = {}) => {
   const onRequest = countAfterSkip();
   if (!isActiveFeatureEnabled("socialMedia") || inSharedGame()) return { kept: 0 };
-  if (typeof window === "undefined" || !isFallbackListConfigured()) return { kept: 0 };
+  // (`asked`: he pressed for them himself, so a missing key is told him by the request, not passed over in silence.)
+  if (typeof window === "undefined" || (!asked && !isFallbackListConfigured())) return { kept: 0 };
   const campaign = activeCampaignId();
   {
     // (The only writer of one person's posts is an ordinary request, not one of the day's few background ones.)
@@ -15153,7 +15158,8 @@ export const refreshRostraAfterSkip = async ({ from = "", to = "", round: skipRo
       });
     };
     const { payload } = await runJsonTask("rostraFeed", {
-      signal, onRequest,
+      // One post with one word out of place is that word less, not every post asked for again.
+      signal, onRequest, salvage: true,
       ...(apart ? {} : { requestKind: BACKGROUND_REQUEST }),
       userMessage: apart ? "A time skip has just ended. Write what was posted on Rostra during it, and how his own posts went." : "A time skip has just ended. Write the rest of what was posted on Rostra during it.",
       variables: {
@@ -15362,7 +15368,8 @@ const phoneVariables = async (bundle, { author = "", role = "", thread = null, a
   const places = placesOfHisLife(world);
   // (Up in space, that is where he is: the one place in this line, not another beside it. space/age/him.js.)
   const home = upThereSaid(world, normalizeString(bundle.game?.gameDate)) || homeOf(world), lives = upThereSaid(world, normalizeString(bundle.game?.gameDate)) ? "is at" : "lives in";
-  const people = peopleOfHisLife(world);
+  // (Whoever keeps his records, and the text nobody has written yet, are told of everybody: the first knows, the second is one of them.)
+  const people = author && !keeps ? peopleOthersKnow(world, author) : peopleOfHisLife(world);
   // Whoever texts him knows of his private life only what they were there for (runtime/lifeEvents.js).
   const variables = await buildTemplateVariables(bundle, { taskKey: "phoneText", eventsKnownBy: author });
   // The last few events, not the campaign's whole history: a text needs what is going on (review, 2026-12-12).
@@ -15420,7 +15427,7 @@ export const answerPhoneGift = async ({ person, gift, signal } = {}) => answerPh
 export const speakOnPhone = async ({ person, text = "", call, ringing = false, signal } = {}) => answerPhoneText({ person, text: ringing ? "(rang them)" : text, signal, call, ringing });
 // He says something to somebody he is standing in front of, in a city of his (Game/Space/talk): the same person as on the phone, out of the same conversation.
 // `talk`: this meeting's id; `here`: { colony, place, spot, hour, stranger, dealer } (runtime/talk/told.js). { replied, reply, ended, off }: `off`, a dealer came down.
-export const speakFaceToFace = async ({ person, text, talk, here, again = false, signal } = {}) => answerPhoneText({ person, text, signal, again, call: talk, here: { ...here, said: `${spotTold(here.spot).replace("your home", "their home").replace("your work", "their work")} in ${here.place}` } });
+export const speakFaceToFace = async ({ person, text, talk, here, again = false, signal } = {}) => answerPhoneText({ person, text, signal, again, call: talk, here: { ...here, said: `${spotTold(here.spot).replace("your home", "their home").replace("your work", "their work").replace(" with him", "")} in ${here.place}` } });
 // What a robot's answer never has, whatever comes back: a plan to meet, a photo, a change of heart, heat.
 const ROBOT_ANSWER = Object.freeze({ planAction: "none", photo: "", feeling: "same", feelingWhy: "", heat: 0 });
 // `again`: he presses Send on the same words once more, no answer having come: they are in the conversation already.
@@ -15567,7 +15574,7 @@ export const findDates = async ({ signal } = {}) => {
   const looking = normalizeDating(world.phone?.dating).looking;
   const { him, variables } = await phoneVariables(bundle);
   const { payload } = await runJsonTask("datingProfiles", {
-    signal,
+    signal, salvage: true,
     userMessage: "Write the next four people.",
     variables: {
       ...variables,
@@ -19554,7 +19561,7 @@ export const runChatActionBatch = async ({
     recentText: variables.recentEvents,
   });
 
-  const { payload, generation } = await runJsonTask("chatActions", {
+  const { payload, generation, unanswered } = await runJsonTask("chatActions", {
     fallback: () => ({ actions: [] }),
     signal,
     ...(agentKind ? { agentKind } : {}),
@@ -19795,8 +19802,9 @@ export const runChatActionBatch = async ({
     cursors: nextCursors,
     actions: rawActions,
     // Whether the model answered or the canned { actions: [] } stood in: the
-    // panel says "could not be reached" for the second, not silence.
+    // panel says "could not be reached" for the second, not silence, with why.
     generation,
+    ...(generation?.source === "fallback" ? { unanswered: unanswered === true } : {}),
     formalActions: partitioned.formal,
     lifecycleActions,
     ...((committedInstitution || committedLifecycle) ? { committed: true } : {}),
@@ -20041,9 +20049,10 @@ const offeredSceneDirective = (event, angle) => [
     : []),
 ].join("\n");
 
-const sceneStepFailed = (generation, what) => {
+const sceneStepFailed = ({ generation, unanswered = false }, what) => {
   if (generation?.source !== "fallback") return null;
-  const reason = normalizeString(generation.fallbackReason) || "the model's answer could not be used";
+  // (What a check of the answer called wrong stays in the log: failureSaid.js.)
+  const reason = failureClause({ aiTask: "interactive", unusable: !unanswered, reason: generation.fallbackReason });
   return new Error(`${what} (${reason}). Nothing changed; try again.`);
 };
 
@@ -20066,14 +20075,14 @@ export const createInteractive = async ({ eventId = "", angle = "", force = true
     if (!event) throw new Error("That interactive event has passed.");
     const asked = normalizeString(angle).slice(0, 1200);
     const variables = await buildTemplateVariables(bundle, { taskKey: "interactiveCreation", lookups: true });
-    const { generation, payload } = await runJsonTask("interactiveCreation", {
+    const { generation, payload, unanswered } = await runJsonTask("interactiveCreation", {
       agentKind: "interactive",
       lookups: buildTaskLookups(bundle),
       fallback: () => ({ choices: [], opening: "", premise: "", title: "" }),
       userMessage: [offeredSceneDirective(event, asked), "Design the scene as JSON only."].join("\n\n"),
       variables,
     });
-    const failed = sceneStepFailed(generation, "The scene could not be written");
+    const failed = sceneStepFailed({ generation, unanswered }, "The scene could not be written");
     if (failed) throw failed;
 
     // Opened with its first opening kept, so a beat can be taken back to the very
@@ -20413,6 +20422,7 @@ const resolveInteractiveScene = async ({ bundle, baseColors, campaignId, interac
   const ownRecord = record && recordGeneration && !(await hasAuthoredSummaryGuidance()) ? record : null;
   let summaryGeneration = recordGeneration;
   let summaryPayload = ownRecord;
+  let summaryUnanswered = false;
   if (!ownRecord) {
     const summaryVariables = await buildTemplateVariables(bundle, {
       taskKey: "interactiveSummary",
@@ -20421,14 +20431,14 @@ const resolveInteractiveScene = async ({ bundle, baseColors, campaignId, interac
         .join("\n"),
       interactivePremise: interactive.premise || interactive.title || "",
     });
-    ({ generation: summaryGeneration, payload: summaryPayload } = await runJsonTask("interactiveSummary", {
+    ({ generation: summaryGeneration, payload: summaryPayload, unanswered: summaryUnanswered } = await runJsonTask("interactiveSummary", {
       agentKind: "interactive",
       fallback: () => ({ description: "", importance: "major", title: "" }),
       userMessage: "Summarize the finished interactive event into one campaign event as JSON only. "
         + `Set ${SCENE_MAP_CHANGED_FIELD.summary} true if the event ${SCENE_MAP_CHANGED_WHEN}; leave it out otherwise.`,
       variables: summaryVariables,
     }));
-    const failed = sceneStepFailed(summaryGeneration, "The scene could not be written into the record");
+    const failed = sceneStepFailed({ generation: summaryGeneration, unanswered: summaryUnanswered }, "The scene could not be written into the record");
     if (failed) throw failed;
   }
   const lastSummary = normalizeString(normalizeArray(history).at(-1)?.summary);
@@ -20643,7 +20653,7 @@ export const advanceActiveInteractive = async (choiceText) => {
     interactivePremise: interactive.premise || interactive.title || "",
   });
 
-  const { generation, payload } = await runJsonTask("interactiveExecutor", {
+  const { generation, payload, unanswered } = await runJsonTask("interactiveExecutor", {
     agentKind: "interactive",
     lookups: buildTaskLookups(bundle),
     fallback: () => ({ nextChoices: [], resolved: false, summary: "" }),
@@ -20656,7 +20666,7 @@ export const advanceActiveInteractive = async (choiceText) => {
       + "Leave them empty while the event goes on.",
     variables,
   });
-  const failed = sceneStepFailed(generation, "The scene did not go on");
+  const failed = sceneStepFailed({ generation, unanswered }, "The scene did not go on");
   if (failed) throw failed;
 
   const historyEntry = {
@@ -21049,7 +21059,7 @@ const frontOrderCall = (context) => {
   };
 };
 
-const runJumpSegments = async ({ context, onEvents, onProgress, signal, state }) => {
+const runJumpSegments = async ({ context, onEvents, onProgress, signal, state, dayCache }) => {
   const {
     bundle,
     dateStep,
@@ -21168,7 +21178,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       const warLand = state.life && votesHere(bundle) ? await warLandOf(ledgerWorld, bundle.game) : null;
       const daysTo = stopsFor ? addGameDays(stopsFor.date, -1) : segmentTarget;
       const votesWorld = !state.life || !votesHere(bundle) ? null
-        : runDays(ledgerWorld, { from: skipFrom, to: daysTo, beats: calendarBeats(), land: warLand }).world;
+        : runDays(ledgerWorld, { from: skipFrom, to: daysTo, dayCache, beats: calendarBeats(), land: warLand }).world;
       const asItBegins = votesWorld && !context.amend ? runDays(ledgerWorld, { from: skipFrom, to: beginsOn, beats: calendarBeats(), land: warLand }).world : null;
       // (What the wars were said to come to, which the turn tells apart from what they come to after his Actions.)
       if (votesWorld) state.warsTold = votesWorld.wars;
@@ -21637,7 +21647,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           // His plans for the day it lands on and after, which wait for him (schedule.js waitingPlansBlock).
           !context.amend ? waitingPlansBlock(bundle.world, segmentTarget, { leader: leaderOf(bundle.world, normalizeString(bundle.game?.country)) || normalizeString(bundle.game?.country) }) : "",
           // His ventures' numbers, near the end, where the events are written by them (ventures.js skipVenturesReminder).
-          keepsVentures(bundle.world) && !context.amend ? ventureForecast(bundle.world, normalizeString(bundle.game?.country), originDate, segmentTarget, votesWorld ? daysBeside(ledgerWorld, { from: skipFrom, to: segmentTarget, beats: calendarBeats(), land: warLand }) : null) : "",
+          keepsVentures(bundle.world) && !context.amend ? ventureForecast(bundle.world, normalizeString(bundle.game?.country), originDate, segmentTarget, votesWorld ? daysBeside(ledgerWorld, { from: skipFrom, to: segmentTarget, dayCache, beats: calendarBeats(), land: warLand }) : null) : "",
           buildScriptedEventsInstruction(scriptedBeats, { language: scriptedLanguage, life: Boolean(state.life) }), buildScriptedImpactsInstruction(scriptedBeats), scriptedPoliticalInstruction, WRITING_REMINDER,
           // What he has settled, which no event goes against (runtime/deals.js).
           keepsDeals(bundle.world) && !context.amend ? decisionsBlock(bundle.world.deals, { player: leaderOf(bundle.world, normalizeString(bundle.game?.country)) || normalizeString(bundle.game?.country), grammar: false }) : "",
@@ -22897,7 +22907,7 @@ const votesHere = (bundle) => playerIsPerson(bundle?.world, bundle?.game?.countr
 // Merge the segments into the one round the player asked for and write it.
 // Shared by the first attempt and by a retry that finished the held segments, so
 // there is only ever one way a jump lands.
-const finishTimelineJump = async ({ context, signal, state }) => {
+const finishTimelineJump = async ({ context, signal, state, dayCache }) => {
   const { baseColors, bundle, mode, targetDate } = context;
   // Every segment is in hand, so there is no longer a jump to resume.
   holdTurn(HELD_TURN.segment, null, context.campaignId);
@@ -23000,7 +23010,7 @@ const finishTimelineJump = async ({ context, signal, state }) => {
       if (refused.length) logDebugEvent("turn", "Lines about a war, a vote or a country that counted for nothing.", refused.map(({ line, why }) => `${line} (${why})`));
       for (const { line, why } of refused.filter((row) => row.his)) noteReceipt(state.receipt, "dropped", `characterUpdates "${line}": ${why}`, { text: `One of your Actions: ${why}` });
       merged.loop = { from, to, given: { wars: war.ops, ...(faiths.rows.length ? { religions: faiths.rows } : {}), ...(netted.orders.length ? { net: netted.orders } : {}), ...(supplied.orders.length ? { suppliers: supplied.orders } : {}), ...(war.units.length ? { units: war.units } : {}), ...(stands.length ? { stands } : {}), ...(kept.length ? { kept } : {}), pushes: weighed(world, pushes), stats: [...stats, ...placed.stats], ...(placed.regions.length ? { regions: placed.regions } : {}), leaders: leadersInEvents(world, merged.events), told: normalizeArray(state.votesTold) } };
-      const passed = runDays(world, { ...merged.loop, beats, fired: state.scriptedEventState, land });
+      const passed = runDays(world, { ...merged.loop, dayCache, beats, fired: state.scriptedEventState, land });
       // (Their results are told by now: the turn settles them the same, whatever else it finds.)
       merged.loop.given.settled = votesTold(passed.world, world);
       // (And what a country he has demanded did to him, to be put right by the days as the turn leaves them.)
@@ -23183,7 +23193,7 @@ const finishTimelineJump = async ({ context, signal, state }) => {
   throwIfAborted(signal, "Timeline jump cancelled.");
   state.phases?.enter("applying");
   try {
-    const applied = await applySimulationResult(applyArgs);
+    const applied = await applySimulationResult(applyArgs, dayCache);
     return await afterJumpWritten(applied, { applyArgs, signal, phases: state.phases, date: targetDate });
   } catch (error) {
     // Finished, but its campaign is no longer the one open, so nothing was
@@ -23458,8 +23468,11 @@ export const simulateTimelineJump = async ({ days, mode = "jump", onEvents, onPr
   };
   budgetForPhases = jumpState.requests;
 
-  await runJumpSegments({ context: jumpContext, onEvents, onProgress, signal, state: jumpState });
-  return await finishTimelineJump({ context: jumpContext, signal, state: jumpState });
+  // Only this jump's passes share the daily calculations. Keep them out of the
+  // saved turn, the retry arguments and the prompts. A resumed turn runs cold.
+  const dayCache = { sums: new Map(), regions: new Map() };
+  await runJumpSegments({ context: jumpContext, onEvents, onProgress, signal, state: jumpState, dayCache });
+  return await finishTimelineJump({ context: jumpContext, signal, state: jumpState, dayCache });
   } finally {
     endSimulation();
   }

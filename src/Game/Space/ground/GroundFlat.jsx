@@ -4,18 +4,19 @@
 import "./ground.css";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { cornersOf, middleOf, plotNear } from "../../../runtime/space/age/plots.js";
+import { GLASS } from "../../../runtime/space/age/glassWorld.js";
 import { NOVA } from "../../../runtime/space/age/novaWorld.js";
 import { districtOf } from "../../../runtime/space/age/districts.js";
 import { DOMED } from "./kinds.js";
-import { FLAT, flatPicture, flatTrees, MIDDLE, SIZE } from "./flat.js";
+import { FLAT, flatTrees, MIDDLE, SIZE } from "./flat.js";
 import { domeOf, hash, landNet, ringsOf, treeSpots } from "./land.js";
-import { iceAt } from "./near.js";
+import { flatDrawn } from "./laidOut.js";
 import { SHORES } from "./novaLand.js";
 import { landOf } from "./soils.js";
 
 const MANY = 256, kept = new Map();
 // (The land of a colony changes only where a city makes room for itself, so it is worked out once: about a tenth of a second, a little at a time.)
-const laidOut = (seed, place, shore, near, rings) => { const key = `${shore || (place === NOVA ? NOVA : "")}:${seed}:${near}:${rings}`; if (!kept.has(key)) { if (kept.size > 5) kept.delete(kept.keys().next().value); kept.set(key, (async () => { const work = landNet(MANY, seed, landOf(place, shore, near, rings)); let last = performance.now(); for (;;) { const now = work.next(); if (now.done) return { net: now.value, spots: treeSpots(now.value, seed, 9.7).sort((a, b) => a.luck - b.luck) }; if (performance.now() - last > 12) { await new Promise((done) => setTimeout(done)); last = performance.now(); } } })()); } return kept.get(key); };
+const laidOut = (seed, place, shore, near, rings) => { const key = `${shore || (place === NOVA || place === GLASS ? place : "")}:${seed}:${near}:${rings}`; if (!kept.has(key)) { if (kept.size > 5) kept.delete(kept.keys().next().value); kept.set(key, (async () => { const work = landNet(MANY, seed, landOf(place, shore, near, rings)); let last = performance.now(); for (;;) { const now = work.next(); if (now.done) return { net: now.value, spots: treeSpots(now.value, seed, 9.7).sort((a, b) => a.luck - b.luck) }; if (performance.now() - last > 12) { await new Promise((done) => setTimeout(done)); last = performance.now(); } } })()); } return kept.get(key); };
 const spot = (at) => { const mid = middleOf(at, SIZE); return { x: mid.x + MIDDLE.x, y: mid.y + MIDDLE.y }; };
 const HEX = (size) => cornersOf(SIZE * size).map((one) => `${one.x.toFixed(3)},${one.y.toFixed(3)}`).join(" "), WHOLE = HEX(0.97), LINE = HEX(0.94);
 
@@ -46,7 +47,7 @@ export function GroundFlat({ place = "mars", seed = 0, near = "", shore = "", ho
   const rings = ringsOf(plots || [], free || []);
   useEffect(() => { let gone = false; void laidOut(seed, place, shore, near, rings).then((it) => { if (!gone) setLand(it); }); return () => { gone = true; }; }, [seed, place, shore, near, rings]);
   const now = useMemo(() => ({ air, warmth, water, life }), [air, warmth, water, life]);
-  useEffect(() => { const own = canvas.current?.getContext("2d"); if (!own || !land) return; const picture = flatPicture(land.net, now, place, canvas.current.width, canvas.current.height, near === "ice" ? (x, y) => iceAt(near, x, -y, seed) : null, home); own.putImageData(new ImageData(picture.data, picture.w, picture.h), 0, 0); }, [land, now, place, near, seed, home]);
+  useEffect(() => { const own = canvas.current?.getContext("2d"); if (!own || !land) return undefined; let gone = false; void flatDrawn({ net: land.net, bars: now, place, w: own.canvas.width, h: own.canvas.height, near, seed, home }).then((picture) => { if (!gone) own.putImageData(new ImageData(picture.data, picture.w, picture.h), 0, 0); }); return () => { gone = true; }; }, [land, now, place, near, seed, home]);
   const trees = useMemo(() => { if (!land) return null; const taken = new Set(plots.map((one) => one.at)); return flatTrees(land.spots, now, (x, y) => taken.has(plotNear(x, y, SIZE))); }, [land, now, plots]);
   const glass = domeOf(now), press = (at) => ({ onClick: () => onPick?.(at), onKeyDown: (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onPick?.(at); } }, role: "button", tabIndex: 0, "aria-pressed": at === pick });
   // The picture fills the page whatever its shape, and the plots stay where they are on it.

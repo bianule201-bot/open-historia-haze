@@ -6,10 +6,13 @@ The tools are in `tools/scene-maker-heads/`. All commands are run from the top o
 
 ## Two rules that come before everything
 
-1. **Nobody real.** Never a head made from a photo of a real person, or of somebody famous. If a file or picture hints at one, don't fit it, and ask the owner first.
-2. **Clearly adult.** These heads are used in adult scenes, so each one has to look clearly adult by itself, whatever age its name or label says. Draw the 3D file from in front and look at the bare face before you fit it. **Any doubt is a no:** don't fit it, don't put it on GitHub, and don't make it look older to get it through. No setting here makes a face younger than its picture.
+1. **Nobody real.** Check with owner faces are not real people.
+2. **Adult.** Confirm if faces are of adult.
+3. **No children**
+4. **Confirm if owner if pictures are paid or free, this needs to be done once, photograph evidence is fine**
+5. **Careful of neck and ensure bodies and faces work together*
 
-Compare the 3D file with the front picture that was agreed: the same brows, mouth, ears, colouring. If it is another face, or looks younger than the picture, stop and ask.
+Compare the 3D file with the front picture that was agreed: the same brows, mouth, ears, colouring.
 
 A head may go into the test version without the owner's yes to each one (his word, 26 December). Still show him the finished picture. Ask him first only if something can't be made to look right, or if there is a real choice to make.
 
@@ -19,6 +22,8 @@ A head may go into the test version without the owner's yes to each one (his wor
 - The front picture Meshy was given. It tells the tool how light the skin should be. Without one, the skin stays as Meshy made it.
 - **Name both by a key:** `woman-28-east-asian-1.glb` and `.png`: man or woman, age, looks, a number that is still free in `heads.json`. `man` or `woman` decides whose body it goes on.
 - `python3 tools/scene-maker-heads/cut.py his-file.glb` counts how many triangles the head got. Usual is 60,000 to 150,000. Far fewer: ask for Meshy's whole model and make a file from it, `cut.py whole.glb out.glb`. If there is none, `fine` below makes do.
+
+**Hair modelled on?** Then only the face can be used: [tools/scene-maker-heads/borrow](../../../tools/scene-maker-heads/borrow/README.md) puts it on the skull, ears and neck of a finished head and writes the file for `many.py`.
 
 ## On a bare machine
 
@@ -98,6 +103,7 @@ Change one thing, run `many.py`, draw it, and lay it beside the picture. The roo
 | A frown or a mouth harder than in his picture | `move`: boxes like those of `smooth`, and how far the skin goes (Vera) |
 | Eyes, lips or brows duller than in his picture | `tint` (Astrid has `{"iris": [1.25, 1.2, 1.32], "lips": [1.12, 1.18, 1.16]}`) |
 | Nostrils the colour of skin, or a dark line round a broad nose | `nostrils`, and `sides` below 1 (Mina and Clara have 0.15) |
+| Something pale in a nostril, seen from below | nothing for a new head. A finished one: `python3 nostrils.py <key>`, and `<key>=.25` where the pale goes on past the edge of what was looked at (Vera) |
 | The dark of the nostrils runs raggedly into the crease beside them | a fourth number in `nostrils`, about 0.35 (Nora) |
 | A white fleck that shines in an ear | `ears`, 10 to 30 (Jade has 30) |
 | The editor's make-up beside the lips or the lids: `python3 rims.py --look out.jpg <key>` draws the edges it found | `lips`, 4, 6 or 12 numbers: the top of `rims.py` says which ([make-up](make-up.md)) |
@@ -113,7 +119,9 @@ Change one thing, run `many.py`, draw it, and lay it beside the picture. The roo
 
 ## Let its features be mixed
 
-Only for a head that everybody may get, women and men: `python3 shared.py <key>` in `tools/scene-maker-heads/mixing/`, then `many.py` with no folder, and look at it beside the original ([how](../../../tools/scene-maker-heads/mixing/README.md)). After that the editor offers its eyes, nose, mouth and jaw for others. An error about `SHUTTING_DOWN` at the very end is harmless. A head changed later needs it again.
+Only for a head that everybody may get, women and men: `python3 shared.py <key>` and `python3 ears.py <key>` in `tools/scene-maker-heads/mixing/` (it needs `pip install xatlas`), then `many.py` with no folder, and look at it beside the original ([how](../../../tools/scene-maker-heads/mixing/README.md)). After that the editor offers its eyes, nose, mouth, jaw and ears for others. An error about `SHUTTING_DOWN` at the very end is harmless. A head changed later needs it again.
+
+**A head that isn't human** (a muzzle, scales, spikes, no ears) needs its marks looked at first, `"marks"` in `heads.json` where the finder is wrong, and `horns.py` between `ears.py` and `many.py` if anything stands up from its skull, and `skin.py` there too if it has scales, so that its body has them as well: [how](../../../tools/scene-maker-heads/mixing/README.md#a-head-that-isnt-human).
 
 ## A head for one person alone
 

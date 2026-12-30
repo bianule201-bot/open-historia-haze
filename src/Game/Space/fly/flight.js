@@ -11,6 +11,7 @@ const V = () => new THREE.Vector3(), clamp = (v, low, high) => Math.max(low, Mat
 
 // What each can do. `speed`, `boost`: lengths a second; `turn`: radians a second. Of a gun: `every` so many seconds, `quick` its shot, `harm` what it does,
 // `wide` how far round the hit it does half of that; a beam's `harm` is for a second of it. `starts`: how many times as quickly it is at its speed.
+// (Of a superweapon, fly/weaponCraft.js: `room`, how far it reaches before its middle, so much farther from the ground it stays; `bare`: no asteroids come near it, for it is wider than the space they drift in.)
 const BOLT = Object.freeze({ kind: "bolt", every: 0.075, quick: 820, harm: 1.3, wide: 0, lives: 1 });
 export const SHIPS = Object.freeze({
   // (The two he found fly by numbers there were already: the Orionis moves as the Splinter does, the Raptor as the Kestrel, and both have the Kestrel's guns.)
@@ -21,7 +22,7 @@ export const SHIPS = Object.freeze({
   splinter: { ...OWN_SHIPS.splinter, speed: 78, boost: 230, turn: 1.35, long: 3.8, shot: { kind: "beam", harm: 24, reach: 620 } },
   bastion: { ...OWN_SHIPS.bastion, speed: 50, boost: 160, turn: 0.8, long: 4.8, shot: { kind: "missile", every: 0.3, quick: 260, harm: 13, wide: 9, lives: 5 } },
 });
-export const ROCKS = 26, DRONES = 6, MOST_ROCKS = 70;
+export const ROCKS = 26, MOST_ROCKS = 70;
 const THE_EARTH = Object.freeze({ at: new THREE.Vector3(), r: EARTH, low: LOWEST - EARTH, km: KM });
 const NEAR = 130, FAR = 620, GONE = 1150, FRONT = new THREE.Vector3(0, 0, -1);
 
@@ -31,6 +32,8 @@ export const nearest = (state, at) => { let ball = null, high = Infinity; for (c
 // (Along the ground it is slow as well, though not so far up; only who points away from the world gets his speed back at once.)
 const LEAST = 0.07;
 export const slowBy = (ball, high, climbs) => { const room = Math.max(0, high - ball.low), wide = ball.slow || ball.r * 0.3, left = LEAST + (1 - LEAST) * Math.min(1, room / wide), much = Math.max(clamp(0.15 - climbs * 1.6, 0, 1), 1 - Math.min(1, room / 40)); const along = LEAST + (1 - LEAST) * Math.min(1, room / (wide / 1.5)); return Math.min(1 - (1 - left) * much, 1 - (1 - along) * clamp(1 - climbs / 0.6, 0, 1)); };
+// A world that has just burst lets go of him slowly (`freed`, 0 to 1: scene.js): he was held back by all of it, and would shoot into the fire at once.
+const slowAt = (ball, at, room, climbs) => { const now = slowBy(ball, at.distanceTo(ball.at) - ball.r - room, climbs), { whole = ball.r, freed = 1 } = ball; return freed >= 1 || whole <= ball.r ? now : now * freed + slowBy({ ...ball, r: whole }, at.distanceTo(ball.at) - whole - room, climbs) * (1 - freed); };
 const upFrom = (ball, at) => at.clone().sub(ball.at).normalize();
 // Where along a line the first of them is met, or null.
 export const groundAt = (state, from, way) => { let best = null; for (const one of state.balls) { const t = metAt(from, way, one.at, one.r); if (t !== null && (best === null || t < best)) best = t; } return best; };
@@ -42,13 +45,12 @@ const spotNear = (state, from, to, ahead) => {
 };
 export const rockAt = (state, at, r, way) => ({ id: (state.last += 1), kind: "rock", at, way, r, holds: r * 1.5, shape: Math.floor(state.dice() * 5), tone: state.dice(), turn: new THREE.Quaternion(), axis: V().set(state.dice() - 0.5, state.dice() - 0.5, state.dice() - 0.5).normalize(), spin: (0.1 + 0.5 * state.dice()) * (4 / r), age: 0 });
 const newRock = (state, from, to, ahead) => { const { dice } = state; return rockAt(state, spotNear(state, from, to, ahead), 3 + 13 * dice() ** 2.2, V().set(dice() - 0.5, dice() - 0.5, dice() - 0.5).multiplyScalar(5)); };
-const newDrone = (state, from, to, ahead) => { const { dice } = state, at = spotNear(state, from, to, ahead); return { id: (state.last += 1), kind: "drone", at, way: V().set(dice() - 0.5, dice() - 0.5, dice() - 0.5).normalize().multiplyScalar(30), r: 1.9, holds: 7, beat: dice() * 50, turn: new THREE.Quaternion(), age: 0 }; };
 
-export const createFlight = ({ ship = "kestrel", row = SHIPS[ship], seed = 5, at = [0, 0, EARTH + 230], ahead = [1, 0, 0], hits = { rock: 0, drone: 0 }, balls = [THE_EARTH] } = {}) => {
+// (`level`: which way is up as he begins, where that isn't away from the ground. Then nothing turns him level as long as he is far from it.)
+export const createFlight = ({ ship = "kestrel", row = SHIPS[ship], seed = 5, at = [0, 0, EARTH + 230], ahead = [1, 0, 0], level = null, hits = { rock: 0 }, balls = [THE_EARTH] } = {}) => {
   const state = { ship, row, seed, balls, dice: sameDice(seed), last: 0, seconds: 0, at: V().set(...at), turn: new THREE.Quaternion(), way: V(), yaw: 0, pitch: 0, bank: 0, burn: 0, boost: false, low: false, cool: 0, side: 0, open: 0, charge: 0, beam: null, aimed: null, shots: [], targets: [], waits: [], events: [], hits: { ...hits } };
-  const up = upFrom(nearest(state, state.at).ball, state.at); state.turn.setFromRotationMatrix(new THREE.Matrix4().lookAt(V(), V().set(...ahead), up));
-  for (let n = 0; n < ROCKS; n += 1) state.targets.push(newRock(state, NEAR, FAR, n % 2 === 0));
-  for (let n = 0; n < DRONES; n += 1) state.targets.push(newDrone(state, 70, 220, true));
+  const up = level ? V().set(...level) : upFrom(nearest(state, state.at).ball, state.at); state.turn.setFromRotationMatrix(new THREE.Matrix4().lookAt(V(), V().set(...ahead), up)); state.free = Boolean(level);
+  if (!row?.bare) for (let n = 0; n < ROCKS; n += 1) state.targets.push(newRock(state, NEAR, FAR, n % 2 === 0));
   return state;
 };
 // Another ship, at the same place with the same things round it.
@@ -83,36 +85,30 @@ export const step = (state, input, dt) => {
   turn.multiply(new THREE.Quaternion().setFromAxisAngle(V().set(0, 1, 0), state.yaw * dt)).multiply(new THREE.Quaternion().setFromAxisAngle(V().set(1, 0, 0), state.pitch * dt));
   // The world nearest to him comes back below by itself, but not while it lies straight ahead or behind: there is no "up" there. (Far from any of them there is none either.)
   const { ball: under, high: above } = nearest(state, at), front = FRONT.clone().applyQuaternion(turn), up = upFrom(under, at), level = front.clone().cross(up), right = V().set(1, 0, 0).applyQuaternion(turn), sure = level.length();
-  if (sure > 0.12 && (state.balls.length === 1 || above < under.r * 1.6)) { level.divideScalar(sure); const off = Math.atan2(right.clone().cross(level).dot(front), right.dot(level)); turn.premultiply(new THREE.Quaternion().setFromAxisAngle(front, off * ease(1.1 * sure, dt))); }
+  if (sure > 0.12 && ((state.balls.length === 1 && !state.free) || above < under.r * 1.6)) { level.divideScalar(sure); const off = Math.atan2(right.clone().cross(level).dot(front), right.dot(level)); turn.premultiply(new THREE.Quaternion().setFromAxisAngle(front, off * ease(1.1 * sure, dt))); }
   turn.normalize(); state.bank += (clamp(state.yaw / ship.turn, -1, 1) * 0.6 - state.bank) * ease(4, dt);
   // Going: it takes a moment to be at its speed, and to stop when nothing is held. Towards a world it gets slower the nearer that is, so that he comes into its air at the speed he goes on with there.
-  const slow = slowBy(under, above, front.dot(up));
+  const { room = 0 } = ship, slow = slowAt(under, at, room, front.dot(up));
   state.boost = Boolean(input.boost && input.ahead); const want = front.clone().multiplyScalar((input.ahead ? (state.boost ? ship.boost : ship.speed) * slow : 0) - (input.back ? ship.speed * 0.45 * slow : 0)).addScaledVector(right, ((input.right ? 1 : 0) - (input.left ? 1 : 0)) * ship.speed * 0.5 * slow);
   way.lerp(want, ease(1.7 * (ship.starts || 1), dt)); if (slow < 1) { const most = (state.boost ? ship.boost : ship.speed) * slow * 1.05, going = way.length(); if (going > most) way.multiplyScalar(1 - (1 - most / going) * ease(4, dt)); } state.burn += ((state.boost ? 1.2 : input.ahead ? 0.62 : 0.07) - state.burn) * ease(5, dt); const was = upFrom(under, at); at.addScaledVector(way, dt);
   // (Near a world he goes on round it, as he does in its air: straight on would carry him off from it.)
-  { const near = clamp(2 - (above - under.low) / (under.r * 0.12), 0, 1); if (near > 0) { const round = new THREE.Quaternion().slerp(new THREE.Quaternion().setFromUnitVectors(was, upFrom(under, at)), near); way.applyQuaternion(round); turn.premultiply(round); } }
+  { const near = clamp(2 - (above - room - under.low) / (under.r * 0.12), 0, 1); if (near > 0) { const round = new THREE.Quaternion().slerp(new THREE.Quaternion().setFromUnitVectors(was, upFrom(under, at)), near); way.applyQuaternion(round); turn.premultiply(round); } }
   // It can't go lower than the top of the air: it slides along it.
-  const { ball, high } = nearest(state, at); state.low = high < ball.low + 0.5; if (high < ball.low) { up.copy(upFrom(ball, at)); at.copy(ball.at).addScaledVector(up, ball.r + ball.low); const down = way.dot(up); if (down < 0) way.addScaledVector(up, -down); }
+  const { ball, high } = nearest(state, at); state.low = high - room < ball.low + 0.5; if (high - room < ball.low) { up.copy(upFrom(ball, at)); at.copy(ball.at).addScaledVector(up, ball.r + ball.low + room); const down = way.dot(up); if (down < 0) way.addScaledVector(up, -down); }
 
   // What is out there.
   for (const one of state.targets) {
-    one.age += dt;
-    if (one.kind === "rock") one.turn.multiply(new THREE.Quaternion().setFromAxisAngle(one.axis, one.spin * dt));
-    else {
-      // (A drone wanders about, comes back when it has gone far from him, and turns away from him close to.)
-      const to = at.clone().sub(one.at), far = to.length(), t = one.beat + state.seconds, want_ = V().set(Math.sin(t * 0.7) + Math.sin(t * 0.31 + 2), Math.sin(t * 0.53 + 1) * 0.9, Math.cos(t * 0.61) + Math.sin(t * 0.23 + 4)).multiplyScalar(0.6); if (far > 170) want_.addScaledVector(to, 1.6 / far); if (far < 45) want_.addScaledVector(to, -2 / far);
-      const over = nearest(state, one.at); if (over.high < over.ball.low + 60) want_.addScaledVector(upFrom(over.ball, one.at), 2); one.way.lerp(want_.normalize().multiplyScalar(34), ease(0.9, dt)); one.turn.slerp(new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(V(), one.way, one.at)), ease(4, dt));
-    }
+    one.age += dt; one.turn.multiply(new THREE.Quaternion().setFromAxisAngle(one.axis, one.spin * dt));
     one.at.addScaledVector(one.way, dt);
     // A rock in his way: he bounces off it, and nothing breaks.
-    const off = at.clone().sub(one.at), far = off.length(), room = one.r * 0.95 + ship.long * 0.3; if (one.kind === "rock" && far < room && far > 0) { off.divideScalar(far); at.copy(one.at).addScaledVector(off, room); const into = way.clone().sub(one.way).dot(off); if (into < 0) { way.addScaledVector(off, -1.5 * into); one.way.addScaledVector(off, into * Math.min(0.5, 2 / one.r)); if (into < -8) state.events.push({ kind: "bump", at: at.clone().addScaledVector(off, -ship.long * 0.3) }); } }
+    const off = at.clone().sub(one.at), far = off.length(), room = one.r * 0.95 + ship.long * 0.3; if (far < room && far > 0) { off.divideScalar(far); at.copy(one.at).addScaledVector(off, room); const into = way.clone().sub(one.way).dot(off); if (into < 0) { way.addScaledVector(off, -1.5 * into); one.way.addScaledVector(off, into * Math.min(0.5, 2 / one.r)); if (into < -8) state.events.push({ kind: "bump", at: at.clone().addScaledVector(off, -ship.long * 0.3) }); } }
   }
   // Whatever is left far behind is put somewhere ahead, and what was shot is made up for.
-  for (const one of [...state.targets]) if (one.at.distanceTo(at) > GONE || nearest(state, one.at).high < 6) { state.targets.splice(state.targets.indexOf(one), 1); if (!one.piece) state.targets.push(one.kind === "rock" ? newRock(state, 420, 850, true) : newDrone(state, 220, 380, true)); }
-  while (state.waits.length && state.waits[0].at <= state.seconds) { const { kind } = state.waits.shift(); state.targets.push(kind === "rock" ? newRock(state, 420, 850, true) : newDrone(state, 220, 380, true)); }
+  for (const one of [...state.targets]) if (one.at.distanceTo(at) > GONE || nearest(state, one.at).high < 6) { state.targets.splice(state.targets.indexOf(one), 1); if (!one.piece) state.targets.push(newRock(state, 420, 850, true)); }
+  while (state.waits.length && state.waits[0].at <= state.seconds) { state.waits.shift(); state.targets.push(newRock(state, 420, 850, true)); }
 
   // Shooting. What leaves the ship goes to what the pointer is on, and to where that will be.
-  const { on, off } = lookFor(state, input.aim), spot = input.aim.from.clone().addScaledVector(input.aim.way, off); state.aimed = shot.kind === "missile" ? nearestTo(state, input.aim) : on; state.cool = Math.max(0, state.cool - dt); state.beam = null;
+  const { on, off } = lookFor(state, input.aim), spot = input.aim.from.clone().addScaledVector(input.aim.way, off); state.goal = on ? on.at.clone() : spot; state.aimed = shot.kind === "missile" ? nearestTo(state, input.aim) : on; state.cool = Math.max(0, state.cool - dt); state.beam = null;
   const muzzle = (n) => input.muzzles[n % input.muzzles.length].clone().applyQuaternion(turn).add(at);
   if (shot.kind === "beam") {
     state.open = clamp(state.open + (input.fire ? 3.4 : -2) * dt, 0, 1); state.charge += ((input.fire ? 0.35 + 0.65 * state.open : 0) - state.charge) * ease(7, dt);
@@ -132,7 +128,7 @@ export const step = (state, input, dt) => {
   for (const one of [...state.shots]) {
     if (one.kind === "missile") { const goal = state.targets.find(({ id }) => id === one.after), quick = one.way.length(), head = one.way.clone().divideScalar(quick || 1); if (goal && one.left < 4.75) { const to = goal.at.clone().addScaledVector(goal.way, goal.at.distanceTo(one.at) / shot.quick).sub(one.at).normalize(); head.lerp(to, ease(7, dt)).normalize(); } one.way.copy(head).multiplyScalar(quick + (shot.quick - quick) * ease(1.8, dt)); }
     const long = one.way.length() * dt, to = one.way.clone().normalize(); let end = long, hit = null;
-    for (const it of state.targets) { const t = metAt(one.at, to, it.at, it.r + (it.kind === "drone" ? 0.6 : 0)); if (t !== null && t <= end) { end = t; hit = it; } }
+    for (const it of state.targets) { const t = metAt(one.at, to, it.at, it.r); if (t !== null && t <= end) { end = t; hit = it; } }
     // (A missile goes off as it passes close by what it is after.)
     if (one.kind === "missile" && !hit) { const goal = state.targets.find(({ id }) => id === one.after), t = goal && metAt(one.at, to, goal.at, goal.r + 5); if (goal && t !== null && t <= long) { end = t; hit = goal; } }
     one.at.addScaledVector(to, end); one.left -= dt; const ground = nearest(state, one.at).high < 4;

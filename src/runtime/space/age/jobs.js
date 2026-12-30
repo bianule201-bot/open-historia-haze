@@ -18,7 +18,7 @@
 // read off that ship's own row and off age.battles; nothing here fights. Every number is on the Rules & AI page (rules/numbers.js SPACE_JOBS). Nothing is told to the
 // AI. Pure.
 import { withMoneyIn } from "../purse.js";
-import { addGameDays } from "../../gameDates.js";
+import { addGameDays, diffGameDays } from "../../gameDates.js";
 import { ruleHolds, ruleNumber } from "../../rules/numbers.js";
 import { drugById, drugWord } from "../../taking.js";
 import { lineStage, starAt, withMore } from "./economy.js";
@@ -26,10 +26,12 @@ import { farPiratesOn } from "./farPirates.js";
 import { withCheered } from "./factions.js";
 import { holdOf, withLoaded, withUnloaded } from "./hold.js";
 import { lawAt, placesNow } from "./law.js";
-import { partyOf, YOU } from "./parties.js";
+import { partyOf, ROAD_PIRATES, YOU } from "./parties.js";
 import { goodAt, LINES, richOf } from "./lines.js";
 import { withMark } from "./others.js";
 import { fliesRound, flownShip, ownShipPrice } from "./pilot.js";
+import { shipWithHim } from "./shipStays.js";
+import { heIsOn } from "./whereHe.js";
 import { piratesOn } from "./pirates.js";
 import { ageOf, told, withAge } from "./record.js";
 import { roadOn } from "./roads.js";
@@ -44,8 +46,7 @@ export const JOB_KINDS = Object.freeze({
   deliver: Object.freeze({ do: "carry", name: "Delivery", mark: "cargo", pays: "j-deliver" }),
   smuggle: Object.freeze({ do: "sneak", name: "Smuggling", mark: "smuggling", pays: "j-smuggle" }),
 });
-// The band that robs the player's own long roads (pirates.js) has no row of its own yet.
-export const ROAD_PIRATES = "other:pirates";
+export { ROAD_PIRATES };
 const OVER_KEPT = 40, EARTH = "earth", NONE = Object.freeze([]);
 const list = (value) => (Array.isArray(value) ? value : NONE), first = (date) => `${date.slice(0, -2)}01`, monthAfter = (date) => first(addGameDays(first(date), 32));
 export const jobsOf = (world) => list(ageOf(world).jobs);
@@ -55,7 +56,7 @@ const isOver = ({ state }) => state === "done" || state === "failed";
 
 // --- Where, and how far -----------------------------------------------------------------------------------------------------------------------------------
 const THE_EARTH = Object.freeze({ id: EARTH, name: "The Earth", world: EARTH, party: "", kind: "", partyName: "", people: 0 });
-const daysTo = (world, one, other, date) => { if (one === other) return 1; const road = roadOn(world, one, other, date); if (!road) return null; let days = 0; for (let on = date; on < road.arrives && days < 4000; on = addGameDays(on, 1)) days += 1; return Math.max(1, days); };
+const daysTo = (world, one, other, date) => { if (one === other) return 1; const road = roadOn(world, one, other, date); if (!road) return null; return Math.max(1, Math.min(4000, diffGameDays(date, road.arrives) ?? 0)); };
 const lawful = (one) => one.kind !== "band", near = (one, other) => starAt(one.world) === starAt(other.world);
 
 // --- What each is worth, and how long there is ---------------------------------------------------------------------------------------------------------------
@@ -88,7 +89,15 @@ export const CAUSES = Object.freeze({
     const prey = places.filter(lawful).map((one) => [one, daysTo(world, band.world, one.world, day)]).filter(([, days]) => days !== null).sort((a, b) => a[1] - b[1] || a[0].id.localeCompare(b[0].id)); if (!prey.length) return [];
     // (Nobody asks the player to bring down a ship of his own.)
     const [one, days] = prey[0], other = prey.find(([{ party }]) => party !== YOU), why = { what: "band", id: band.party };
-    return [{ kind: "hunt", at: one, why, vessel: ship(band.party, band.world, "flying"), days }, ...(other ? [{ kind: "hunt", at: band, why: { what: "band", id: other[0].party }, vessel: ship(other[0].party, other[0].world, "flying"), days: other[1], law: other[0].party }] : [])];
+    // (Of those who rob the player's own roads `raid` tells already.)
+    return [...(band.party === ROAD_PIRATES ? [] : [{ kind: "hunt", at: one, why, vessel: ship(band.party, band.world, "flying"), days }]), ...(other ? [{ kind: "hunt", at: band, why: { what: "band", id: other[0].party }, vessel: ship(other[0].party, other[0].world, "flying"), days: other[1], law: other[0].party }] : [])];
+  }),
+  // What those who rob the player's roads took, and can't sell themselves: it goes to whoever lives nearest.
+  loot: (world, day, places) => places.filter((one) => one.party === ROAD_PIRATES).flatMap((lair) => {
+    const { taken, took } = ageOf(world)[lair.id.split(":")[1]] || {}, to = taken && places.filter((one) => lawful(one) && one.people > 0).map((place) => ({ place, days: daysTo(world, lair.world, place.world, day) })).filter(({ days }) => days !== null).sort((a, b) => a.days - b.days || a.place.id.localeCompare(b.place.id))[0]; if (!to) return [];
+    // (What they have most of. Of loads that were only counted in money, it is what is scarcest there.)
+    const rich = richOf(to.place.world) || {}, trades = LINES.filter(({ stays }) => !stays), key = trades.filter((line) => took?.[line.key] > 0).sort((a, b) => took[b.key] - took[a.key])[0]?.key || [...trades].sort((a, b) => (rich[a.key] ?? 1) - (rich[b.key] ?? 1))[0].key;
+    return [{ kind: "deliver", at: lair, from: ROAD_PIRATES, why: { what: "loot", id: lair.id }, goal: { key, to: to.place.id }, days: to.days }];
   }),
   // What the player's own people go short of.
   short: (world, day, places) => runsShort(world, day).flatMap((one) => { const to = one.line === "energy" ? null : near2(places, one.stars[0]), at = to && sourceOf(world, places, to, one.line, day); return at ? [{ kind: "deliver", at: at.place, from: to.party, why: { what: "short", id: one.line }, goal: { key: one.line, to: to.id }, days: at.days }] : []; }),
@@ -109,15 +118,18 @@ export const CAUSES = Object.freeze({
 });
 // Where a line can be had for a place: the richest ground anybody lives on that a ship can come from, or the Earth.
 function sourceOf(world, places, to, line, day) {
-  const all = places.filter((one) => one.id !== to.id && one.world !== to.world && one.people > 0).map((place) => ({ place, rich: richOf(place.world)?.[line] || 0, days: daysTo(world, place.world, to.world, day) })).filter(({ days, rich }) => days !== null && rich > (richOf(to.world)?.[line] || 0)).sort((a, b) => b.rich - a.rich || a.days - b.days || a.place.id.localeCompare(b.place.id));
+  // (The road from each is looked up only for ground that is richer: over many places that took half of a skip.)
+  const here = richOf(to.world)?.[line] || 0, all = places.filter((one) => one.id !== to.id && one.world !== to.world && one.people > 0).map((place) => ({ place, rich: richOf(place.world)?.[line] || 0 })).filter(({ rich }) => rich > here).map((one) => ({ ...one, days: daysTo(world, one.place.world, to.world, day) })).filter(({ days }) => days !== null).sort((a, b) => b.rich - a.rich || a.days - b.days || a.place.id.localeCompare(b.place.id));
   if (all[0]) return all[0];
   const days = to.world === EARTH ? null : daysTo(world, EARTH, to.world, day); return days === null ? null : { place: THE_EARTH, days };
 }
 
+/** Whether there is a job board at a place, by its id. (A station that has other counters but not that one gives no work, and none is brought to it: the Thrum deal with nobody.) */
+export const hasBoard = (world, id) => { const parts = ageOf(world).stations?.find((one) => one.id === id)?.parts; return !parts?.length || parts.some(({ kind }) => kind === "jobs"); };
 // The month's offers, each once: what hangs there already for the same cause isn't written again.
 const offers = (world, day) => {
-  const places = placesNow(world, day); if (!places.length) return world;
-  const him = fliesRound(world, day) || EARTH, had = new Set(jobsOf(world).filter((one) => !isOver(one)).map(({ kind, at, why }) => `${kind} ${at} ${why.what} ${why.id}`)), jobs = [], vessels = [];
+  const places = placesNow(world, day).filter(({ id }) => hasBoard(world, id)); if (!places.length) return world;
+  const him = fliesRound(world, day) || heIsOn(world, day) || EARTH, had = new Set(jobsOf(world).filter((one) => !isOver(one)).map(({ kind, at, why }) => `${kind} ${at} ${why.what} ${why.id}`)), jobs = [], vessels = [];
   for (const cause of Object.values(CAUSES)) for (const one of cause(world, day, places)) {
     const key = `${one.kind} ${one.at.id} ${one.why.what} ${one.why.id}`; if (had.has(key) || !ruleHolds(world, JOB_KINDS[one.kind].pays)) continue; const there = daysTo(world, him, one.at.world, day); if (there === null) continue; had.add(key);
     // (Nobody has less time than it takes to get there from where he is.)
@@ -140,7 +152,7 @@ export const jobSaid = (world, job, date) => {
   const title = { hunt: job.law ? `Bring down a ship of ${lower(party)}` : party === "Pirates" ? "Hunt down a pirate" : `Hunt down a ship of ${lower(party)}`, rescue: `A ship without power near ${at}`, deliver: `Take ${good} to ${to}`, smuggle: `Get ${good} into ${to}` }[job.kind];
   const says = {
     raid: `Pirates are on the road to ${at}. One of their ships waits near here.`, band: `${party} ${job.law ? "carry more than they can guard" : "rob the ships that come to"}${job.law ? "." : ` ${at}.`}`, robbed: `Pirates took its load and left it without power.`, storm: `The storm caught it on its way in.`, adrift: `Its engines stopped, and it is drifting.`,
-    short: `${to} is running short. ${loads} are ready.`, needs: `There isn't enough of it there. ${loads} are ready.`, ban: `It is banned there, and somebody wants ${loads}.`,
+    short: `${to} is running short. ${loads} are ready.`, loot: `They took it off somebody's ship. ${loads} are ready, and nobody asks where they are from.`, needs: `There isn't enough of it there. ${loads} are ready.`, ban: `It is banned there, and somebody wants ${loads}.`,
   }[job.why.what] || job.says || "";
   return { title: job.title || title, says: says.replace(/^./, (letter) => letter.toUpperCase()) };
 };
@@ -161,6 +173,7 @@ const put = (world, id, change, more = () => ({})) => withAge(world, (age) => ({
 export const withJobTaken = (world, id, { date, at }) => {
   const job = jobBy(world, id); if (job?.state !== "open" || job.until <= date) return { world, problem: "Somebody else has it now." };
   if (!flownShip(world)) return { world, problem: "You need a ship of your own first." };
+  if (!shipWithHim(world, date)) return { world, problem: "Your ship isn't here." };
   if (!job.goal.key) return { world: put(world, id, () => ({ state: "taken", by: YOU })) };
   if (at !== job.at) return { world, problem: `The loads are at ${placeCalled(world, job.at, date)}.` };
   const loaded = withLoaded(world, { key: job.goal.key, many: job.goal.many, from: job.at, job: id }); return loaded.problem ? { world, problem: loaded.problem } : { world: put(loaded.world, id, () => ({ state: "taken", by: YOU })) };

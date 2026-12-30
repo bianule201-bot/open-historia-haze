@@ -12,6 +12,8 @@ import { EditLook } from "./editLook.jsx";
 import { canEditOwnLook } from "../../runtime/lookAlone.js";
 import { ageNow, hasStopped } from "../../runtime/ages.js";
 import { CharacterHeader, OverviewTab, PossessionsTab, PropertiesTab, moneyWith, shortMoneyWith } from "./characterScreen.jsx";
+import { useClear, useOwnPages } from "./menu/clear.js";
+import { lastPage, leftOn, ownPageOf } from "./menu/ownPages.js";
 import { FromResearch } from "../Space/WorthNow.jsx";
 import { WarlordsLedgerTab } from "./warlordsLedgerTab.jsx";
 import { bookOwner } from "../../runtime/dicksBook.js";
@@ -26,7 +28,7 @@ import { ArchitectWomen, ParagonWomen, WarlordWomen } from "./threeForms.jsx";
 import { ShadowLedgerTab } from "./shadowLedgerTab.jsx";
 import { ParagonsLedgerTab } from "./paragonsLedgerTab.jsx";
 import { homeBeforeUnread, homeOf, personStatRow } from "../../runtime/person.js";
-import { formatGameDateReadable } from "../../runtime/gameDates.js";
+import { compareGameDates, formatGameDateReadable, isGameDate } from "../../runtime/gameDates.js";
 import { DateInput } from "./dateInput.jsx";
 import { IdentitiesTab } from "./identityTab.jsx";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
@@ -35,9 +37,7 @@ import { withRecordChange } from "../../runtime/recordChanges.js";
 import { residentsOf } from "../../runtime/property.js";
 import { placeProperty } from "../Map/placingProperty.js";
 import { RecordChangesList } from "./recordChanges.jsx";
-import { BusinessNear } from "./business/BusinessNear.jsx";
 import { CompaniesPage, CompanyPage, MarketPage, VentureDetail } from "./business/BusinessPages.jsx";
-import { useClear } from "./menu/clear.js";
 import { companyKey } from "./business/keys.js";
 import { holdingOf, holdingsOf } from "./business/model.js";
 import { useDesk } from "./companyDesk.jsx";
@@ -48,6 +48,7 @@ import { HOME_KINDS } from "../../runtime/homeRise.js";
 import { MAP_LOOKS } from "../../runtime/mapLook.js";
 import { TABS, WINDOWS, mirrorFormOf, onWantedTab, placeOfTab, spotOfTab, takeWantedTab } from "./characterTabs.js";
 import { OneWindow } from "./window/OneWindow.jsx";
+import { ReadFirst } from "./window/ReadFirst.jsx";
 import "./window/openSpot.js";
 import { goTo } from "./window/trail.js";
 import { InvestorsTab } from "./investors.jsx";
@@ -57,7 +58,7 @@ import { CompanyAccount } from "./companyAccount.jsx";
 import { keepAYear, keepPart } from "../../runtime/units.js";
 import { nameTaken } from "../../runtime/companyNames.js";
 import { withOwnChange } from "../../runtime/ownChange.js";
-import { companyBoost, companyMonthly, companyVentures } from "../../runtime/ventures.js";
+import { companyBoost, companyVentures, monthInAll } from "../../runtime/ventures.js";
 import { sharesHeld } from "../../runtime/enterprise.js";
 import { centresWorth } from "../../runtime/net/kept.js";
 import { moneyAYear } from "../../runtime/phoneLife.js";
@@ -69,8 +70,9 @@ import {
   PROPERTY_USES, taxRates,
 } from "../../runtime/character.js";
 import { BodyAndLooks } from "./you/BodyAndLooks.jsx";
-import { POWER_ACTS, settingsOf, withPowerSetting } from "../../runtime/character.js";
+import { newestFirst, POWER_ACTS, settingsOf, withPowerSetting } from "../../runtime/character.js";
 import { canUse, seenText } from "../../runtime/powersInPlay.js";
+import { POWER_SPACE, powerInSpace } from "../../runtime/powerSpace.js";
 import { getLibraryState } from "../../runtime/library.js";
 import { hostingSharedGame } from "../../runtime/humanPolities.js";
 import { playerIsPerson } from "../../runtime/groups.js";
@@ -88,6 +90,8 @@ import { assertNoTurnRunning } from "../AI/simulationStatus.js";
 import { inSharedGame } from "../../multiplayer/client/sharedGameBridge.js";
 import { action, card, dayOf, field, pill, soft } from "./window/kit.js";
 
+const capital = (text) => String(text || "").charAt(0).toUpperCase() + String(text || "").slice(1);
+
 const selectKeepsBedroom = (world) => keepsBedroom(world?.household?.bedroom);
 const selectGame = (game) => ({ country: String(game?.country ?? ""), gameDate: String(game?.gameDate ?? ""), round: Number(game?.round) || 0 });
 const selectSheet = (world) => world?.character ?? null;
@@ -100,7 +104,7 @@ const money = (value) => (Number.isFinite(Number(value)) ? Number(value).toLocal
 const FIELDS = {
   businesses: [["name", "Name"], ["kind", "What it does"], ["stake", "Your stake (%)", "number"], ["value", "Value", "number"], ["income", "Income a year", "number"], ["status", "Status", "status"], ["heldBy", "In whose name", "holder"], ["cash", "Paid in cash", "check"], ["account", "Own business account", "check"], ["icon", "Its icon on the map", "icon"], ["secret", "Secret", "check"], ["notes", "Notes"]],
   possessions: [["name", "Name"], ["category", "Category", "category"], ["location", "Where it is"], ["quantity", "Quantity", "number"], ["value", "Value (each)", "number"], ["upkeep", "Costs a year (rent, bills, upkeep)", "number"], ["slot", "Worn as", "slot"], ["from", "Who gave it to you"], ["got", "Got it on", "date"], ["heldBy", "In whose name", "holder"], ["icon", "Its icon on the map", "icon"], ["secret", "Secret (nobody sees it)", "check"], ["notes", "Notes"]],
-  powers: [["name", "Name"], ["level", "Level"], ["does", "What it does"], ["when", "When it comes into things"], ["always", "Always at work", "check"], ["every", "Days it can go unused before the story is reminded (empty for never)", "number"], ["scene", "Only in scenes", "check"], ["act", "What the game does when you use it", "act"], ["limits", "Limits and cost (such as: once a day; leaves you drained)"], ["settings", "Settings you can switch between (such as: Off, Low, Full)"], ["setting", "Set to now"], ["effects", "What the game applies (such as: stress rises ×0.5; learning ×2)"], ["secret", "Secret", "check"], ["notes", "Notes"]],
+  powers: [["name", "Name"], ["level", "Level"], ["does", "What it does"], ["when", "When it comes into things"], ["always", "Always at work", "check"], ["every", "Days it can go unused before the story is reminded (empty for never)", "number"], ["scene", "Only in scenes", "check"], ["act", "What the game does when you use it", "act"], ["space", "What it does in space", "space"], ["limits", "Limits and cost (such as: once a day; leaves you drained)"], ["settings", "Settings you can switch between (such as: Off, Low, Full)"], ["setting", "Set to now"], ["effects", "What the game applies (such as: stress rises ×0.5; learning ×2)"], ["secret", "Secret", "check"], ["notes", "Notes"]],
   injuries: [["what", "Injury"], ["since", "Since", "date"], ["heals", "Heals by", "date"], ["notes", "Notes"]],
   studies: [["name", "Where (school, college, university)"], ["kind", "Kind", "studyKind"], ["subject", "Subject or course"], ["year", "Year"], ["started", "Started", "date"], ["ends", "Ends", "date"], ["status", "Status", "studyStatus"], ["notes", "Notes"]],
   // His regular money (runtime/character.js regularFor): paid and charged by the game every time skip.
@@ -115,7 +119,7 @@ const LINE = {
   // his earns; its worth only where someone set one ("worth £0 · income £0" on a company taking £7,000 a month).
   businesses: (r, date, fmt = money, { ventures = null } = {}) => {
     const owned = companyVentures(ventures, r.name);
-    const income = (r.income || 0) + (owned.length ? Math.round(companyMonthly(owned, companyBoost(r.directors, { account: Boolean(r.account) })) * 12) : 0);
+    const income = (r.income || 0) + (owned.length ? Math.round(owned.reduce((sum, venture) => sum + monthInAll(venture, companyBoost(r.directors, { account: Boolean(r.account) })), 0) * 12) : 0);
     return [r.kind, `${r.stake}%`, r.value ? `worth ${fmt(r.value)}` : "", `income ${fmt(income)} a year${r.cash ? " in cash" : r.account ? " into its account" : ""}`, r.status, r.heldBy ? `in ${r.heldBy}'s name` : "", r.secret ? "secret" : ""].filter(Boolean).join(" · ");
   },
   possessions: (r, date, fmt = money) => [r.wearing ? "wearing" : "", r.heldBy ? `in ${r.heldBy}'s name` : "", r.location, r.value ? (r.quantity > 1 ? `worth ${fmt(r.value)} each, ${fmt(r.value * r.quantity)} in all` : `worth ${fmt(r.value)}`) : "", r.upkeep ? `costs ${fmt(r.upkeep)} a year` : "", r.secret ? "secret" : ""].filter(Boolean).join(" · "),
@@ -132,7 +136,8 @@ const LINE = {
     ].filter(Boolean).join(" · ");
   },
   injuries: (r) => [r.since && `since ${dayOf(r.since)}`, r.heals && `heals by ${dayOf(r.heals)}`].filter(Boolean).join(" · "),
-  studies: (r) => [r.kind, r.subject, r.year && `year ${r.year}`, r.status, r.started && `since ${dayOf(r.started)}`, r.ends && `until ${dayOf(r.ends)}`].filter(Boolean).join(" · "),
+  // (A year told in words, "Graduated", has said already that it is over.)
+  studies: (r) => [capital(r.kind), r.subject, r.year && (Number(r.year) ? `year ${r.year}` : r.year), !(r.status === "finished" && r.year && !Number(r.year)) && r.status, r.started && `since ${dayOf(r.started)}`, r.ends && `until ${dayOf(r.ends)}`].filter(Boolean).join(" · "),
   jobs: (r, date, fmt = money) => [r.status, r.pay ? `pays ${fmt(r.pay)} a year` : "", r.hours, r.started && `since ${dayOf(r.started)}`].filter(Boolean).join(" · "),
   regular: (r, date, fmt = money) => [`${fmt(r.kind === "income" ? r.amount : -r.amount, { signed: true })} ${regularSaid(r.every)}`, r.from && `from ${dayOf(r.from)}`, r.until && `until ${dayOf(r.until)}`, r.secret ? "secret" : "", r.notes].filter(Boolean).join(" · "),
   identities: (r) => [r.status, r.exposure && `exposure ${r.exposure}`, r.cover, r.knownBy ? `known by ${r.knownBy}` : "known by nobody", r.notes].filter(Boolean).join(" · "),
@@ -140,6 +145,9 @@ const LINE = {
 
 // Dates a new record usually starts on the game's own day.
 const FILL_DATES = new Set(["since", "started"]);
+// The first and the last day of a record, and what its form says while the last is before the first (GitHub reports 227, 230). It can be saved all the same.
+const SPANS = { injuries: ["since", "heals", "This heals before it happens. Check the two dates."], studies: ["started", "ends", "This ends before it starts. Check the two dates."], regular: ["from", "until", "This ends before it starts. Check the two dates."] };
+const backwards = (collection, values) => { const [from, to, says] = SPANS[collection] || []; return says && isGameDate(values[from]) && isGameDate(values[to]) && compareGameDates(values[to], values[from]) < 0 ? says : ""; };
 
 // `fields`: the boxes to show in place of the collection's own (a property's, on the Properties tab).
 export const RecordForm = ({ collection, initial, categories, busy, onSave, onCancel, fresh = false, identities = [], businesses = [], people = [], fields: shownFields = null }) => {
@@ -162,20 +170,28 @@ export const RecordForm = ({ collection, initial, categories, busy, onSave, onCa
           })}
         </div>
       ) : (
-        <label key={key} style={{ ...soft, display: "grid", gap: "0.15rem", gridColumn: ["notes", "does", "when", "limits", "cover", "look", "people"].includes(key) ? "1 / -1" : "auto" }}>
+        <label key={key} style={{ ...soft, display: "grid", gap: "0.15rem", gridColumn: ["notes", "does", "when", "limits", "space", "cover", "look", "people"].includes(key) ? "1 / -1" : "auto" }}>
           <span>{label}</span>
           {type === "status" ? (
             <select value={values[key] || "running"} onChange={(event) => set(key, event.target.value)} style={field}>
-              {BUSINESS_STATUSES.map((status) => <option key={status} value={status}>{status}</option>)}
+              {BUSINESS_STATUSES.map((status) => <option key={status} value={status}>{capital(status)}</option>)}
             </select>
           ) : ["studyKind", "studyStatus", "jobStatus", "regularKind", "regularEvery"].includes(type) ? (
             <select value={values[key] || CHOICES[type][0]} onChange={(event) => set(key, event.target.value)} style={field}>
-              {[...CHOICES[type], ...(values[key] && !CHOICES[type].includes(values[key]) ? [values[key]] : [])].map((choice) => <option key={choice} value={choice}>{choice}</option>)}
+              {[...CHOICES[type], ...(values[key] && !CHOICES[type].includes(values[key]) ? [values[key]] : [])].map((choice) => <option key={choice} value={choice}>{capital(choice)}</option>)}
             </select>
           ) : type === "act" ? (
             <select value={values[key] || ""} onChange={(event) => set(key, event.target.value)} style={field}>
               {Object.entries(POWER_ACTS).map(([act, word]) => <option key={act} value={act}>{word}</option>)}
             </select>
+          ) : type === "space" ? (
+            // (What it comes to, in words: also where it goes by what it does on the Earth.)
+            <>
+              <select value={values[key] || ""} onChange={(event) => set(key, event.target.value)} style={field}>
+                {Object.entries(POWER_SPACE).map(([kind, { name }]) => <option key={kind} value={kind}>{name}</option>)}
+              </select>
+              {POWER_SPACE[powerInSpace(values)].says && <span>{POWER_SPACE[powerInSpace(values)].says}</span>}
+            </>
           ) : type === "holder" ? (
             <select value={values[key] || ""} onChange={(event) => set(key, event.target.value)} style={field}>
               <option value="">Yours</option>
@@ -194,7 +210,7 @@ export const RecordForm = ({ collection, initial, categories, busy, onSave, onCa
           ) : type === "use" ? (
             <select value={values[key] || ""} onChange={(event) => set(key, event.target.value)} style={field}>
               <option value="">Premises</option>
-              {[...new Set([...PROPERTY_USES, ...(values[key] ? [values[key]] : [])])].map((use) => <option key={use} value={use}>{use}</option>)}
+              {[...new Set([...PROPERTY_USES, ...(values[key] ? [values[key]] : [])])].map((use) => <option key={use} value={use}>{capital(use)}</option>)}
             </select>
           ) : type === "icon" ? (
             <select value={values[key] || ""} onChange={(event) => set(key, event.target.value)} style={field}>
@@ -220,6 +236,7 @@ export const RecordForm = ({ collection, initial, categories, busy, onSave, onCa
           )}
         </label>
       ))}
+      {backwards(collection, values) && <p role="alert" className="oh-people-error" style={{ gridColumn: "1 / -1", margin: 0 }}>{backwards(collection, values)}</p>}
       <div style={{ display: "flex", gap: "0.5rem", gridColumn: "1 / -1", justifyContent: "flex-end" }}>
         <button type="button" onClick={onCancel} style={pill(false)}>Cancel</button>
         <button type="submit" disabled={!ready} style={{ ...pill(true), opacity: ready ? 1 : 0.5 }}>Save</button>
@@ -400,13 +417,14 @@ export const SheetScreen = ({ which, onClose }) => {
   const returning = resume && campaign && resume.campaign === campaign && resume.player === game.country;
   // (A page asked for that is on the other window waits for that one: it is opening.)
   // `one`: the company whose page is open, by its key (business/model.js).
-  // (`near`: Business on its small card, business/BusinessNear.jsx; a page asked for by a link opens the window.)
-  const clear = useClear();
-  const [at, setAt] = useState(() => takeWantedTab(which) || (returning && placeOfTab(resume.tab).screen === which ? { tab: resume.tab, one: "" } : clear && which === "business" ? { tab: "corporation", one: "", near: true } : kept[which]));
+  const clear = useClear(), apart = useOwnPages();
+  const [at, setAt] = useState(() => takeWantedTab(which) || (returning && placeOfTab(resume.tab).screen === which ? { tab: resume.tab, one: "" } : apart && which === "you" ? { tab: lastPage("you"), one: "" } : kept[which]));
+  // (Some pages have a button of their own, and are a window of their own: menu/ownPages.js.)
+  const ownPage = apart ? ownPageOf(which, at.tab) : null;
   const { tab, one } = at, setTab = (key) => setAt({ tab: key, one: "" }), openOne = (key) => setAt({ tab: "corporation", one: key });
   useEffect(() => { asked = null; }, []);
   useEffect(() => onWantedTab(() => { const wanted = takeWantedTab(which); if (wanted) setAt(wanted); }), [which]);
-  useEffect(() => { kept[which] = at; }, [which, at]);
+  useEffect(() => { kept[which] = at; leftOn(which, at.tab); }, [which, at]);
   const soloPerson = useRuntimeState("world", world => playerIsPerson(world, game.country), game.country);
   // (Its pages are on the Power screen where there is one: hudDock.js usesPhoneForChats, a game played as one person.)
   const powered = useRuntimeState("world", usesPhoneForChats);
@@ -425,7 +443,7 @@ export const SheetScreen = ({ which, onClose }) => {
   useEffect(() => { if (tab === "years" && remembers === false) setAt({ tab: "ledger", one: "" }); }, [tab, remembers]);
   // A page of the other window opens that one, with a Back to this.
   // (spotOfTab: the workshop and the robots are on Science now, his days on Plan.)
-  const openTab = (key) => { const spot = spotOfTab(key); if (spot.screen === which) setTab(key); else goTo({ ...spot, one: "" }); };
+  const openTab = (key) => { const spot = spotOfTab(key); if (spot.screen === which && !(apart && ownPageOf(which, key) !== ownPage)) setTab(key); else goTo({ ...spot, one: "" }); };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(""), hush = useRef(null);
   const locked = inSharedGame();
@@ -505,7 +523,7 @@ export const SheetScreen = ({ which, onClose }) => {
   const form = mirrorFormOf;
   const has = (key) => (key === "mirrors" ? hasMirrors : form(key) ? Boolean(hers[form(key)]) : key === "book" ? Boolean(hisVoice) : key === "years" ? remembers : placeOfTab(key).page !== "politics" || canBrowsePolitics);
   const nameOf = (key) => (form(key) ? hers[form(key)] : key === "book" ? hisVoice : TABS.find(([one]) => one === key)?.[1] || "");
-  const [windowName, all] = WINDOWS[which], pages = all.map(([page, name, keys]) => [page, name, keys.filter(has)]).filter(([, , keys]) => keys.length);
+  const [listName, all] = WINDOWS[which], windowName = ownPage ? ownPage.name : listName, pages = all.filter(([key]) => !apart || ownPage || !ownPageOf(which, WINDOWS[which][1].find(([each]) => each === key)[2][0])).map(([page, name, keys]) => [page, name, keys.filter(has)]).filter(([, , keys]) => keys.length);
   const { page } = placeOfTab(tab), along = pages.find(([one]) => one === page)?.[2] || [];
   // (Each page of more than one opens where he was on it.)
   const [lastOn, setLastOn] = useState({});
@@ -533,19 +551,15 @@ export const SheetScreen = ({ which, onClose }) => {
   const recordOf = { form: businessForm, remove: (record) => write((c) => withoutCharacterRecord(c, "businesses", record.id)) };
 
   // (The same press on Overview and on Body and looks.)
-  // (Its list of companies, or one of them by its books, as the small card asked for it.)
-  useEffect(() => { if (at.part) document.querySelector(`.oh-sheet [data-oh-${at.part}]`)?.scrollIntoView({ block: "start" }); }, [at]);
-  if (at.near && clear && businessWorld) return <BusinessNear game={game} world={businessWorld} rows={holdings} fmt={brief} locked={locked} onClose={onClose} onOpen={({ at: part = "", ...to }) => setAt({ ...to, part })} />;
-  const less = clear && which === "business" ? { said: "Less", go: () => setAt({ tab: "corporation", one: "", near: true }) } : null;
   const ownLook = canEditOwnLook(sheet.born, game?.gameDate), editOwn = !locked && ownLook.shown && game?.country ? <EditLook own name={game.country} sheet={sheet} date={game.gameDate || ""} {...ownLook} /> : null;
   return (
-    <OneWindow name={holding ? holding.name : windowName} className="oh-people-screen oh-sheet" tabs={pages.map(([key, name]) => [key, name])} tab={page} onTab={(key) => setTab(lastOn[key] || pages.find(([each]) => each === key)[2][0])} page={`${tab}:${one}`} spot={{ screen: which, tab, one }} said={holding ? holding.name : windowName} up={one ? listed : less} onClose={onClose}>
+    <OneWindow name={holding ? holding.name : windowName} className="oh-people-screen oh-sheet" tabs={ownPage ? [] : pages.map(([key, name]) => [key, name])} tab={page} onTab={(key) => setTab(lastOn[key] || pages.find(([each]) => each === key)[2][0])} page={`${tab}:${one}`} spot={{ screen: which, tab, one }} said={holding ? holding.name : windowName} up={one ? listed : null} onClose={onClose}>
         {along.length > 1 && !one && page !== "companies" && <div className="oh-win-top oh-sheet-along" role="group" aria-label={windowName}>{along.map((key) => <button key={key} type="button" aria-pressed={tab === key} data-no-translate={form(key) || key === "book" ? "" : undefined} onClick={() => setTab(key)}>{nameOf(key)}</button>)}</div>}
         {locked ? <div style={{ ...soft, marginBottom: "0.5rem" }}>In a shared game the host keeps the character sheet.</div> : null}
         {wrong && <p role="alert" className="oh-people-error oh-sheet-said">{wrong}</p>}
         {done && <p role="status" className="oh-sheet-said" data-done="" data-no-translate>{done}</p>}
         {showPolitics && (hiddenPolitics
-          ? <p>Finish reading the latest events to see political developments.</p>
+          ? <ReadFirst onClose={onClose}>Finish reading the latest events to see political developments.</ReadFirst>
           : <PoliticsPage page={tab} openTab={openTab} view={publicPolitics} world={politicalWorld} playerId={game.country} today={game.gameDate}
               fmt={fmt} restoreAsk={returning && resume.tab === tab} onAsk={question => {
                 asked = { campaign, player: game.country, tab };
@@ -571,18 +585,18 @@ export const SheetScreen = ({ which, onClose }) => {
           </div>
           <div style={{ ...card, display: "flex", flexWrap: "wrap", gap: "1.2rem" }}>
             <div><div style={soft}>Business income a year</div><div data-no-translate style={{ fontSize: "1rem", fontWeight: 700 }}>{fmt(yearlyIncome(sheet) + own.in)}</div></div>
-            <div><div style={soft}>Pay a year</div><div data-no-translate style={{ fontSize: "1rem", fontWeight: 700 }}>{fmt(yearlyPay(sheet) + posts.reduce((sum, post) => sum + post.pay, 0))}</div></div>
-            <div><div style={soft}>Regular money in a year</div><div data-no-translate style={{ fontSize: "1rem", fontWeight: 700 }}>{fmt(yearlyRegular(sheet).in)}</div></div>
+            <div><div style={soft}>Pay a year</div><div data-no-translate style={{ fontSize: "1rem", fontWeight: 700 }}>{fmt(yearlyPay(sheet, game?.gameDate) + posts.reduce((sum, post) => sum + post.pay, 0))}</div></div>
+            <div><div style={soft}>Regular money in a year</div><div data-no-translate style={{ fontSize: "1rem", fontWeight: 700 }}>{fmt(yearlyRegular(sheet, game?.gameDate).in)}</div></div>
             {space !== null && <div data-oh-space-money=""><div style={soft}>Space a year, after its costs</div><div data-no-translate style={{ fontSize: "1rem", fontWeight: 700 }}>{fmt(space)}</div><button type="button" className="oh-win-quiet" onClick={() => { onClose(); openSpace({ level: 2, star: "sun" }); }}>Open Space</button></div>}
             {streets > 0 && <div><div style={soft}>Your streets a year</div><div data-no-translate style={{ fontSize: "1rem", fontWeight: 700 }}>{fmt(streets)}</div></div>}
-            <div><div style={soft}>Costs a year</div><div data-no-translate style={{ fontSize: "1rem", fontWeight: 700 }}>{fmt(yearlyUpkeep(sheet) + yearlyRegular(sheet).out + keepAYear(units, game?.gameDate || "", unitsPart) + own.out)}</div></div>
+            <div><div style={soft}>Costs a year</div><div data-no-translate style={{ fontSize: "1rem", fontWeight: 700 }}>{fmt(yearlyUpkeep(sheet) + yearlyRegular(sheet, game?.gameDate).out + keepAYear(units, game?.gameDate || "", unitsPart) + own.out)}</div></div>
           </div>
           {fortune === undefined && <div style={{ ...soft, marginBottom: "0.5rem" }}>This game has no Fortune stat by the key set in Settings, so income and purchases are recorded but not paid.</div>}
           {heading("Regular money")}
           <RecordList collection="regular" records={sheet.regular} empty="Nothing regular yet. Money that comes in or goes out on its own (a student loan, an allowance, rent, bills, living costs) is paid and charged by every time skip. Add it here, or tell the Advisor." defaults={{ kind: "cost", every: "month" }} {...common} />
           {heading("Money in and out")}
           {sheet.ledger.length === 0 && <div style={soft}>Nothing yet.</div>}
-          {[...sheet.ledger].reverse().slice(0, 60).map((line, index) => {
+          {newestFirst(sheet.ledger).slice(0, 60).map((line, index) => {
             // A cash line moved a wallet, not the bank: shown as cash.
             const sum = line.cash ? line.cash : line.amount;
             return (
@@ -596,7 +610,7 @@ export const SheetScreen = ({ which, onClose }) => {
           })}
         </>)}
         {/* His companies and what they sell, each on a page of its own, and the market (business/BusinessPages.jsx). */}
-        {page === "companies" && !one && <CompaniesPage key={at.starting || ""} begin={at.starting} game={game} world={businessWorld} rows={holdings} desk={desk} acts={acts} fmt={fmt} brief={clear ? brief : fmt} locked={locked} show={show} onShow={setShow} onOpen={openOne} onMarket={() => setTab("market")}
+        {page === "companies" && !one && <CompaniesPage game={game} world={businessWorld} rows={holdings} desk={desk} acts={acts} fmt={fmt} brief={clear ? brief : fmt} locked={locked} show={show} onShow={setShow} onOpen={openOne} onMarket={() => setTab("market")}
           addRecord={(done) => businessForm({ account: true }, done)} />}
         {one && !holding && <p>That business is no longer kept.</p>}
         {holding?.kind === "company" && <CompanyPage key={holding.key} game={game} world={businessWorld} one={holding} rows={holdings} desk={desk} acts={acts} fmt={fmt} locked={locked} busy={busy} write={write} edit={recordOf} onNamed={(name) => openOne(companyKey(name))} onGone={() => setTab("corporation")}
@@ -632,7 +646,7 @@ export const SheetScreen = ({ which, onClose }) => {
           <RecordList collection="jobs" records={sheet.jobs} empty="No job. One you work pays its wages into your Fortune each time skip." defaults={{ status: "working" }} {...common} />
         </>)}
         {tab === "powers" && (<>
-          {heading("Powers")}
+          {!ownPage && heading("Powers")}
           <ReadyPowers powers={sheet.powers} locked={locked} busy={busy} write={write} />
           <RecordList collection="powers" records={sheet.powers} empty="No powers recorded." {...common}
             extra={(record) => (<>

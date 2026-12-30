@@ -70,8 +70,7 @@ import { PROJECT_EFFECTS_RULE } from "./projectsDirective.js";
 import { withDifficultyPriority } from "../../runtime/difficulty.js";
 import { withGenerationLimits } from "../../runtime/generationLimits.js";
 import { withSceneRules } from "../../runtime/sceneRules.js";
-import { alwaysChanges, applyRules, applyToLookups, applyToTalk, asHeSays, rulesOfWorld, withRuleChanges } from "../../runtime/rules/builtIn.js";
-import { globalRulesIn, withGlobalRules } from "../../runtime/rules/locks.js";
+import { ALWAYS_CHANGES, applyRules, applyToLookups, applyToTalk, asHeSays, rulesOfWorld, withRuleChanges } from "../../runtime/rules/builtIn.js";
 import { guardPromptTemplate, normalizePromptPack } from "./gameplayPrompts.js";
 import {
     ADVISOR_ACTION_COMPLETION_MAX_TOKENS,
@@ -101,6 +100,7 @@ import {
     isProseWithoutPayload,
     isUnreachableError,
     providerErrorReplyMessage,
+    refusalSaid,
     shouldRetryProviderFailure,
     stoppedAtOutputLimit,
     TOOL_CALL_INSISTENCE,
@@ -915,7 +915,7 @@ async function retryOrFailByStatus(response, { attempt, retries, retryDelay, dea
     const failure = classifyProviderFailure({ status: response.status, payload });
     const details = extractErrorMessage(payload, "");
     if (failure.kind === "spent") {
-        throw providerFailureError(`${providerLabel} says the quota or balance on this key is used up. ${details}`.trim(), failure);
+        throw providerFailureError(failure.noCredit ? refusalSaid(providerLabel, details, { failure }) : `${providerLabel} says the quota or balance on this key is used up. ${details}`.trim(), failure);
     }
     const wait = failure.kind === "rateLimited" ? (failure.waitMs ?? retryDelay) : retryDelay;
     if (!shouldRetryProviderFailure({ failure, attempt, retries, canFallBack, rateLimitPolicy }) || !canRetryBeforeDeadline(deadline, wait)) {
@@ -1309,7 +1309,7 @@ async function callGemini(systemPrompt, history, {
         if (failure.kind === "rateLimited") pacing?.cooldown(failure.waitMs);
         const details = extractErrorMessage(payload, `Gemini returned ${status}.`);
         if (failure.kind === "spent") {
-            throw providerFailureError(`Gemini returned 429: the allowance or balance on this key is used up. ${details}`.trim(), failure);
+            throw providerFailureError(failure.noCredit ? refusalSaid("Gemini", details, { failure }) : `Gemini returned 429: the allowance or balance on this key is used up. ${details}`.trim(), failure);
         }
         // Honour the provider's own RetryInfo when it sent one; it knows the
         // window better than a fixed guess does.
@@ -1388,7 +1388,7 @@ async function callGemini(systemPrompt, history, {
                     continue;
                 }
                 throw refusedRequestError("Gemini",
-                    extractErrorMessage(payload, `Gemini API request failed (${response.status})`),
+                    refusalSaid("Gemini", extractErrorMessage(payload, `Gemini API request failed (${response.status})`), { failure, status: response.status }),
                     failure,
                 );
             }
@@ -1749,7 +1749,7 @@ async function callOpenAIStyleChatCompletions({
             // A bad key, a missing model or a spent balance can arrive as a 400
             // too; none of the concessions below would fix those.
             const failure = classifyProviderFailure({ status: response.status, payload });
-            if (waitingCannotFix(failure)) throw providerFailureError(errorMessage, failure);
+            if (waitingCannotFix(failure)) throw providerFailureError(refusalSaid(providerLabel, errorMessage, { failure }), failure);
             // Too big for the window: no concession below shrinks the request, and
             // walking the ladder would spend a request per rung finding that out.
             if (failure.kind === "tooBig") throw providerFailureError(contextWindowMessage(providerLabel, errorMessage, requestChars), failure);
@@ -1853,7 +1853,8 @@ async function callOpenAIStyleChatCompletions({
                 structuredMode = "json_schema";
                 continue;
             }
-            throw providerFailureError(detail, classifyProviderFailure({ status: response.status, payload }));
+            const failure = classifyProviderFailure({ status: response.status, payload });
+            throw providerFailureError(refusalSaid(providerLabel, detail, { failure, status: response.status }), failure);
         }
 
         // Advisor/chat streaming: forward tokens to the UI as they arrive. Guard
@@ -2425,7 +2426,7 @@ async function callAnthropic(systemPrompt, history, {
             // A spent balance ("credit balance is too low") and a bad key both
             // arrive as errors none of the concessions below can fix.
             const failure = classifyProviderFailure({ status: response.status, payload });
-            if (waitingCannotFix(failure)) throw providerFailureError(message, failure);
+            if (waitingCannotFix(failure)) throw providerFailureError(refusalSaid("Anthropic", message, { failure }), failure);
             // The cap was removed on purpose; honor the MODEL's own ceiling. Anthropic 400s
             // "max_tokens: <sent> > <max>, ..." — learn <max>, cache it, and retry at it.
             const capMatch = /max_tokens:\s*\d+\s*>\s*(\d+)/i.exec(message);
@@ -2484,7 +2485,7 @@ async function callAnthropic(systemPrompt, history, {
                 console.warn("[ai] Anthropic refused the advisor's lookup functions; asking again without them.");
                 continue;
             }
-            throw refusedRequestError("Anthropic", message, failure);
+            throw refusedRequestError("Anthropic", refusalSaid("Anthropic", message, { failure, status: response.status }), failure);
         }
 
         if (onChunk && !tool && String(response.headers.get("content-type") || "").includes("text/event-stream")) {
@@ -2737,7 +2738,7 @@ async function callAnthropicCompatible(systemPrompt, history, {
             const payload = await readErrorPayload(response);
             const message = extractErrorMessage(payload, `Anthropic-compatible request failed (${response.status})`);
             const failure = classifyProviderFailure({ status: response.status, payload });
-            if (waitingCannotFix(failure)) throw providerFailureError(message, failure);
+            if (waitingCannotFix(failure)) throw providerFailureError(refusalSaid("The Anthropic-compatible endpoint", message, { failure }), failure);
             // Honor the model's own max_tokens ceiling (the cap was removed on purpose).
             const capMatch = /max_tokens:\s*\d+\s*>\s*(\d+)/i.exec(message);
             if (response.status === 400 && capMatch && Number(capMatch[1]) > 0
@@ -2793,7 +2794,7 @@ async function callAnthropicCompatible(systemPrompt, history, {
                 console.warn("[ai] The Anthropic-compatible endpoint refused the advisor's lookup functions; asking again without them.");
                 continue;
             }
-            throw refusedRequestError("The Anthropic-compatible endpoint", message, failure);
+            throw refusedRequestError("The Anthropic-compatible endpoint", refusalSaid("The Anthropic-compatible endpoint", message, { failure, status: response.status }), failure);
         }
 
         if (onChunk && !tool && String(response.headers.get("content-type") || "").includes("text/event-stream")) {
@@ -3091,7 +3092,7 @@ const asUnreachable = (error, signal) => {
 // What happened to an entry, in the words a Settings row and a notice use.
 const describeFailure = (entry, failure) => {
     switch (failure?.kind) {
-    case "spent": return entry.provider === "gemini" ? "has used today's allowance" : "has used its allowance";
+    case "spent": return failure.noCredit ? "has no credit left" : entry.provider === "gemini" ? "has used today's allowance" : "has used its allowance";
     case "unusable": return `can't be used: ${failure.reason}`;
     case "rateLimited": return "is rate limited";
     case "tooBig": return `cannot take a request this size (${failure.reason})`;
@@ -3171,10 +3172,7 @@ export async function callAI(systemPrompt, history, opts = {}) {
     try {
         const savedGame = await readJson(JSON_URLS.game, { defaultValue: {} });
         // And what he has said can and can't be generated (runtime/generationLimits.js), after that line: nothing where he said nothing.
-        const world = await readJson(JSON_URLS.world, { defaultValue: {}, clone: false }).catch(() => null), written = withGenerationLimits({ ...withSceneRules({ systemPrompt, taskKey: providerOpts.taskKey, world, staticPrefixEnd: providerOpts.staticPrefixEnd ?? null }), taskKey: providerOpts.taskKey, world });
-        // And before those, the global rules the admin wrote (runtime/rules/locks.js): nothing where there are none.
-        await globalRulesIn();
-        const limited = withGlobalRules({ ...written, taskKey: providerOpts.taskKey });
+        const world = await readJson(JSON_URLS.world, { defaultValue: {}, clone: false }).catch(() => null), limited = withGenerationLimits({ ...withSceneRules({ systemPrompt, taskKey: providerOpts.taskKey, world, staticPrefixEnd: providerOpts.staticPrefixEnd ?? null }), taskKey: providerOpts.taskKey, world });
         const led = withDifficultyPriority({
             systemPrompt: limited.systemPrompt,
             taskKey: providerOpts.taskKey,
@@ -3199,7 +3197,7 @@ export async function callAI(systemPrompt, history, opts = {}) {
         }
     } catch {
         // Without the save the call goes out as it was built, with those that are always on.
-        systemPrompt = withRuleChanges(systemPrompt, alwaysChanges());
+        systemPrompt = withRuleChanges(systemPrompt, ALWAYS_CHANGES);
     }
     const directive = withRuleChanges(languageMode === "none" ? ""
         : languageMode === "chat" ? chatLanguageDirective()
@@ -5785,9 +5783,7 @@ export async function submitAIBatch({ customId, systemPrompt, history, taskKey, 
     // A batched task opens with the difficulty's priority line like any other (callAI).
     try {
         const savedGame = await readJson(JSON_URLS.game, { defaultValue: {} });
-        const world = await readJson(JSON_URLS.world, { defaultValue: {}, clone: false }).catch(() => null), written = withGenerationLimits({ ...withSceneRules({ systemPrompt, taskKey, world, staticPrefixEnd }), taskKey, world });
-        await globalRulesIn();
-        const limited = withGlobalRules({ ...written, taskKey });
+        const world = await readJson(JSON_URLS.world, { defaultValue: {}, clone: false }).catch(() => null), limited = withGenerationLimits({ ...withSceneRules({ systemPrompt, taskKey, world, staticPrefixEnd }), taskKey, world });
         const led = withDifficultyPriority({ systemPrompt: limited.systemPrompt, taskKey, difficulty: savedGame?.difficulty, staticPrefixEnd: limited.staticPrefixEnd });
         systemPrompt = led.systemPrompt;
         staticPrefixEnd = led.staticPrefixEnd;
@@ -5796,7 +5792,7 @@ export async function submitAIBatch({ customId, systemPrompt, history, taskKey, 
         history = applyToTalk(history, changes);
     } catch {
         // Without the save the batch goes out as it was built, with those that are always on.
-        systemPrompt = withRuleChanges(systemPrompt, alwaysChanges());
+        systemPrompt = withRuleChanges(systemPrompt, ALWAYS_CHANGES);
     }
     const apiKey = entry.apiKey.trim();
     if (!apiKey) return null;

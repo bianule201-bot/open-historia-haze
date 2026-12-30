@@ -2,6 +2,7 @@
 // What globeGl.js draws more, or otherwise, for one of the exotic worlds (exotic.js, `odd`). Each has a program of its own, made the first time one is
 // looked at, so that every other world is drawn exactly as before and as quickly. Four places in the picture: `head` before it, `ground` once the ground has its
 // colour, `light` once that is lit, and `end` over all of it, beside the ball too. `reach`: how far from its middle there is anything to see, in its own radii. `EYE`: how far from the middle he is who looks, so that nothing behind him is drawn.
+import { GLASS_BALL, GLASSY } from "./glassGl.js";
 import { homeParts } from "./homesGl.js";
 
 // Whoever draws a ball says which way of it he looks along: on the map all of it is seen from one side (this one), and from a ship each point from where he is (fly/oddWorld.js).
@@ -11,7 +12,7 @@ vec3 seen(vec3 w){float c=cos(tilt),s=sin(tilt),x=-w.x*sin(lon)+w.z*cos(lon),z=w
 `;
 const WAYS = `
 vec3 h3(ivec3 p){return vec3(hs(p),hs(p+ivec3(71,13,5)),hs(p+ivec3(17,131,47)));}
-float ridge(vec3 p,int o){float s=0.,a=.5,t=0.;for(int i=0;i<o;i++){s+=a*(1.-abs(n3(p)*2.-1.));t+=a;a*=.5;p=vec3(p.x*1.6+p.y*1.2+7.1,-p.x*1.2+p.y*1.6+3.3,p.z*2.01+1.7);}return s/t;}
+float ridge(vec3 p,int o){float s=0.,a=.5,t=0.;for(int i=0;i<o+still;i++){s+=a*(1.-abs(n3(p)*2.-1.));t+=a;a*=.5;p=vec3(p.x*1.6+p.y*1.2+7.1,-p.x*1.2+p.y*1.6+3.3,p.z*2.01+1.7);}return s/t;}
 // The cell of broken-up space a point is in: how far to its middle, how far to its edge, and three numbers of its own.
 vec2 cell(vec3 p,out vec3 its){ivec3 i=ivec3(floor(p));vec3 f=fract(p);float a=9.,b=9.;for(int x=-1;x<2;x++)for(int y=-1;y<2;y++)for(int z=-1;z<2;z++){ivec3 g=ivec3(x,y,z);vec3 k=h3(i+g),d=vec3(g)+k-f;float q=dot(d,d);if(q<a){b=a;a=q;its=h3(i+g+ivec3(311,7,91));}else b=min(b,q);}return sqrt(vec2(a,b));}`;
 
@@ -75,4 +76,5 @@ export const ODD = Object.freeze({
       o+=sum*by*16.;
       if(r<1.){vec3 w=own(vec3(p,low_));float s=abs(dot(w,pole));o+=vec3(.04,.42,.22)*exp(-pow((s-.88)/.07,2.))*.16*st(.35,-.1,dot(vec3(p,low_),SUN));}}` },
 });
-export const oddParts = (odd, turned = TURNED) => { const it = ODD[odd] || homeParts(odd); return it ? { head: turned + WAYS + it.head, ground: it.ground, light: it.light, end: it.end, reach: it.reach } : { head: "", ground: "", light: "", end: "", reach: 1.16 }; };
+// (The world of glass is none of the exotic kinds, but it is drawn as one: glassGl.js.)
+export const oddParts = (odd, turned = TURNED) => { const it = odd === GLASSY ? GLASS_BALL : ODD[odd] || homeParts(odd); return it ? { head: turned + WAYS + it.head + (it.turned || ""), ground: it.ground, light: it.light, end: it.end, reach: it.reach } : { head: "", ground: "", light: "", end: "", reach: 1.16 }; };

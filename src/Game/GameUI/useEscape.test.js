@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { opened, pressed } from "./useEscape.js";
+import { escapeTaken, opened, pressed } from "./useEscape.js";
 
 const key = (more = {}) => ({ key: "Escape", target: null, preventDefault() { this.defaultPrevented = true; }, ...more });
 test("Escape closes the window opened last, then the one under it, and nothing while he types", () => {
@@ -16,7 +16,7 @@ test("Escape closes the window opened last, then the one under it, and nothing w
 
 test("the big windows make room for the Advisor when he opens it beside them", () => {
   const css = readFileSync(new URL("./characterScreen.jsx", import.meta.url), "utf8");
-  assert.match(css, /\.ohc-screen \{[^\n]*right: calc\(0\.5rem \+ var\(--oh-right-drawer-safe-offset, 0px\)\)/);
+  assert.match(css, /\.ohc-screen \{[^\n]*right: calc\(0\.5rem \+ var\(--oh-right-drawer-safe-offset, 0px\) - var\(--moved-x, 0px\)\)/);
 });
 
 test("what opens over a window keeps Escape to itself: the scene maker, a scene's start and the night (B-493)", () => {
@@ -24,4 +24,10 @@ test("what opens over a window keeps Escape to itself: the scene maker, a scene'
   assert.equal(pressed(key()), true); assert.deepEqual(shut, []); over(); assert.equal(pressed(key()), true); assert.deepEqual(shut, ["the window"]); under();
   const of = (file, name) => { const text = readFileSync(new URL(file, import.meta.url), "utf8"), at = text.indexOf(`export const ${name} = (`); assert.ok(at > 0, name); return text.slice(at, at + 1500); };
   for (const [file, name] of [["./sceneEnding.jsx", "SceneEnding"], ["./sceneStage.jsx", "SceneMakerWindow"], ["./scene.jsx", "SceneScreen"], ["./scene.jsx", "SceneStart"]]) assert.match(of(file, name), /useEscape\(/, name);
+});
+
+test("Escape on a window over the map closes the window alone: the map keeps its country and its colouring", () => {
+  assert.equal(escapeTaken(), false);
+  const off = opened(() => off()); assert.equal(escapeTaken(), true); assert.equal(pressed(key()), true); assert.equal(escapeTaken(), false);
+  assert.match(readFileSync(new URL("../PoliticalMap/PoliticalMap.jsx", import.meta.url), "utf8"), /event\.key === "Escape" && !event\.defaultPrevented && !escapeTaken\(\)/);
 });

@@ -28,11 +28,11 @@ export const siteOn = ({ lng, lat, r, km, low, high = 0, home = false }) => {
 // He can go all round a world, but a place far from where everything is counted from isn't exact any more, and up isn't up there. So that point goes along with him. Over his city it is the city's middle.
 // Elsewhere it is one of a net of points laid over the globe, always the same ones, so that whatever lies round one of them (walk/strewn.js) is there again when he comes back.
 const SPAN = 8000, HOME = 30000;
-/** `home`: { lng, lat, high }, his city; `ball`: { r, km, low }; `levelAt(up)`: how high the ground lies there on the whole. Gives which place to count from for somebody over `up` (a way from the globe's middle, one long, as fly/ has it), `high` metres up; `now`: the one he is counted from, which stays while it is near enough. */
+/** `home`: { lng, lat, high }, his city, or null where none stands; `ball`: { r, km, low }; `levelAt(up)`: how high the ground lies there on the whole. Gives which place to count from for somebody over `up` (a way from the globe's middle, one long, as fly/ has it), `high` metres up; `now`: the one he is counted from, which stays while it is near enough. */
 export const placesOn = ({ home, ball, levelAt }) => {
-  const around = ball.r * ball.km * 1000, span = Math.min(SPAN, around * 0.003), city = siteOn({ ...ball, ...home, home: true }), deg = 180 / Math.PI, rise = (span / around) * deg;
+  const around = ball.r * ball.km * 1000, span = Math.min(SPAN, around * 0.003), city = home && siteOn({ ...ball, ...home, home: true }), deg = 180 / Math.PI, rise = (span / around) * deg;
   return (up, high = 0, now = null) => {
-    const off = (site) => site.up.angleTo(up) * around, more = 0.5 * Math.max(0, high), far = off(city); if (far < HOME * (now?.home ? 1.35 : 1) + more) return now?.home ? now : city; if (now && !now.home && off(now) < span * 1.25 + more) return now;
+    const off = (site) => site.up.angleTo(up) * around, more = 0.5 * Math.max(0, high), far = city ? off(city) : Infinity; if (far < HOME * (now?.home ? 1.35 : 1) + more) return now?.home ? now : city; if (now && !now.home && off(now) < span * 1.25 + more) return now;
     const lat = Math.max(-89.9, Math.min(89.9, Math.round((Math.asin(clamp(up.y, -1, 1)) * deg) / rise) * rise)), many = Math.max(1, Math.round((360 * Math.cos(lat / deg)) / rise)), lng = (Math.round((Math.atan2(up.x, up.z) * deg * many) / 360) * 360) / many, b = lat / deg, a = lng / deg;
     return siteOn({ ...ball, lng, lat, high: levelAt(V(Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b))) });
   };
@@ -72,11 +72,15 @@ export const spotUnder = (state, lie) => {
   if (state.over > LAND) return null; const pad = lie.pads.find((one) => Math.hypot(one.x - state.at.x, one.z - state.at.z) < PAD); if (pad) { const spot = roomAt(pad.x, pad.z, lie); return spot && { ...spot, pad: true }; }
   for (const [x, z] of TRIES) { const spot = roomAt(state.at.x + x, state.at.z + z, lie); if (spot) return { ...spot, pad: false }; } return null;
 };
+/** The nearest place with room within six kilometres, as spotUnder gives it, or null. (In rings, each a quarter wider than the one before.) */
+export const roomNear = (state, lie) => { for (let far = 80, n = 0; far < 6000; far *= 1.25, n += 1) for (let k = 0; k < 12; k += 1) { const a = (k + (n % 2) / 2) * (Math.PI / 6), spot = roomAt(state.at.x + Math.cos(a) * far, state.at.z + Math.sin(a) * far, lie); if (spot) return { ...spot, pad: false }; } return null; };
 /** He sets down where there is room below him. (Gives whether there is.) */
 export const setDown = (state, lie) => { const spot = state.stage === "air" ? spotUnder(state, lie) : null; if (!spot) return false; state.stage = "landing"; state.spot = spot; return true; };
 /** Which way its nose points, as a compass has it, in degrees; and it stands on `spot` (spotUnder) already, its nose that way. */
 export const headingOf = (state) => { const f = V(0, 0, -1).applyQuaternion(flat(state.turn)); return (Math.atan2(f.x, -f.z) * 180) / Math.PI; };
 export const standAt = (state, spot, heading) => { state.spot = spot; state.at.set(spot.x, spot.y + state.stand, spot.z); state.turn.setFromUnitVectors(DOWN, spot.up).multiply(turnBy(0, 1, 0, (-heading * Math.PI) / 180)); state.way.set(0, 0, 0); Object.assign(state, { stage: "landed", legs: 1, yaw: 0, pitch: 0, bank: 0, burn: 0, over: state.stand, scale: FOOT }); };
+/** It hangs where it is, level, its nose that way. */
+export const hangOver = (state, heading) => { state.turn.copy(turnBy(0, 1, 0, (-heading * Math.PI) / 180)); state.way.set(0, 0, 0); Object.assign(state, { yaw: 0, pitch: 0, bank: 0, burn: 0 }); };
 export const liftOff = (state) => { if (state.stage === "landed") state.stage = "rising"; };
 
 // How fast he goes that high up: as he comes near the ground it gets slow by itself, so that he is there in half a minute and never hits it.
@@ -115,7 +119,7 @@ export const step = (state, input, lie, dt, least = -Infinity) => {
     // (He brakes harder than he speeds up: he comes out of space a hundred times too fast for the air, and may never fall faster than the height he has left allows.)
     const most_ = quick * (state.boost ? BOOST : 1.1), going = way.length(); if (going > most_) way.multiplyScalar(1 - (1 - most_ / going) * ease(4, dt)); const sink = -way.dot(up), let_ = 14 + state.over * 0.62 + 400 * lets; if (sink > let_) way.addScaledVector(up, sink - let_);
     // What stands in his way he goes round, or stops at.
-    let stopped = false; const dx = way.x * dt, dz = way.z * dt, free = (x, z) => { const top = lie.stands(x, z); return top < 2 || top + CLEAR < state.over + 14; }; if (state.over > 700 || free(at.x + dx + Math.sign(dx) * 8, at.z + dz + Math.sign(dz) * 8)) at.add(way.clone().multiplyScalar(dt)); else { stopped = true; if (lets >= 1) { state.stage = "crashed"; return state; } at.y += way.y * dt; if (free(at.x + dx + Math.sign(dx) * 8, at.z)) { at.x += dx; way.z = 0; } else if (free(at.x, at.z + dz + Math.sign(dz) * 8)) { at.z += dz; way.x = 0; } else { way.x = way.z = 0; } }
+    let stopped = false; const dx = way.x * dt, dz = way.z * dt, free = (x, z) => { const top = lie.stands(x, z); return top < 2 || top + CLEAR < state.over + 14; }; if (state.over > 1500 || free(at.x + dx + Math.sign(dx) * 8, at.z + dz + Math.sign(dz) * 8)) at.add(way.clone().multiplyScalar(dt)); else { stopped = true; if (lets >= 1) { state.stage = "crashed"; return state; } at.y += way.y * dt; if (free(at.x + dx + Math.sign(dx) * 8, at.z)) { at.x += dx; way.z = 0; } else if (free(at.x, at.z + dz + Math.sign(dz) * 8)) { at.z += dz; way.x = 0; } else { way.x = way.z = 0; } }
     // The world is round: he goes on along it, and his way and his nose with him. (He may come out of space so fast that going straight on would throw him off it again.)
     { const round = new THREE.Quaternion().setFromUnitVectors(was, upAt(site, at)); way.applyQuaternion(round); turn.premultiply(round); }
     // The ground, the roofs, and how low he may be yet. (He looks a little ahead, so that he goes over a hill and not into it.)
@@ -130,5 +134,7 @@ export const step = (state, input, lie, dt, least = -Infinity) => {
   if (state.stage === "air" && state.high > site.top * 1.05 && way.dot(upAt(site, at)) > 0 && V(0, 0, -1).applyQuaternion(turn).dot(upAt(site, at)) > 0) state.stage = "out";
   return state;
 };
+/** Setting down and taking off it flies by itself, and goes on with that for `seconds` more, in small steps, as long as that lasts: otherwise it takes minutes where few pictures are drawn (fly/pace.js). Gives how many it took. */
+export const byItself = (state, lie, seconds) => { let went = 0; while (seconds - went > 1e-6 && (state.stage === "landing" || state.stage === "rising")) { const by = Math.min(0.05, seconds - went); step(state, { x: 0, y: 0 }, lie, by); went += by; } return went; };
 /** From fly/'s flight into this one: whether he is on his way down into the air of `ball` now, however flat he comes in and wherever it is. (Straight down fly/ has stopped him there, so that his engine counts too.) */
 export const goesDown = (flight, ball) => { if (!flight.low) return false; const at = V(...(ball.at || [0, 0, 0])), up = flight.at.clone().sub(at), front = V(0, 0, -1).applyQuaternion(flight.turn); return up.length() < ball.r + ball.low + 1 && front.dot(up.normalize()) < 0 && (flight.way.dot(front) > 1 || flight.burn > 0.3); };

@@ -4,13 +4,13 @@
 // limit. Left alone, each is what it always was. Pure.
 import { GALAXY_DIALS, RESEARCH, TREE_DIALS, WORK_DIALS } from "../space/age/dials.js";
 import { changesOf } from "./builtIn.js";
-import { globalTurn } from "./locks.js";
 
 export const NUMBERS = Object.freeze([
   { id: "n-asks", usual: 2, text: "At most {n} things a month wait for your answer: requests, offers, crises. The rest is told as news." },
   { id: "n-steps", usual: 3, text: "About {n} people in your life move a step towards what they want in a month." },
   { id: "n-left", usual: 35, text: "A bar on your You screen that nothing has built for {n} days loses a point a week, never under where it began." },
   { id: "n-say", usual: 60, none: 0, text: "A leader does what you ask once your say in their country is {n} of 100, or when they owe you one." },
+  { id: "n-drink", usual: 6, none: 0, text: "A drink at a bar or a pub on the map costs £{n}." },
   { id: "n-cash", usual: 1, only: true, text: "The black market takes cash only." },
   { id: "n-projects", usual: 4, text: "A time skip opens at most {n} new projects for the other countries." },
   { id: "n-projects-each", usual: 3, text: "Each of the other countries has at most {n} projects open at once." },
@@ -70,6 +70,37 @@ export const NUMBERS = Object.freeze([
   { id: "n-seed-price", usual: 2, none: 0, text: "The price of the Black Seed, in years of what space brings you: {n}. A year counts as £100 billion at least." },
   { id: "n-seed-build", usual: 5, none: 0, text: "The Black Seed takes {n} years to build." },
   { id: "n-seed-regions", usual: 16, none: 0, text: "You need {n} regions of the galaxy to build the Black Seed." },
+  { id: "n-storm", usual: 1, only: true, text: "The Storm Crown, which winds up a storm over a country, can be built. Only you can have one. It works only on the Earth, and leaves when the war is over, or when you say so. Over a country that fights a movement with no land of its own, it ends that war the same day, for that country. The Falling Legion does this too. It isn't used up, and you can build more than one. Only one works on a planet at a time." },
+  { id: "n-storm-price", usual: 15, none: 0, text: "The price of the Storm Crown, in billions of pounds: {n}." },
+  { id: "n-storm-build", usual: 1, none: 0, text: "The Storm Crown takes {n} years to build." },
+  { id: "n-storm-soldiers", usual: 500000, none: 0, high: 99999999, text: "The Storm Crown counts for {n} soldiers against the country it hangs over, in a war that is on." },
+  { id: "n-scythe", usual: 1, only: true, text: "The Scythe, which burns a trench through a planet's ground, can be built. Only you can have one, and it can't be used on the Earth. You can settle again where it cut. Other peoples who live there are gone. It isn't used up, and you can build more than one. Only one works on a planet at a time." },
+  { id: "n-scythe-price", usual: 0.5, part: true, none: 0, text: "The price of the Scythe, in years of what space brings you: {n}. A year counts as £100 billion at least." },
+  { id: "n-scythe-build", usual: 2, none: 0, text: "The Scythe takes {n} years to build." },
+  { id: "n-scythe-wide", usual: 3, none: 1, text: "The Scythe empties {n} regions that lie side by side." },
+  { id: "n-scythe-months", usual: 1, none: 1, text: "Each cut of the Scythe takes {n} months." },
+  { id: "n-scythe-out", usual: 1, only: true, text: "Everybody gets out of the regions before the Scythe cuts them. Without this, those who live there die. You always come home." },
+  { id: "n-maw", usual: 1, only: true, text: "The Maw, which eats moons and builds ships from them, can be built. Only you can have one, and it can't eat the Earth's Moon. It eats a planet's moons, a field of asteroids, or the pirates who live at its star, and what the pirates had in store is yours. What it eats is gone for good, so each can be eaten once. Mercury, Venus and the Moon have no moons to eat. It never eats a moon your people live on, and always leaves a giant planet the one moon where ships land. Freighters can't fetch metal from a field it ate. Ceres stays. It isn't used up, and you can build more than one. Only one works on a planet at a time." },
+  { id: "n-maw-price", usual: 0.5, part: true, none: 0, text: "The price of the Maw, in years of what space brings you: {n}. A year counts as £100 billion at least." },
+  { id: "n-maw-build", usual: 2, none: 0, text: "The Maw takes {n} years to build." },
+  { id: "n-maw-ships", usual: 50, none: 0, text: "Each meal of the Maw gives you {n} Cruisers. They are a new fleet at that star, and cost as much to keep each month as any others." },
+  { id: "n-maw-months", usual: 1, none: 1, text: "A meal of the Maw takes {n} months." },
+  { id: "n-hush", usual: 1, only: true, text: "The Hush, which puts out every light and engine under it, can be built. Only you can have one. The army of the country it hangs over can't fight while it is there. Countries that came to help it still can. Pirates who live at its star can't raid while it is there. It hangs over one country at a time, and only over one that is at war. It can't hang over a country that only fights a movement with no land of its own. It isn't used up, and you can build more than one. Only one works on a planet at a time." },
+  { id: "n-hush-price", usual: 0.5, part: true, none: 0, text: "The price of the Hush, in years of what space brings you: {n}. A year counts as £100 billion at least." },
+  { id: "n-hush-build", usual: 2, none: 0, text: "The Hush takes {n} years to build." },
+  { id: "n-knell", usual: 1, only: true, text: "The Knell, which shakes a planet until everything on it falls, can be built. Only you can have one, and it can't be used on the Earth. The planet stays as green as it was, and you can settle there again. Other peoples who live on it are gone. Stations above it aren't touched. It isn't used up, and you can build more than one. Only one works on a planet at a time." },
+  { id: "n-knell-price", usual: 1, none: 0, text: "The price of the Knell, in years of what space brings you: {n}. A year counts as £100 billion at least." },
+  { id: "n-knell-build", usual: 3, none: 0, text: "The Knell takes {n} years to build." },
+  { id: "n-knell-regions", usual: 5, none: 0, text: "You need {n} regions of the galaxy to build the Knell." },
+  { id: "n-knell-months", usual: 1, none: 1, text: "The Knell flattens everything on the ground of a planet in {n} months." },
+  { id: "n-knell-out", usual: 1, only: true, text: "Everybody gets out before the Knell flattens a planet. Without this, those who live there die. You always come home." },
+  { id: "n-grasp", usual: 1, only: true, text: "The Grasp, a hand that closes round a moon, can be built. Only you can have one, and it can't be used on the Earth or its Moon. It carries a planet's moon off, or drops it. A planet it drops a moon on is dead rock again, and everything on its ground is destroyed. You can settle there and make it green again. Each planet's moon can be taken once. Mercury, Venus and the Moon have none, and what the Maw ate is gone for the Grasp too. It never takes a moon your people live on. It isn't used up, and you can build more than one. Only one works on a planet at a time." },
+  { id: "n-grasp-price", usual: 1, none: 0, text: "The price of the Grasp, in years of what space brings you: {n}. A year counts as £100 billion at least." },
+  { id: "n-grasp-build", usual: 3, none: 0, text: "The Grasp takes {n} years to build." },
+  { id: "n-grasp-regions", usual: 5, none: 0, text: "You need {n} regions of the galaxy to build the Grasp." },
+  { id: "n-grasp-months", usual: 1, none: 1, text: "The Grasp takes {n} months to carry a moon off, or to drop it." },
+  { id: "n-grasp-years", usual: 25, none: 0, text: "A moon the Grasp carries off gives as much metal as all your colonies use in {n} years." },
+  { id: "n-grasp-out", usual: 1, only: true, text: "Everybody gets out before the Grasp drops a moon. Without this, those who live there die. You always come home." },
   { id: "n-ship-starts", usual: 50, none: 100, text: "With a Main drive, the ship you fly is up to speed in {n}% of the usual time." },
   { id: "n-ship-turn", usual: 20, none: 0, text: "With a Cluster engine, the ship you fly turns {n}% quicker." },
   { id: "n-ship-speed", usual: 20, none: 0, text: "With a Long burner, the ship you fly is {n}% faster." },
@@ -318,13 +349,21 @@ export const SPACE_BATTLES = Object.freeze([
   part("b-luck", 10, "Where you aren't there yourself the stronger side wins. Luck makes yours up to {n}% stronger or weaker."),
   part("b-mended", 30, "A warship of yours that is beaten is back in its fleet after {n} days.", { high: 9999 }),
   part("b-lets", 50, "With your own ship down you wake at the nearest place that lets you in: your own, or one of somebody who thinks {n} of 100 of you. Nothing is lost but what was in its hold.", { none: 0 }),
-  part("b-left", 2, "What is left of the ships you bring down is worth £{n} million for each point of their strength. A raider is 1, a gunboat 5, a warship 11, a flagship 40, and a Cruiser of yours 24.", { high: 99999 }),
+  part("b-left", 2, "What is left of the ships you bring down is worth £{n} million for each point of their strength. A raider is 1, a gunboat 5, a warship 11, a flagship 40, a Cruiser of yours 24, a turret 1 and a guard drone 0.5.", { high: 99999 }),
   much("b-alarm", 1, "You are warned a month before pirates come for a road that nobody guards, and time stops for it. Deleted, you never are.", { only: true }),
   part("b-raid", 8, "Pirates begin with a strength of {n}.", { high: 9999 }),
   part("b-year", 1, "Each year they are left alone adds {n} to it.", { high: 9999 }),
   part("b-more", 8, "Those who come after a base of theirs is taken have {n} more for each one you took.", { high: 9999 }),
   part("b-far", 30, "Those in the regions of the galaxy have {n} more.", { high: 9999 }),
-  part("b-base", 50, "They are {n}% stronger at their base.", { high: 9999 }),
+  part("b-base", 50, "They are {n}% stronger at their base, with its turrets and guard drones counted in, and have never fewer ships there than on a raid.", { high: 9999 }),
+  part("b-turrets", 4, "{n} turrets stand at their base. They turn and shoot by themselves, only at whoever fights those who own them and never at a guest.", { high: 40 }),
+  part("b-turret-reach", 4, "A turret reaches {n} kilometres,", { none: 0 }),
+  part("b-turret-harm", 6, "does {n} of harm with each shot, five shots in two seconds (the smallest ship you can fly holds 110, and as much shield),", { high: 9999 }),
+  part("b-turret-holds", 300, "and is shot to pieces after {n} of harm.", { none: 1, high: 99999 }),
+  part("b-drones", 4, "{n} guard drones fly round their base, by the same rule as the turrets.", { high: 60 }),
+  part("b-drone-far", 2.5, "They go no further than {n} kilometres from it,", { none: 0 }),
+  part("b-drone-harm", 0.95, "each shot of theirs does {n} of harm, four in a second,", { high: 9999 }),
+  part("b-drone-holds", 26, "and one is destroyed after {n} of harm.", { none: 1, high: 99999 }),
   part("b-hunted", 2, "A ship you are paid to bring down is a gunboat, with {n} small ships beside it.", { none: 0, high: 99 }),
   part("b-hurt", 12, "Ships of theirs that you brought down are missing for {n} months."),
 ]);
@@ -426,6 +465,22 @@ export const SPACE_OTHERS = Object.freeze([
   part("o-liss-ended-years", 20, "They remember that for {n} years."),
   part("o-hurn-comes", 5, "The Hurn come to you in a warship {n} years after your first region of the galaxy. Deleted, only you can come to them.", never),
   part("o-hurn-home", 1, "If a ship of yours comes to the star of the Hurn first, you meet them there {n} days later, or on the same day if you come yourself. Deleted, only they can come to you.", never),
+  part("o-kessari-comes", 2, "The Kessari come to you in a merchant ship {n} years after your first region of the galaxy. Deleted, only you can come to them.", never),
+  part("o-kessari-home", 1, "If a ship of yours comes to the star of the Kessari first, you meet them there {n} days later, or on the same day if you come yourself. Deleted, only they can come to you.", never),
+  part("o-velune-comes", 3, "The Velune come to your brightest light {n} years after your first region of the galaxy. Deleted, only you can come to them.", never),
+  part("o-velune-home", 1, "If a ship of yours comes to the star of the Velune first, you meet them there {n} days later, or on the same day if you come yourself. Deleted, only they can come to you.", never),
+  part("o-green-comes", 4, "The green Liss come to you in a long green ship {n} years after your first region of the galaxy. Deleted, only you can come to them.", never),
+  part("o-green-home", 1, "If a ship of yours comes to the star of the green Liss first, you meet them there {n} days later, or on the same day if you come yourself. Deleted, only they can come to you.", never),
+  part("o-ennu-comes", 6, "The Ennu come to you in a ship nobody saw come {n} years after your first region of the galaxy. Deleted, you never meet them.", never),
+  part("o-violet-comes", 7, "The violet Liss come to you in a dark ship {n} years after your first region of the galaxy. Deleted, you never meet them.", never),
+  part("o-naiun-comes", 8, "The Naiun come to you {n} years after your first region of the galaxy. Deleted, only you can come to them.", never),
+  part("o-naiun-home", 1, "If a ship of yours comes to the star of the Naiun first, you meet them there {n} days later, or on the same day if you come yourself. Deleted, only they can come to you.", never),
+  part("o-ouranth-home", 1, "The Ouranth never come to you. If a ship of yours comes to their star, you meet them there {n} days later, or on the same day if you come yourself. Deleted, you never meet them.", never),
+  part("o-orrukai-comes", 10, "The Orrukai come to you with their book of contracts {n} years after your first region of the galaxy. Deleted, you never meet them.", never),
+  part("o-ordin-comes", 9, "The Ordin come to you in a grey ship {n} years after your first region of the galaxy. Deleted, only you can come to them.", never),
+  part("o-ordin-home", 1, "If a ship of yours comes to the star of the Ordin first, you meet them there {n} days later, or on the same day if you come yourself. Deleted, only they can come to you.", never),
+  part("o-thrum-comes", 11, "The Thrum come to you in a ship that has grown {n} years after your first region of the galaxy. Deleted, only you can come to them.", never),
+  part("o-thrum-home", 1, "If a ship of yours comes to the star of the Thrum first, you meet them there {n} days later, or on the same day if you come yourself. Deleted, only they can come to you.", never),
   part("o-hurn-start", 57, "Each house of the Hurn begins by standing {n} of 100 by whoever has their throne."),
   part("o-hurn-sworn", 40, "A house stands by the throne from {n} of 100."),
   part("o-hurn-half", 50, "The throne stands while houses with more than {n} of every 100 warships stand by it. Deleted, it never falls."),
@@ -446,6 +501,57 @@ export const SPACE_OTHERS = Object.freeze([
   part("o-hurn-crowned", 20, "When the side you back wins, the Hurn think {n} of 100 better of you."),
   part("o-hurn-against", 10, "When it loses, they think {n} of 100 worse of you."),
   part("o-hurn-crowned-years", 20, "They remember either for {n} years."),
+  // How the other peoples decide, all of them (runtime/space/age/governments.js), and what topples each (ruled.js).
+  part("o-liss-war", 6, "The Liss go to war against another people only if {n} of the seven Tidemothers vote for it. Deleted, it takes none."),
+  part("o-gov-trade", 25, "A people of the sky trades with whoever it thinks {n} of 100 of."),
+  part("o-gov-treaty", 60, "It signs a treaty with whoever it thinks {n} of 100 of. The Kessari and the Orrukai sign with anybody who pays."),
+  part("o-gov-peace", 40, "It makes peace with whoever it thinks {n} of 100 of."),
+  part("o-gov-alliance", 75, "It fights beside whoever it thinks {n} of 100 of."),
+  part("o-gov-war", 75, "It goes to war against another people once it is {n} of 100 against them, which is 100 less what it thinks of them."),
+  part("o-gov-own", 10, "Those who decide for a people each think up to {n} points better or worse of another people than the rest do."),
+  part("o-gov-short", 10, "A people that goes without something is {n} points nearer to any of these."),
+  part("o-gov-treaty-mood", 5, "A treaty with any of them but the Liss makes them think {n} of 100 better of you for as long as it stands."),
+  part("o-gov-again", 12, "If one of them says no to a treaty, you can ask again {n} months later. Deleted, at once."),
+  part("o-gov-ended", 25, "Ending a treaty makes them think {n} of 100 worse of you."),
+  part("o-gov-ended-years", 20, "They remember that for {n} years."),
+  part("o-gov-worlds", 25, "The green Liss and the Ordin think {n} of 100 worse of you once you have destroyed a world."),
+  part("o-kessari-swing", 5, "Up to {n} shares of the Kessari change hands in a year by themselves. Yours never do."),
+  part("o-kessari-share", 1000, "The first of their hundred shares costs you £{n} million.", { high: 99999999 }),
+  part("o-kessari-share-more", 250, "Each one costs £{n} million more than the one before.", { high: 99999999 }),
+  part("o-kessari-price", 500, "They sign a treaty for £{n} million. If the chair is yours it costs nothing.", { high: 99999999 }),
+  part("o-kessari-clans", 5, "Once the desert clans have had your word for {n} years, they close the roads with you."),
+  part("o-orrukai-price", 500, "The Orrukai sign a treaty for £{n} million.", { high: 99999999 }),
+  part("o-velune-swing", 8, "Each year up to {n} of every 100 Velune fly to another lamp by themselves."),
+  part("o-velune-news", 6, "News of yours brings a lamp {n} more of every 100."),
+  part("o-velune-liked", 10, "Those at that lamp think {n} of 100 better of you for it."),
+  part("o-velune-years", 5, "They remember it for {n} years."),
+  part("o-velune-story", 12, "A story that isn't true brings it {n} more of every 100."),
+  part("o-velune-lie-found", 25, "They find out {n} times in 100. Three quarters of that lamp's Velune leave it then."),
+  part("o-velune-shut", 10, "After that they stay away from you for {n} years."),
+  part("o-naiun-swing", 9, "Each year the bond between Oressa and Othraun moves by up to {n} points by itself, and comes back towards 80."),
+  part("o-naiun-splits", 20, "Under {n} points their sea splits into two states."),
+  part("o-naiun-alone", 25, "A treaty with only one of them costs the bond {n} points."),
+  part("o-naiun-mends", 3, "To bring them together again you have to talk with both once a year, {n} times."),
+  part("o-naiun-gift", 500, "A present for both costs £{n} million.", { high: 99999999 }),
+  part("o-naiun-liked", 10, "It makes both think {n} of 100 better of you. So does going down to Othraun, with him."),
+  part("o-naiun-sister", 8, "A talk with his sister makes Othraun think {n} of 100 better of you."),
+  part("o-naiun-years", 5, "They remember each of these for {n} years."),
+  part("o-green-blight", 2, "Each year there is a chance of {n} in 100 that a blight comes into the wood of the green Liss."),
+  part("o-green-heals", 70, "Their queen heals it {n} times in 100 if you help nobody. If she doesn't, the other one does, and is queen."),
+  part("o-green-help", 200, "Helping one of them to heal it costs £{n} million.", { high: 99999999 }),
+  part("o-green-liked", 10, "A load of living seeds, or your help with a blight, makes them think {n} of 100 better of you."),
+  part("o-green-years", 10, "They remember each of these for {n} years."),
+  part("o-violet-fails", 30, "A raid of the violet Liss fails {n} times in 100. They go on one a year."),
+  part("o-violet-lost", 3, "After {n} failed raids in a row the captains choose again."),
+  part("o-violet-liked", 10, "A port to hide in makes them think {n} of 100 better of you."),
+  part("o-violet-years", 5, "They remember that for {n} years."),
+  part("o-ordin-relic", 8, "Each relic you bring back makes the Ordin think {n} of 100 better of you, for good."),
+  part("o-ordin-asks", 5, "Once you have brought back {n} relics, they ask you what they were made to keep safe."),
+  part("o-ordin-meant", 10, "Your answer makes them think {n} of 100 better of you, for good."),
+  part("o-ennu-things", 3, "The Ennu say yes to you once all of them have seen {n} things of yours, one a year."),
+  part("o-ouranth-watch", 100, "One of the Ouranth is awake for {n} years, then the next."),
+  part("o-ouranth-gift", 1000, "A gift for them costs £{n} million.", { high: 99999999 }),
+  part("o-ouranth-gifts", 3, "Once they remember {n} gifts of yours they say yes to a treaty."),
   part("o-liss-news", 1, "They tell you something about themselves {n} months after you first speak. Deleted, they never do.", never),
   part("o-liss-news-every", 12, "After that they tell you something more every {n} months. Deleted, that one thing is all.", never),
   // What lives on other worlds (runtime/space/age/lifeFound.js).
@@ -456,7 +562,7 @@ export const SPACE_OTHERS = Object.freeze([
   // The young peoples (runtime/space/age/young.js, peoples.js).
   part("o-young-first", 2, "You meet the first of the thirty young peoples once you have {n} regions of the galaxy, wherever they are. Any other you meet when your people come to its region, or a ship of yours or you yourself to its star.", never),
   part("o-young-many", 30, "{n} young peoples live in the galaxy, of the thirty there are. Deleted, there are none.", { high: 30 }),
-  part("o-young-year", 2016, "They stand where they begin, from tools to the stars, on 1 January of the year {n}, and climb from there.", { none: 2016, high: 9999 }),
+  part("o-young-year", 2016, "They stand where they begin, from tools to the stars, on 1 January of the year {n}, and climb from there. The rulers of the other peoples, and what goes on among them, are counted from that day too.", { none: 2016, high: 9999 }),
   part("o-young-pace", 100, "The young peoples climb by themselves at {n} of 100 of their own pace, from tools to cities, machines, first flight and the stars.", { high: 10000 }),
   part("o-young-trade", 1.5, "One you trade with climbs {n} times as fast.", { none: 1 }),
   part("o-young-help", 3, "One you help climbs {n} times as fast.", { none: 1 }),
@@ -482,6 +588,65 @@ export const SPACE_OTHERS = Object.freeze([
   part("o-young-prized", 2, "What a young people prizes most counts {n} times.", { none: 1 }),
   part("o-young-hates-war", 30, "It thinks {n} of 100 worse of you for a war over what you brought."),
   part("o-young-forgets", 10, "It remembers such a war for {n} years."),
+  part("o-far-year", 2016, "The great peoples stand where they begin in the year {n}, and live by themselves from then on, whether you know them or not.", { none: 2016, high: 9000 }),
+  part("o-far-road", 12, "Two great peoples at peace sell each other up to {n} loads a month of each of their goods. (A region needs 10 of each.) Deleted, only a treaty lets them trade."),
+  part("o-far-treaty-road", 45, "With a treaty between them it is up to {n} loads.", { high: 1000 }),
+  part("o-far-holds", 24, "They have room for what they need in {n} months.", { none: 1, high: 1000 }),
+  part("o-far-turns", 15, "Of what they have a year's need of in store they make {n}% less, and half as much more of what they are shortest of."),
+  part("o-far-bad", 30, "Each year there is a chance of {n} in 100 that a great people has a bad year for one of its goods."),
+  part("o-far-bad-less", 80, "In a bad year it makes {n}% less of it."),
+  part("o-far-burns", 0.15, "Each warship of theirs burns {n} loads of fuel a month."),
+  part("o-far-ship-metal", 4, "Each warship they build takes {n} loads of metal.", { none: 0.01 }),
+  part("o-far-builds", 15, "Each year they build {n} of every 100 warships they are short of."),
+  part("o-far-spreads", 14, "About once in {n} years a great people goes on to a free region beside its own. Never one of yours, or one with the home of another. Deleted, none does.", { high: 1000 }),
+  part("o-far-middle", 44, "They go on to none of the {n} regions nearest the middle of the galaxy. Deleted, they may.", { high: 480 }),
+  part("o-far-treaty", 12, "A treaty makes two of them think {n} of 100 better of each other."),
+  part("o-far-trades", 6, "Trade makes whoever buys think {n} of 100 better of whoever sells."),
+  part("o-far-hungry", 16, "After half a year short of something, a people thinks {n} of 100 worse of one that has enough of it."),
+  part("o-far-border", 5, "They think {n} of 100 worse of whoever lives right beside them."),
+  part("o-far-affair", 30, "Each year there is a chance of {n} in 100 that something happens between two of them, good or bad."),
+  part("o-far-affair-worth", 12, "It makes one of them think {n} of 100 better or worse of the other."),
+  part("o-far-affair-years", 8, "They remember it for {n} years, and a treaty that somebody let go as long."),
+  part("o-far-wants", 18, "Whoever is short of something is {n} points nearer to signing a treaty."),
+  part("o-far-from", 52, "A Tidemother of the Liss votes for a treaty with another people, or for a war, from {n} of 100."),
+  part("o-far-votes", 4, "A treaty with another people takes the votes of {n} of the seven."),
+  part("o-far-war-votes", 6, "A war takes the votes of {n} of the seven. The Liss only ever fight for a region that was taken from them."),
+  part("o-far-minds", 14, "Each Tidemother has a mind of her own: up to {n} points either way, another each year."),
+  part("o-far-sworn", 42, "Whoever has the throne of the Hurn signs a treaty from {n} of 100."),
+  part("o-far-lasts", 15, "A treaty between two peoples runs for {n} years, and then both are asked again. Deleted, they sign none."),
+  part("o-far-dear", 2, "What the Liss ask of you for a load follows the prices they have themselves: up to {n} times as much, or as little. Deleted, it doesn't.", { none: 1 }),
+  part("o-far-ended", 8, "Letting one go makes the other think {n} of 100 worse of them."),
+  part("o-far-notice", 12, "A people says {n} months ahead that it goes to war. Deleted, it says nothing."),
+  part("o-far-calms", 40, "It doesn't, if by then it thinks {n} of 100 of the other again."),
+  part("o-far-dares", 75, "Nobody begins a war with fewer than {n} warships for every 100 of the other's.", { high: 1000 }),
+  part("o-far-reach", 3, "They fight for one region of the other's, at most {n} regions from their own. Never one with a home in it."),
+  part("o-far-attacked", 15, "Whoever is attacked thinks {n} of 100 worse of the other."),
+  part("o-far-taken", 12, "Whoever loses a region thinks {n} of 100 worse of whoever took it."),
+  part("o-far-remembers", 20, "They remember both for {n} years."),
+  part("o-far-sends", 45, "A fleet of theirs is {n} of every 100 warships they have at home."),
+  part("o-far-way", 25, "A fleet of theirs takes {n} days from one region to the next.", { none: 1, high: 1000 }),
+  part("o-far-waits", 10, "It fights {n} days after it comes."),
+  part("o-far-rests", 3, "After a battle nobody sets off again for {n} months."),
+  part("o-far-at-home", 15, "Whoever holds the star is {n}% stronger there."),
+  part("o-far-front", 12, "The Thrum and the Ordin fight at one star every {n} months, without an end, and neither gains a region by it. Deleted, they never do."),
+  part("o-far-gives", 60, "Whoever has fewer than {n} of every 100 warships left that they began a war with, and would have to attack next, gives up."),
+  part("o-far-longest", 5, "A war of theirs lasts {n} years at most. Whoever holds the star then keeps the region.", { none: 100 }),
+  part("o-far-truce", 10, "After a war the two don't fight again for {n} years, and don't trade or sign anything either."),
+  part("o-far-shame", 10, "After a lost war each house stands {n} points less by whoever has the throne of the Hurn."),
+  part("o-far-glory", 8, "After one that was won, {n} points more."),
+  part("o-far-counts", 10, "The houses remember it for {n} years."),
+  part("o-far-beside", 15, "Fight beside a great people in one of its battles, and it thinks {n} of 100 better of you."),
+  part("o-far-against", 20, "The other side thinks {n} of 100 worse of you."),
+  part("o-far-both", 10, "Both remember it for {n} years."),
+  part("o-far-word", 1, "Speak between two great peoples for a treaty or for peace, and each counts what it thinks of the other, and {n} point for every point it thinks of you over 50. Under 50 it counts against you."),
+  part("o-far-word-lost", 1, "For peace it also counts {n} point for each of 100 warships it has lost since the war began."),
+  part("o-far-word-from", 50, "Each says yes from {n} points. Both must."),
+  part("o-far-word-waits", 12, "You can speak between the same two again after {n} months."),
+  part("o-far-word-thanks", 8, "If they do as you asked, both think {n} of 100 better of you, for as long as they remember a battle with you in it."),
+  part("o-far-help", 1, "What they lack you can send them: {n} month's need of it. Deleted, you can't."),
+  part("o-far-help-worth", 6, "They think {n} of 100 better of you for it, for as long as they remember a battle with you in it."),
+  part("o-far-help-short", 8, "{n} points more if they went short of it."),
+  part("o-far-help-waits", 6, "You can send the same people something again after {n} months."),
 ]);
 // Space stations (runtime/space/age/stations.js).
 export const STATION_NUMBERS = Object.freeze([
@@ -529,11 +694,25 @@ export const SPACE_WAY = Object.freeze([
   part("w-rate", 110, "Your hyperdrive takes you {n}% of the way to the nearest world in a second, so it is slow near a world and fast far from any.", { none: 1000, high: 1000 }),
   part("w-away", 2.6, "Straight away from a world it goes {n} times as fast as that.", { none: 1, high: 10 }),
   part("w-most", 450, "It never goes faster than {n} million km a second.", { ...never, high: 99999 }),
+  part("w-stars", 8, "Between two stars it never goes faster than {n}% of the whole way in a second.", { ...never, high: 100 }),
   part("w-stop", 85, "It turns itself off when you come to a world, as high above it as {n}% of that world's radius.", { high: 1000 }),
   part("w-least", 1300, "It never turns itself off lower than {n} km above a world.", { high: 99999 }),
   part("w-point", 0.7, "Point your ship at another world for {n} seconds on the way, and you are bound for it.", { high: 60 }),
+  part("w-pull", 8, "With the hyperdrive on, a world within {n} degrees of where you point draws your ship onto it, so that you don't fly past. You can always steer away. With 0, none does.", { high: 45 }),
   part("w-rocket", 259, "When you fly there yourself, a rocket takes {n} days for 225 million km, about as far as Mars is.", { high: 9999 }),
   part("w-nuclear", 166, "When you fly there yourself, a nuclear engine takes {n} days for 225 million km.", { high: 9999 }),
+]);
+// The player's powers up in space (runtime/powerSpace.js, space/age/teleport.js). A deleted limit doesn't hold any of them back.
+export const SPACE_POWERS = Object.freeze([
+  { id: "h-been", usual: 1, only: true, text: "A power takes you at once only to a world you have stood on before, or to the Earth. Deleted, it takes you to any world." },
+  { id: "h-ship", usual: 1, only: true, text: "Your own ship stays where it is when a power takes you somewhere at once. Deleted, it comes with you." },
+  { id: "h-loads", usual: 1, only: true, text: "Police still take what is banned out of your ship while you wear another face. Deleted, they don't look." },
+  part("h-police", 2, "With a power that brings luck, police look through your ship {n} times less often. Deleted, they never do.", { none: Infinity, high: 9999 }),
+  part("h-liked", 5, "With a power that makes peoples like you, a people thinks {n} of 100 better of you once you come to its star yourself."),
+  part("h-liked-low", 2, "With that power set lower than it goes, {n} of 100 better."),
+  part("h-liked-years", 5, "They think so for {n} years, and it counts once at a time. Deleted, it counts for good.", { high: 1000 }),
+  part("h-skill", 100, "With a power that flies or mends your ship, you count as somebody aboard with a skill of {n} of 100.", { none: 0 }),
+  part("h-lead", 15, "With a power that leads, fleets that fight beside you do {n}% more harm, unless an admiral of theirs does better."),
 ]);
 // Those who come after him (runtime/family/livingOn.js). A deleted one is that nothing of it happens, or that nothing stops it.
 export const FAMILY = Object.freeze([
@@ -546,7 +725,7 @@ export const FAMILY = Object.freeze([
   part("f-work", 21, "They take a job when they are {n}. Deleted, nobody does.", never),
   part("f-old", 85, "They and their partners die of old age at about {n}, up to 15 years sooner or later. Whoever has stopped ageing doesn't. Deleted, nobody dies of old age.", { ...never, high: 100000 }),
 ]);
-const MOST = 1000, by = new Map([...NUMBERS, ...PLOT_NUMBERS, ...RELIGION, ...FAMILY, ...PEOPLE_ALOFT, ...LEGEND_NUMBERS, ...STAND_NUMBERS, ...SHIP_CREW, ...SPACE_GOODS, ...LINKS, ...STEP_IN, ...COLONY_PEOPLE, ...SPACE_CLIMB, ...SPACE_EXOTIC, ...SPACE_OTHERS, ...SPACE_JOBS, ...SPACE_WAY, ...SPACE_BATTLES, ...STATION_NUMBERS, ...MOSTS].map((one) => [one.id, one]));
+const MOST = 1000, by = new Map([...NUMBERS, ...PLOT_NUMBERS, ...RELIGION, ...FAMILY, ...PEOPLE_ALOFT, ...LEGEND_NUMBERS, ...STAND_NUMBERS, ...SHIP_CREW, ...SPACE_GOODS, ...LINKS, ...STEP_IN, ...COLONY_PEOPLE, ...SPACE_CLIMB, ...SPACE_EXOTIC, ...SPACE_OTHERS, ...SPACE_JOBS, ...SPACE_POWERS, ...SPACE_WAY, ...SPACE_BATTLES, ...STATION_NUMBERS, ...MOSTS].map((one) => [one.id, one]));
 export const usualOf = (id) => by.get(id).usual;
 // What it is in this scenario: his number, no limit where he deleted it, and the usual one where he said nothing.
 export const ruleNumber = (world, id) => {
@@ -554,28 +733,27 @@ export const ruleNumber = (world, id) => {
   if (said === undefined) return usual;
   const number = parted ? Number(said) : Math.floor(Number(said)); return !said.trim() ? none : Number.isFinite(number) && number >= 0 ? Math.min(high, number) : usual;
 };
-export const ruleHolds = (world, id) => changesOf(world)[id]?.trim() !== "";
+export const ruleHolds = (world, id) => !(world?.builtInRules && changesOf(world)[id]?.trim() === "");
 
 export const HIGHEST = 99999999;
 // The most of a thing is asked for where only a record is at hand, so what the world at hand says is kept here (gameState.js normalizeWorldState takes it up).
 const seen = new Map();
-let hand = {}, lastWorld = {}, turn = 0;
+let hand = {};
 // Whether he may write a part of a whole one ("0.5").
 export const mayPart = (id) => by.get(id).part === true;
 export const highestOf = (id) => by.get(id).high ?? (id.startsWith("m-") ? HIGHEST : MOST - 1);
+// Whether what he typed is a number this rule can have.
+export const fitsRule = (id, words) => (mayPart(id) ? /^\d{1,8}(\.\d{1,4})?$/ : /^\d{1,8}$/).test(words) && Number(words) <= highestOf(id);
 export const takeLimits = (world) => {
-  const his = changesOf(world); hand = {}; turn = globalTurn();
-  lastWorld = { builtInRules: world?.builtInRules, lockedRules: world?.lockedRules };
+  const his = world?.builtInRules ? changesOf(world) : {}; hand = {};
   for (const { id, usual, high } of MOSTS) if (typeof his[id] === "string") {
     const said = his[id].trim(), number = Math.floor(Number(said)), most = !said ? high ?? Infinity : Number.isFinite(number) && number >= 0 ? Math.min(high ?? HIGHEST, number) : usual;
     hand[id] = most; if (most > (seen.get(id) ?? usual)) seen.set(id, most);
   }
 };
 // How many there can be before one more is refused; and how many a record keeps, never fewer than any world here has asked for, so that nothing of a game is lost.
-// (The global rules can come in after the world at hand did.)
-const fresh = () => { if (turn !== globalTurn()) takeLimits(lastWorld); };
-export const mostOf = (id) => { fresh(); return hand[id] ?? usualOf(id); };
-export const keptOf = (id) => { fresh(); return Math.max(usualOf(id), seen.get(id) ?? 0); };
+export const mostOf = (id) => hand[id] ?? usualOf(id);
+export const keptOf = (id) => Math.max(usualOf(id), seen.get(id) ?? 0);
 // `after` without what is one too many. What was there `before` always stays.
 export const noMore = (id, before, after) => {
   const most = mostOf(id); if (after.length <= most || after.length <= before.length) return after;
@@ -583,5 +761,3 @@ export const noMore = (id, before, after) => {
   return after.filter((one) => had.has(one.id) || (room -= 1) >= 0);
 };
 export const noneTooMany = (ids, before, after) => { let out = after; for (const [key, id] of Object.entries(ids)) { const rows = noMore(id, before[key] || [], after[key] || []); if (rows !== after[key] && after[key]) out = { ...out, [key]: rows }; } return out; };
-// All of them, whatever their kind: what can be locked or made global (GameUI/GlobalRules.jsx, server/gameRules.js).
-export const EVERY_NUMBER = Object.freeze([...by.values()]);
