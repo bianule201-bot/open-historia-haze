@@ -53,6 +53,34 @@ import { RELEASES } from "./notesReleases.js";
 // The updates since the notice existed, newest first (new ones at the top); with the past (notesPast.js) they
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
+  // Space pinch zoom, phone map panels and in-place updates for the fork's Android builds.
+  {
+    id: "2026-12-phone-map-fold-zoom",
+    kind: "minor",
+    date: "2026-12-30",
+    banners: [{
+      title: "Space and the map fit your phone better",
+      items: [
+        "In Space mode, you can now use two fingers to zoom in and out.",
+        "On a phone, the map panels now have a minus button. Press it to fold the panel to a small strip above the bottom bar, and press the strip to open it again.",
+        "The Space card, the Space buttons, and the Countries and Research pages now fit a phone screen without going off it.",
+        "The app can now install a new build over the old one and keep your saves. This build needs one fresh install; after that, updates install in place.",
+      ],
+    }],
+  },
+  // The Space card on a phone: along the bottom, and foldable (Game/Space/spaceMap.css).
+  {
+    id: "2026-12-space-card-phones",
+    kind: "minor",
+    date: "2026-12-29",
+    banners: [{
+      title: "The Space card fits your phone",
+      items: [
+        "On a phone, the Space card now sits along the bottom of the screen. Its left side is no longer cut off.",
+        "Press the minus button to fold the card to a small strip. Press the strip to open the card again.",
+      ],
+    }],
+  },
   // The great peoples as they look (Game/Space/races/): the Liss first.
   {
     id: "2027-01-meet-the-liss",

@@ -197,5 +197,8 @@
   .oh-flat-card h2 { font-size: 23px; }
   .oh-flat-card dl { margin-top: 8px; }
   .oh-flat-card dl > div { padding: 7px 0; }
+  /* (Folded, the card is a small strip above the bottom bar, at the right, clear of the top controls.) */
+  .oh-flat .oh-flat-card[data-folded] { align-items: center; border-radius: 16px; bottom: calc(.75rem + env(safe-area-inset-bottom, 0px)); display: flex; left: auto; max-height: none; max-width: calc(100vw - 1.5rem); padding: 0; right: calc(.75rem + env(safe-area-inset-right, 0px)); top: auto; width: auto; z-index: 10001; }
+  .oh-flat[data-bar] .oh-flat-card[data-folded] { bottom: calc(4rem + env(safe-area-inset-bottom, 0px)); }
 }
 

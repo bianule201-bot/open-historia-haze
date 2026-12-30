@@ -445,8 +445,22 @@ export const createZoom = (box, { still = () => false, onTell = () => {}, onPick
   // (Come up from the Earth's map by the wheel, the same turn of it takes him no farther: a new one does.)
   let rose = -1e9, carried = -1e9;
   const wheel = (event) => { if (event.target.closest?.("[data-own]")) return; event.preventDefault(); const now_ = performance.now(); if ((now_ - carried < 220 && now_ - rose < 2500) || (event.deltaY > 0 && now_ - rose < 1000)) { carried = now_; return; } const change = clamp(event.deltaY * (event.deltaMode === 1 ? 33 : event.deltaMode === 2 ? 400 : 1), -300, 300) * (event.ctrlKey ? 0.012 : 0.0036); by(...whereAt(event), change * quick(aim)); };
-  const down = (event) => { if (event.button > 0 || event.target.closest?.("[data-own]")) return; box.setPointerCapture?.(event.pointerId); hand = { at: whereAt(event), moved: 0 }; };
+  // (Two fingers on a touch screen: spread them to come closer, pinch them to go farther, round the point between them.)
+  const touching = new Map();
+  let pinch = null;
+  const down = (event) => {
+    if (event.button > 0 || event.target.closest?.("[data-own]")) return;
+    box.setPointerCapture?.(event.pointerId); touching.set(event.pointerId, whereAt(event));
+    if (touching.size >= 2) { const [a, b] = [...touching.values()]; pinch = { dist: Math.hypot(a[0] - b[0], a[1] - b[1]) }; hand = null; stopHere(); return; }
+    hand = { at: whereAt(event), moved: 0 };
+  };
   const move = (event) => {
+    if (touching.has(event.pointerId)) touching.set(event.pointerId, whereAt(event));
+    if (touching.size >= 2) {
+      const [a, b] = [...touching.values()], dist = Math.hypot(a[0] - b[0], a[1] - b[1]), mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      if (pinch && pinch.dist > 0 && dist > 0) { const change = -Math.log(dist / pinch.dist) * quick(aim); if (Math.abs(change) > 0.0001) by(mid[0], mid[1], change); }
+      pinch = { dist }; pointer = null; return;
+    }
     if (event.target.closest?.("[data-own]") && !hand) { pointer = null; return; } const at = whereAt(event); pointer = at; if (!hand) return; const dx = at[0] - hand.at[0], dy = at[1] - hand.at[1]; hand.moved += Math.hypot(dx, dy); if (hand.moved < 4) return; hand.at = at; stopHere(); turned = -1e9; aim = clamp(aim, now.l - 3, now.l + 3);
     const l = now.l, k = HALF_LENS / (H / 2);
     if (ball && l < ln(landing(ball.size) * 1.1)) { ground?.own.turn(dx, dy); }
@@ -456,12 +470,17 @@ export const createZoom = (box, { still = () => false, onTell = () => {}, onPick
     else if (l < dl.pick) { pan.x = clamp(pan.x - dx * k, -0.5, 0.5); pan.y = clamp(pan.y + (dy * k) / C, -0.5, 0.5); now.x -= dx * k * Math.exp(l); now.y += ((dy * k) / C) * Math.exp(l); }
     else { const x = now.x - dx * k * Math.exp(l), y = now.y + ((dy * k) / C) * Math.exp(l), to = inGalaxy(x, y); keep(to.x, to.y, aim); line = to; Object.assign(now, to); }
   };
-  const up = () => {
+  const up = (event) => {
+    if (touching.size) {
+      touching.delete(event.pointerId);
+      if (pinch) { if (touching.size < 2) pinch = null; hand = null; pointer = null; return; }
+    }
     const was = hand; hand = null; if (was?.spin && ball && now.l > ln(landing(ball.size) * 1.3)) { spot = null; dropGround(); } if (!was || was.moved >= 4 || !pointer) return; mark(view());
     if (target?.own) { onPick({ own: true }); return; } const to = has.sends ? sendsTo() : null; if (to && onSend(to, pointer)) return; if (ships.press(...pointer)) return; if (target?.plot >= 0) ground.own.press(target.plot); else if (target?.spot) { onPick({ place: ball.place, spot: target.spot.id }); } else if (target?.world) go({ world: target.world, l: "world" }); else if (target?.star) go({ star: target.star, world: null, l: ln(target.star.great ? GREAT_FROM : SYSTEM) });
     else if (now.l >= ln(7000)) { const [px, py] = pointer, at = plate && px >= plate[0] && px <= plate[2] && py >= plate[1] && py <= plate[3] ? HOLES[0] : spotUnder(view(), W, H, px, py), region = regionAt(at.x, at.y); if (region) onPick({ region: region.n }); }
   };
-  const away = () => { pointer = null; }, heard = [["pointerdown", down], ["pointermove", move], ["pointerup", up], ["pointercancel", () => { hand = null; }], ["pointerleave", away], ["wheel", wheel, { passive: false }]];
+  const lift = (event) => { hand = null; if (event?.pointerId !== undefined) { touching.delete(event.pointerId); if (touching.size < 2) pinch = null; } };
+  const away = (event) => { pointer = null; if (event?.pointerId !== undefined) { touching.delete(event.pointerId); if (touching.size < 2) pinch = null; } }, heard = [["pointerdown", down], ["pointermove", move], ["pointerup", up], ["pointercancel", lift], ["pointerleave", away], ["wheel", wheel, { passive: false }]];
   for (const [name, take, how] of heard) box.addEventListener(name, take, how);
 
   const fit = () => { overIt = covered(); const at = box.getBoundingClientRect(); W = Math.max(1, at.width); H = Math.max(1, at.height); R = Math.min(1.75, look.sharp, globalThis.devicePixelRatio || 1); sky.resize(W, H, R); ballOn.width = Math.round(W * R); ballOn.height = Math.round(H * R); if (ground) { ground.own.resize(W, H); Object.assign(ground, { W, H }); } lands.resize(W, H, R); };
