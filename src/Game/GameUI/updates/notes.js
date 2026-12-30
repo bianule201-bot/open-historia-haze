@@ -53,6 +53,20 @@ import { RELEASES } from "./notesReleases.js";
 // The updates since the notice existed, newest first (new ones at the top); with the past (notesPast.js) they
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
+  // Fate (adult sandbox) 2.0 is back in the bundled scenarios.
+  {
+    id: "2026-12-fate-sandbox-back",
+    kind: "minor",
+    date: "2026-12-30",
+    banners: [{
+      title: "The Fate sandbox is back",
+      items: [
+        "The Fate (adult sandbox) 2.0 scenario comes with the game again, beside Fate: Rise to Power.",
+        "Find it in your scenario list when the app starts. Your games on it stay as they are.",
+        "If you deleted it yourself, it stays deleted. Start a new game on it the same way as before.",
+      ],
+    }],
+  },
   // Space pinch zoom, phone map panels and in-place updates for the fork's Android builds.
   {
     id: "2026-12-phone-map-fold-zoom",
