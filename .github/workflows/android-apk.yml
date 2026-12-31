@@ -91,6 +91,7 @@ jobs:
         env:
           VITE_APP_BUILD: ${{ github.run_number }}
           VITE_APP_TRACK: stable
+          NODE_OPTIONS: --max-old-space-size=6144
         run: |
           npm ci
           npm run build:android
