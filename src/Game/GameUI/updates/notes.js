@@ -53,6 +53,20 @@ import { RELEASES } from "./notesReleases.js";
 // The updates since the notice existed, newest first (new ones at the top); with the past (notesPast.js) they
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
+  // The Android update download resumes after a dropped connection (UpdatePlugin.java).
+  {
+    id: "2026-12-31-update-keeps-going",
+    kind: "minor",
+    date: "2026-12-31",
+    banners: [{
+      title: "The update download keeps going",
+      items: [
+        "When the connection drops, the app now continues the update download from where it stopped. It tries again by itself and keeps the part it already downloaded.",
+        "Press Update now again and the download continues from where it stopped. It no longer starts again from zero.",
+        "If the update still fails, press Update now once more when you have a good connection. Your games stay as they are.",
+      ],
+    }],
+  },
   // Markers on the phone: crypto.randomUUID is not there on the app's http origin.
   {
     id: "2026-12-markers-on-the-phone",

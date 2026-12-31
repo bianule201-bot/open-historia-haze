@@ -541,10 +541,11 @@ export default function AppUpdateBanner() {
       return;
     }
     if (!latest.apk) return;
-    // The app downloads it and opens Android's installer itself; after a failure
-    // (and in a shell without the plugin) the button falls back to the phone's
-    // browser, which downloads it for the player to open.
-    if (canInstallUpdates() && appProgress?.stage !== "error") {
+    // The app downloads it and opens Android's installer itself. After a failure
+    // the button tries the app's own downloader again: it resumes from the bytes
+    // already on disk (UpdatePlugin.java). Only a shell without the plugin falls
+    // back to the phone's browser, which downloads it for the player to open.
+    if (canInstallUpdates()) {
       runAppInstall(latest, false);
       return;
     }
@@ -591,7 +592,7 @@ export default function AppUpdateBanner() {
   const appStatus = () => {
     if (appProgress?.stage === "downloading") return `Downloading the update… ${appProgress.percent || 0}%`;
     if (appProgress?.stage === "installing") return "Android is asking to install it — your games are kept.";
-    if (appProgress?.stage === "error") return `${describeUpdateFailure(appProgress.error)} Tap Update now to download it in your browser instead.`;
+    if (appProgress?.stage === "error") return `${describeUpdateFailure(appProgress.error)} Tap Update now to try again — the download continues from where it stopped.`;
     if (updating) return "Downloading… open the finished download to install and reopen.";
     return latest.notes || `Build ${latest.build} · tap Update to download and install.`;
   };
