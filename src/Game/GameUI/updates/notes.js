@@ -53,6 +53,20 @@ import { RELEASES } from "./notesReleases.js";
 // The updates since the notice existed, newest first (new ones at the top); with the past (notesPast.js) they
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
+  // Space pinch zoom stays on the point under the fingers, with no pull to a star, a world or the galaxy's middle (Space/zoom/zoomView.js).
+  {
+    id: "2027-01-space-pinch-is-free",
+    kind: "minor",
+    date: "2027-01-01",
+    banners: [{
+      title: "Space pinch zoom goes only where you pinch",
+      items: [
+        "On a phone, pinching in Space no longer moves the view to a nearby star, a world, or the middle of the galaxy.",
+        "The place between your fingers stays under your fingers while you zoom in and out.",
+        "You can also move off the middle of a star or a world when you are close to it.",
+      ],
+    }],
+  },
   // Live time on phones, beside the skips (Live/LiveTime.jsx, GameUI/time.jsx).
   {
     id: "2027-01-live-time-on-the-phone",
