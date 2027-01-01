@@ -53,6 +53,20 @@ import { RELEASES } from "./notesReleases.js";
 // The updates since the notice existed, newest first (new ones at the top); with the past (notesPast.js) they
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
+  // The Space map on a phone: the way back stands under the path, and a world's borders stay on it at close zoom (Space/seat/seat.css, spaceMap.css, Space/zoom/zoomView.js).
+  {
+    id: "2027-01-space-map-phone-fixes",
+    kind: "minor",
+    date: "2027-01-01",
+    banners: [{
+      title: "Space map fits the phone better",
+      items: [
+        "On a phone, the button back to your ship no longer covers the path that shows where you are.",
+        "Zooming in close on a world keeps its region borders on the world, and they no longer slip off its edge.",
+        "Pressing a region on a world now picks the region you see under your finger.",
+      ],
+    }],
+  },
   // Touch controls for flying and walking aboard, with the screen turned sideways and a minimise button (Space/seat/TouchSeat.jsx).
   {
     id: "2027-01-touch-flight-controls",
