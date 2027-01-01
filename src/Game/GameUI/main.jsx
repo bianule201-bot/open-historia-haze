@@ -15,6 +15,7 @@ import { enterGame, useGameEntered } from "../../runtime/gameEntry.js";
 import { useStartFormWaiting } from "./startFormWaiting.js";
 import { holdSeatsLeftBehind } from "../../runtime/seatsLeftBehind.js";
 import { useActiveFeatures, activeWars } from "../../runtime/gameFeatures.js";
+import { getRuntimeValue } from "../../runtime/runtimeStore.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { useDoing } from "../../runtime/useDoing.js";
 import { brushedMetalUrl } from "./brushedMetal.js";
@@ -36,6 +37,8 @@ import { OVER_ALONG_REM, useClear, useClearPage } from "./menu/clear.js";
 import { Menu } from "./menu/Menu.jsx";
 import { SpaceHost, SpaceSaid, useSpaceOver, useSpaceShown } from "../Space/SpaceHost.jsx";
 import { openSpace } from "../Space/openSpace.js";
+import { keptFor, whereHeWas } from "../Space/seat/kept.js";
+import { onAskSettings } from "./askSettings.js";
 import { openOnFlat, useFlatMap } from "../PoliticalMap/store.js";
 import { loadDiplomaticMapStateForGame } from "../../runtime/diplomaticMapSettings.js";
 import { MapBack } from "./window/MapBack.jsx";
@@ -68,6 +71,7 @@ import {
   syncAiDebugContext,
 } from "../AI/providerConfig.js";
 import { FallbackSwitchNotice } from "./fallbackSwitchNotice.jsx";
+import { SET_UP_AI_EVENT } from "./setUpAi.jsx";
 import { AgentWaitingNotice } from "./agentWaitingNotice.jsx";
 import { BordersFallbackNotice } from "./bordersFallbackNotice.jsx";
 import { PromptLimitNotice } from "./promptLimitNotice.jsx";
@@ -78,6 +82,7 @@ import GameMenuDropdown from "./GameMenuDropdown.jsx";
 import { gameMenuItems } from "./gameMenuItems.js";
 import { keepMakerReady } from "./makerReady.js";
 import { OWN_AGENT_LINE, ownAiUsesOf } from "../../multiplayer/costRules.js";
+import { playWithoutAi, useAiOff } from "../../runtime/aiSwitch.js";
 
 // Whether anything in the Fallback list has what its provider needs, and the
 // top entry's provider for the start-of-game prompt's wording. Re-read whenever
@@ -507,7 +512,10 @@ const Main = ({
   const [apiPromptAnsweredFor, setApiPromptAnsweredFor] = useState(() => {
     try { return sessionStorage.getItem("oh:api-setup-answered") || ""; } catch { return ""; }
   });
+  // Asked for by name (setUpAi.jsx): from the Advisor's or the Timeline's red box, or from Settings, AI.
+  const [setupAsked, setSetupAsked] = useState(false);
   const answerApiPrompt = () => {
+    setSetupAsked(false);
     const id = String(activeGame?.id || "");
     setApiPromptAnsweredFor(id);
     try { sessionStorage.setItem("oh:api-setup-answered", id); } catch { /* the prompt just shows again next time */ }
@@ -530,9 +538,19 @@ const Main = ({
   // counted ready, and the guest was never asked. Single player and the host
   // are as they were: the host cannot host on Agents alone (engineMain.js).
   const providerReady = sharedRole === "guest" ? aiSetup.gameCalls : aiSetup.ready;
-  const showApiPrompt = loaded && Boolean(activeGame?.id) && !mainMenuOpen && !providerReady
+  // (Playing without the AI needs none: runtime/aiSwitch.js.)
+  const withoutAi = useAiOff();
+  useEffect(() => {
+    if (providerReady) setSetupAsked(false);
+  }, [providerReady]);
+  useEffect(() => {
+    const ask = () => { setIsSettingsOpen(false); setSetupAsked(true); };
+    window.addEventListener(SET_UP_AI_EVENT, ask);
+    return () => window.removeEventListener(SET_UP_AI_EVENT, ask);
+  }, []);
+  const showApiPrompt = (setupAsked && !providerReady && !isSettingsOpen) || (loaded && Boolean(activeGame?.id) && !mainMenuOpen && !providerReady && !withoutAi
     && apiPromptAnsweredFor !== String(activeGame?.id) && !isSettingsOpen && !showGameLoading
-    && (sharedRole !== "guest" || Boolean(sharedRules));
+    && (sharedRole !== "guest" || Boolean(sharedRules)));
   // The game master's tools are not offered in a shared game (see onOpenCheats
   // below): a panel already open when one begins closes, and so does its Force
   // Manager (the Forces panel, which only the Cheats panel opens: it edits and
@@ -848,7 +866,15 @@ const Main = ({
   // "A switch then says which map the game opens on: the Earth or the galaxy" (docs/integration/space-age/plan.md, 5): the galaxy is the map of space
   // from the furthest off, over the Earth's own. (Once the game is on show, and each time it is opened.)
   const opensOut = gameEntered && !mainMenuOpen && !showGameLoading && flat.can ? String(activeGame?.id || "") : "";
-  useEffect(() => { if (opensOut && loadDiplomaticMapStateForGame(opensOut).opens === "galaxy") openSpace({ level: 4 }); }, [opensOut]);
+  // (Where he was up there, or looked at space, that is where a game opens; once each time he goes into it.)
+  const openedOut = useRef(""), entersAnew = !gameEntered || showGameLoading;
+  useEffect(() => { if (entersAnew) openedOut.current = ""; }, [entersAnew]);
+  useEffect(() => {
+    if (!opensOut || openedOut.current === opensOut) return; openedOut.current = opensOut;
+    const was = whereHeWas(getRuntimeValue("world"), String(getRuntimeValue("game")?.gameDate ?? "").slice(0, 10), keptFor(opensOut));
+    if (was) openSpace(was); else if (loadDiplomaticMapStateForGame(opensOut).opens === "galaxy") openSpace({ level: 4 });
+  }, [opensOut]);
+  useEffect(() => onAskSettings(() => { setSettingsScope("app"); setSettingsInitialSection("general"); setIsSettingsOpen(true); }), []);
   // The war room is there for troops built up on a border in peace too: open
   // then, it is no war, and its music is the game's ("if you have deployed
   // troops but no conflicts there should be no war music", the owner,
@@ -1170,10 +1196,12 @@ const Main = ({
           onDismiss={answerApiPrompt}
           onConfigure={() => {
             answerApiPrompt();
-            setSettingsScope("game");
+            setSettingsScope(mainMenuOpen ? "app" : "game");
             setSettingsInitialSection("ai");
             setIsSettingsOpen(true);
           }}
+          overMenu={mainMenuOpen}
+          onWithoutAi={sharedRole ? null : () => { setSetupAsked(false); playWithoutAi(true); }}
         />
       </Presence>
       <SettingsButton
