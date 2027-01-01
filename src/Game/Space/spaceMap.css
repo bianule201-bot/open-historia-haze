@@ -92,8 +92,8 @@
 /* On a phone the path is beside the button Home, and the card lies along the bottom, over the switch between the maps and as wide as the screen. Folded away it is one line there, and what it leaves free has the scale of how far off. */
 @media (max-width: 760px) {
   .oh-space-map > .oh-space-head { left: calc(4.4rem + env(safe-area-inset-left, 0px)); max-width: none; right: calc(.5rem + env(safe-area-inset-right, 0px)); top: calc(4.2rem + env(safe-area-inset-top, 0px)); }
-  /* (The way back to his ship stands under the path, and not across it.) */
-  .oh-space-map:has(> .oh-space-head:not([hidden])) ~ .oh-seat-back { top: calc(9.2rem + env(safe-area-inset-top, 0px)); }
+  /* (The way back to his ship stands above the path, and the path moves down under it.) */
+  .oh-space-map:has(~ .oh-seat-back) > .oh-space-head { top: calc(7.9rem + env(safe-area-inset-top, 0px)); }
   .oh-space-head nav button, .oh-space-head nav button:last-child { font-size: .95rem; padding: .2rem .4rem; }
   .oh-space-head nav button + button::before { margin: 0 .4rem 0 -.4rem; }
   .oh-space-head nav button:last-child { font-size: 1.05rem; }
