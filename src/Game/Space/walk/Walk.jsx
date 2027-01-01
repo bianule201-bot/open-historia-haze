@@ -37,6 +37,8 @@ import { sceneReady } from "../zoom/madeReady.js";
 import { createTurf } from "./turf.js";
 import { createMist } from "./mist.js";
 import { useFoot, useFootKeys } from "./useFoot.js";
+import { useLandscape } from "../seat/useLandscape.js";
+import { useTouchPrimary } from "../../../runtime/mobileUi.js";
 import "./walk.css";
 
 const breath = () => new Promise((go) => { requestAnimationFrame(() => { setTimeout(go, 30); }); });
@@ -46,6 +48,7 @@ export default function Walk({ colony: id, from = null, onEnd }) {
   const [stage, setStage] = useState("wait"), canvas = useRef(null), left = useRef(onEnd), begins = useRef(from), ready = stage === "walk", foot = useFoot(), { own } = foot; useEffect(() => { left.current = onEnd; });
   useDoing("on foot in a colony"); useDoing(stage === "wait" ? "opening it" : "");
   const mode = useSeat({ kind: "foot", can: !foot.busy && stage !== "wait", closes: own.closes, spot: own.where }), plays = ready && mode === "in" && !foot.busy; useFootKeys(foot, { plays, mode });
+  const touch = useTouchPrimary(), [simple, setSimple] = useState(false); useLandscape(touch);
 
   // --- The city, as it is today
   useEffect(() => {
@@ -80,11 +83,11 @@ export default function Walk({ colony: id, from = null, onEnd }) {
 
   useSlowTime(mode);
   const { its, name } = useMemo(() => { const { world, date } = today(), found = world ? asColony(world, id, date) : {}; return { its: found.id || id, name: found.id ? colonyBy(found.world, found.id)?.name || "" : "" }; }, [id]);
-  return createPortal(<section className="oh-walk oh-seat" data-mode={mode} data-stage={stage} data-steers={plays ? "" : undefined} aria-label={`On foot in ${name}`}>
+  return createPortal(<section className="oh-walk oh-seat" data-mode={mode} data-stage={stage} data-touch={touch ? "" : undefined} data-simple={simple ? "" : undefined} data-steers={plays ? "" : undefined} aria-label={`On foot in ${name}`}>
     <canvas ref={canvas} />
     {stage === "wait" && <p className="oh-walk-word" role="status">On your way into <span data-no-translate="">{name}</span></p>}
     {stage === "none" && <p className="oh-walk-word" role="alert">The city can&apos;t be drawn: this browser gives the game no 3D.</p>}
     {!ready && mode === "in" && <nav className="oh-walk-ways"><button type="button" onClick={() => left.current()}>Leave</button></nav>}
-    <FootScreen foot={foot} plays={plays} shown={ready && mode === "in"} colony={its} />
+    <FootScreen foot={foot} plays={plays} shown={ready && mode === "in"} colony={its} simple={simple} onSimple={setSimple} />
   </section>, document.body);
 }

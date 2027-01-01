@@ -1,0 +1,31 @@
+/*! Open Historia — the controls of flying and walking on a touch screen © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+.oh-touch { inset: 0; pointer-events: none; position: absolute; z-index: 4; -webkit-user-select: none; user-select: none; }
+.oh-touch button { touch-action: none; }
+.oh-touch-stick, .oh-touch-look { background: rgba(15, 19, 24, .45); border: 2px solid rgba(219, 169, 76, .55); border-radius: 50%; bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); box-sizing: border-box; height: 8.6rem; pointer-events: auto; position: absolute; touch-action: none; width: 8.6rem; }
+.oh-touch-stick:not(.oh-touch-steer) { left: calc(1rem + env(safe-area-inset-left, 0px)); }
+.oh-touch-stick i { background: rgba(219, 169, 76, .85); border-radius: 50%; height: 3.1rem; left: calc(50% - 1.55rem); pointer-events: none; position: absolute; top: calc(50% - 1.55rem); width: 3.1rem; }
+.oh-touch-look, .oh-touch-steer { left: auto; right: calc(1rem + env(safe-area-inset-right, 0px)); }
+.oh-touch-look { align-items: center; color: #e6dcc4; display: flex; font: 600 .85rem Figtree, system-ui, sans-serif; justify-content: center; }
+.oh-touch-buttons { align-items: center; bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); display: flex; flex-wrap: wrap; gap: .45rem; justify-content: flex-end; max-width: 11rem; pointer-events: none; position: absolute; right: calc(9.8rem + env(safe-area-inset-right, 0px)); }
+.oh-touch-buttons button { background: rgba(15, 19, 24, .8); border: 1px solid #3f4a55; border-radius: 12px; color: #f4f1ea; font: 600 .9rem Figtree, system-ui, sans-serif; min-height: 2.7rem; min-width: 3.6rem; padding: 0 .6rem; pointer-events: auto; touch-action: none; }
+.oh-touch-buttons button[data-on] { background: #2b2517; border-color: #d6a54b; }
+.oh-touch-buttons .oh-touch-fire { background: rgba(120, 38, 26, .9); border-color: #ff7a5c; font-size: 1.05rem; min-height: 3.4rem; min-width: 4.4rem; }
+.oh-touch-min { background: rgba(15, 19, 24, .8); border: 1px solid #3f4a55; border-radius: 10px; color: #f4f1ea; font: 600 .85rem Figtree, system-ui, sans-serif; left: 50%; min-height: 2.2rem; padding: 0 .8rem; pointer-events: auto; position: absolute; top: calc(.5rem + env(safe-area-inset-top, 0px)); touch-action: none; transform: translateX(-50%); white-space: nowrap; }
+.oh-touch-stick, .oh-touch-look, .oh-touch-buttons button { z-index: 5; }
+
+/* (In a landscape phone the picture is short: the controls stay small and close to the corners.) */
+@media (max-height: 520px) {
+  .oh-touch-stick, .oh-touch-look { height: 7rem; width: 7rem; }
+  .oh-touch-stick i { height: 2.6rem; left: calc(50% - 1.3rem); top: calc(50% - 1.3rem); width: 2.6rem; }
+  .oh-touch-buttons { max-width: 10rem; right: calc(8.2rem + env(safe-area-inset-right, 0px)); bottom: calc(.7rem + env(safe-area-inset-bottom, 0px)); gap: .35rem; }
+  .oh-touch-buttons button { font-size: .82rem; min-height: 2.4rem; min-width: 3.2rem; padding: 0 .5rem; }
+  .oh-touch-stick, .oh-touch-look { bottom: calc(.7rem + env(safe-area-inset-bottom, 0px)); }
+  .oh-touch-stick:not(.oh-touch-steer) { left: calc(.7rem + env(safe-area-inset-left, 0px)); }
+  .oh-touch-look, .oh-touch-steer { right: calc(.7rem + env(safe-area-inset-right, 0px)); }
+}
+
+/* (On a touch screen the keys are not written out; and when he minimises, only the picture and the way back stay.) */
+.oh-seat[data-touch] :is(.oh-flight-keys, .oh-walk-keys, .oh-walk-how) { display: none; }
+.oh-seat[data-touch] :is(.oh-flight-ways, .oh-walk-ways) kbd { display: none; }
+.oh-seat[data-simple] :is(.oh-flight-ways, .oh-flight-corner, .oh-flight-does, .oh-flight-keys, .oh-flight-low, .oh-walk-ways, .oh-walk-keys, .oh-walk-time, .oh-walk-arms) { display: none !important; }
+.oh-seat[data-touch] > canvas:first-child { touch-action: none; }

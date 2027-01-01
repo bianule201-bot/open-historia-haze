@@ -33,6 +33,9 @@ import { useSeat } from "../seat/useSeat.js";
 import { lookOfRace } from "../races/looks.js";
 import { creditSaid } from "../spaceView.js";
 import { TalkHint } from "../talk/TalkPanel.jsx";
+import TouchSeat from "../seat/TouchSeat.jsx";
+import { useLandscape } from "../seat/useLandscape.js";
+import { useTouchPrimary } from "../../../runtime/mobileUi.js";
 import { createAboard, COUNTERS, SEES, streetsOf } from "./aboard.js";
 import { tileThere } from "../zoom/sunSkin.js";
 import { createBeyond } from "./beyond.js";
@@ -63,7 +66,8 @@ function Panel({ what, keeper, line, onClose, children }) {
 
 /** `station`: its id; `from`: where in it he stood before (walk/walker.js, with the `room`), or null; `said`, `go`: as everywhere on the map of space; `map`: its ways of flying; `bars(place)`: how green a world is; `onFly()`: out of the harbour in his ship; `onEnd()`: back to the map. */
 export default function StationWalk({ station: id, from = null, said, go, map, bars, onFly, onEnd }) {
-  const [stage, setStage] = useState("wait"), [near, setNear] = useState(null), [talk, setTalk] = useState(null), [open, setOpen] = useState(""), [free, setFree] = useState(false), [dark, setDark] = useState(false), [room, setRoom] = useState("");
+  const [stage, setStage] = useState("wait"), [near, setNear] = useState(null), [talk, setTalk] = useState(null), [open, setOpen] = useState(""), [free, setFree] = useState(false), [dark, setDark] = useState(false), [room, setRoom] = useState(""), [simple, setSimple] = useState(false);
+  const touch = useTouchPrimary(); useLandscape(touch);
   useDoing("on foot on a station"); useDoing(stage === "wait" ? "opening it" : "");
   const canvas = useRef(null), bubble = useRef(null), aboard = useRef(null), held = useRef({}), latest = useRef({}), begins = useRef(from), asked = useRef(new Map());
   const world = useRuntimeState("world", (value) => value), date = useRuntimeState("game", (game) => String(game?.gameDate ?? "").slice(0, 10)) || "", player = useRuntimeState("game", (game) => String(game?.country ?? "")) || "", round = useRuntimeState("game", (game) => Number(game?.round) || 0), when = useMemo(() => ({ date, round }), [date, round]);
@@ -123,7 +127,7 @@ export default function StationWalk({ station: id, from = null, said, go, map, b
   }, [lock, rest]);
 
   const street = Number(room.split(" ")[1]) || 0, keeper = open && row ? folkAboard(row, date, streets[street] || [], street).find((one) => one.keeps === open) : null, hint = near && (near.what === "lift" ? (row?.size === "lair" ? (room === "harbour" ? "Take the lift down to the market" : "Take the lift up to the deck") : streets.length < 2 ? (room === "harbour" ? "Take the lift to the street" : "Take the lift to the harbour") : "Take the lift") : HINTS[near.what]);
-  return createPortal(<section className="oh-walk oh-seat oh-station" data-mode={mode} data-stage={stage} data-steers={plays ? "" : undefined} aria-label={`On foot in ${name}`}>
+  return createPortal(<section className="oh-walk oh-seat oh-station" data-mode={mode} data-stage={stage} data-touch={touch ? "" : undefined} data-simple={simple ? "" : undefined} data-steers={plays ? "" : undefined} aria-label={`On foot in ${name}`}>
     <canvas ref={canvas} />
     <i className="oh-station-dark" data-on={dark ? "" : undefined} aria-hidden="true" />
     {stage === "wait" && <p className="oh-walk-word" role="status">On your way into <span data-no-translate="">{name}</span></p>}
@@ -136,6 +140,7 @@ export default function StationWalk({ station: id, from = null, said, go, map, b
     </div>
     <nav className="oh-walk-ways" hidden={mode !== "in" || Boolean(open)}>{ready && <><button type="button" onClick={() => setMode("map")}>Map <kbd>M</kbd></button><button type="button" onClick={() => setMode("menus")}>Menus <kbd>Tab</kbd></button></>}{ready ? <button type="button" onClick={() => setMode("pause")}>Pause <kbd>Esc</kbd></button> : <button type="button" onClick={onEnd}>Leave</button>}</nav>
     {plays && <p className="oh-walk-keys"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> walk <kbd>Shift</kbd> run <kbd>Space</kbd> jump</p>}
+    {touch && plays && <TouchSeat holds={(what, on) => { held.current[what] = on; if (on && talk) hush(); }} look={(dx, dy) => { const it = aboard.current; if (!it) return; const k = (Math.tan((it.house.camera.fov * Math.PI) / 360) / Math.tan((SEES * Math.PI) / 360)) * 0.0032; it.look(dx * k, -dy * k); }} fast jumpKey="jump" use={talk || near ? { label: talk || near?.what === "person" ? "Talk" : "Use", onTap: press } : null} simple={simple} onSimple={setSimple} />}
     {open === "lift" && <Panel what="lift" onClose={() => setOpen("")}><div className="oh-station-lift">{rooms.map((to) => <button type="button" key={to} className="oh-space-go" onClick={() => void ride(to)}>{roomName(to, streets.length, row?.size === "lair")}</button>)}</div></Panel>}
     {open && open !== "lift" && row && <Panel what={open} keeper={keeper} line={keeper ? saysAboard(world, row, keeper, date) : ""} onClose={() => { said.clear(); setOpen(""); }}>
       <Counter what={open} {...{ world, player, when, said, go, map, does }} station={row} onTree={(tech) => { setOpen(""); setMode("map"); go({ page: "research", pick: tech }); }} onFleets={() => { setOpen(""); setMode("map"); }} />

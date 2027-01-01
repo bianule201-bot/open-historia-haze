@@ -45,6 +45,8 @@ export const useFoot = () => {
       /** Where he is, and what Escape shuts: useSeat.js. */ where: () => it.current?.walker.where() || null, closes: () => { if (it.current?.talks) { it.current.talk(null); setTalk(null); return true; } if (!latest.current.things) return false; setThings(false); return true; }, count, rest, open: () => setThings(true), shut: () => setThings(false),
       // (Where the mouse can't be kept in the picture he looks round with a button held down.)
       lock: () => { const picture = box.current; if (!picture?.requestPointerLock) { setFree(true); return; } Promise.resolve(picture.requestPointerLock()).then(() => setFree(false)).catch(() => setFree(true)); },
+      // (A finger on the look pad turns him as the mouse does.)
+      look: (dx, dy) => { const on = it.current; if (!on) return; const k = (Math.tan((on.walk.camera.fov * Math.PI) / 360) / Math.tan((SEES * Math.PI) / 360)) * 0.0032; on.walker.look(dx * k, -dy * k); },
     };
   }, []);
   // (Time stands still while he talks or looks through his things; with the map or the menus open it does by seat/useSeat.js.)

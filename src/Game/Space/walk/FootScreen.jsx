@@ -1,6 +1,8 @@
 /*! Open Historia — on foot: what is written over the picture © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // `onCall`: calls his ship to him, where it is far off, else null. `foot` is useFoot's. `shown`: he is out and nothing else is before him. The talk and his things come from here too; the frame round it needs the class `oh-walk`.
-import React from "react";
+import React, { useState } from "react";
+import { useTouchPrimary } from "../../../runtime/mobileUi.js";
+import TouchSeat from "../seat/TouchSeat.jsx";
 import { ARMS } from "../../../runtime/carriedArms.js";
 import { timeNow } from "../../Live/clock.js";
 import { TimeHere } from "../../Live/LiveTime.jsx";
@@ -10,8 +12,9 @@ import { TalkHint } from "../talk/TalkPanel.jsx";
 import { SavedThings } from "./things/SavedThings.jsx";
 import "./walk.css";
 
-export const FootScreen = ({ foot, plays, shown, colony, onCall = null }) => {
+export const FootScreen = ({ foot, plays, shown, colony, onCall = null, simple = undefined, onSimple = null }) => {
   const { near, doors, talk, things, arms, hand, free, said, over, digs } = foot, set = (key) => (box) => { over.current[key] = box; };
+  const touch = useTouchPrimary(), [mine, setMine] = useState(false), goSimple = onSimple || setMine, isSimple = simple ?? mine;
   return <>
     <div className="oh-walk-over" hidden={!shown}>
       <i className="oh-walk-red" ref={set("red")} /><div className="oh-walk-scope" ref={set("scope")} hidden>{SCOPE}</div>
@@ -30,6 +33,7 @@ export const FootScreen = ({ foot, plays, shown, colony, onCall = null }) => {
     {shown && plays && <p className="oh-walk-keys"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> walk <kbd>Shift</kbd> run <kbd>Space</kbd> jump {digs && <><kbd>G</kbd> cutter </>}<kbd>M</kbd> map <kbd>Tab</kbd> menus</p>}
     {talk && <TalkHere one={talk} colony={colony} hour={timeNow().hour} onClose={foot.hush} />}
     {things && <SavedThings onClose={foot.shut} />}
+    {shown && plays && touch && <TouchSeat holds={(what, on) => { foot.held.current[what] = on; foot.it.current?.sounds.wake(); }} look={foot.look} fast jumpKey="jump" fireKey={hand ? "fire" : ""} cutter={digs ? { label: "Cutter", onTap: foot.cutter } : null} use={near ? { label: "Talk", onTap: () => foot.speak(near) } : null} simple={isSimple} onSimple={goSimple} />}
   </>;
 };
 const SCOPE = <svg viewBox="-160 -90 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path fill="#050505" fillRule="evenodd" d="M-900-900H900V900H-900ZM0-82A82 82 0 1 0 0 82A82 82 0 1 0 0-82Z" /><circle r="82" fill="none" stroke="#000" strokeWidth="1.6" /><g stroke="#000"><path strokeWidth="1.1" d="M-82 0H-34M34 0H82M0 34V82" /><path strokeWidth=".28" d="M-34 0H-1.4M1.4 0H34M0 1.4V34M0-1.4V-82M-8-1.4V1.4M-16-1.4V1.4M-24-1.4V1.4M8-1.4V1.4M16-1.4V1.4M24-1.4V1.4M-1.4 8H1.4M-2.2 16H2.2M-1.4 24H1.4" /></g><circle r=".45" fill="#c4200f" /></svg>;

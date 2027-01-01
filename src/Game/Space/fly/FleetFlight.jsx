@@ -37,6 +37,9 @@ import { bowOver } from "./arms.js";
 import { convoyReady, craftOfFleet } from "./convoy.js";
 import { boundTo, draw } from "./Flight.jsx";
 import FlightKeys from "./FlightKeys.jsx";
+import TouchSeat from "../seat/TouchSeat.jsx";
+import { useLandscape } from "../seat/useLandscape.js";
+import { useTouchPrimary } from "../../../runtime/mobileUi.js";
 import { landingsOn } from "./marks.js";
 import { createFly } from "./scene.js";
 import { placeToFly } from "./places.js";
@@ -57,7 +60,8 @@ const facesIt = (made, room) => { const { r } = made.system ? made.system.drive.
 // `fleet`: its id; `kind`: which of its ships he sits in; `seen`: where the map shows it on its way, { from, to, share }, where its trip takes no time and the save has it there already; `said`, `bars`: as Flight.jsx has them; `onEnd()`: he has let go of it.
 export default function FleetFlight({ fleet = "", weapon = "", kind, seen = null, said, bars, onEnd }) {
   const id = weapon || fleet, its_ = useMemo(() => seatOf(id, Boolean(weapon), kind), [id, weapon, kind]), [target, setTarget] = useState(null);
-  const [stage, setStage] = useState("wait"), [talk, setTalk] = useState(""), /* (Round another star there is nowhere for the hyperdrive to take it.) */ [drives, setDrives] = useState(true);
+  const [stage, setStage] = useState("wait"), [talk, setTalk] = useState(""), /* (Round another star there is nowhere for the hyperdrive to take it.) */ [drives, setDrives] = useState(true), [simple, setSimple] = useState(false);
+  const touch = useTouchPrimary(); useLandscape(touch);
   useDoing("flying a fleet"); useDoing(stage === "wait" ? "opening it" : "");
   const canvas = useRef(null), over = useRef(null), speed = useRef(null), low = useRef(null), fly = useRef(null), roam = useRef(null), latest = useRef({}), held = useRef({}), pointer = useRef({ x: 0, y: 0 }), ships = useRef(""), trip = useRef(null), /* The world of another star it has come to. */ stands = useRef("");
   // It goes on by itself from where he has brought it.
@@ -145,7 +149,7 @@ export default function FleetFlight({ fleet = "", weapon = "", kind, seen = null
   }, []);
 
   const name = useRuntimeState("world", (world) => (weapon ? weaponsIn(world).find((one) => one.id === id)?.name : fleetNamed(world, id)?.name) || ""), flying = stage === "fly";
-  return createPortal(<section className="oh-flight oh-seat" data-mode={mode} data-stage={stage} data-steers={flying && mode === "in" ? "" : undefined} aria-label={`Flying with ${name}`}>
+  return createPortal(<section className="oh-flight oh-seat" data-mode={mode} data-stage={stage} data-touch={touch ? "" : undefined} data-simple={simple ? "" : undefined} data-steers={flying && mode === "in" ? "" : undefined} aria-label={`Flying with ${name}`}>
     <canvas ref={canvas} onContextMenu={(event) => event.preventDefault()} onMouseDown={(event) => { if (!flying || mode !== "in") return; if (event.button === 0) held.current[weapon ? "power" : "fire"] = true; else if (event.button === 2) { held.current.eyes = { right: 0, up: 0 }; pointer.current = { x: 0, y: 0 }; } }} /><canvas ref={over} className="oh-flight-over" aria-hidden="true" />
     <i className="oh-flight-veil" aria-hidden="true" />
     {stage === "wait" && <p className="oh-flight-word" role="status">Taking the controls</p>}
@@ -156,6 +160,7 @@ export default function FleetFlight({ fleet = "", weapon = "", kind, seen = null
     {flying && mode === "in" && target && <div className="oh-flight-does oh-flight-target" role="status">{target.says.map((line) => <p key={line}>{line}</p>)}</div>}
     <nav className="oh-flight-ways">{flying && <><button type="button" onClick={() => setMode("map")}>Map <kbd>M</kbd></button><button type="button" onClick={() => setMode("menus")}>Menus <kbd>Tab</kbd></button></>}{flying ? <button type="button" onClick={() => setMode("pause")}>Pause <kbd>Esc</kbd></button> : <button type="button" onClick={out}>Let go</button>}</nav>
     {flying && mode === "in" && <FlightKeys drives={drives} weapon={Boolean(weapon)} />}
+    {touch && flying && mode === "in" && <TouchSeat holds={(what, on) => { held.current[what] = on; }} steer={(x, y) => { pointer.current = { x, y }; }} fireKey={weapon ? "power" : "fire"} boost hyperdrive={drives ? () => { roam.current?.press(); } : null} simple={simple} onSimple={setSimple} />}
     {said.error && flying && <p className="oh-flight-talk" role="alert">{said.error}</p>}
   </section>, document.body);
 }

@@ -60,6 +60,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(BackgroundPausePlugin.class);
         registerPlugin(RendererRestartPlugin.class);
         registerPlugin(SaveMovePlugin.class);
+        registerPlugin(OrientationPlugin.class);
         super.onCreate(savedInstanceState);
         getBridge().addWebViewListener(new WebViewListener() {
             @Override

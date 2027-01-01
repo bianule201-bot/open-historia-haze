@@ -43,6 +43,9 @@ import { roomAt } from "./plan.js";
 import { makeAboard } from "./scene.js";
 import { shownOn } from "./shown.js";
 import { TalkAboard, TalkToComputer } from "./TalkAboard.jsx";
+import TouchSeat from "../seat/TouchSeat.jsx";
+import { useLandscape } from "../seat/useLandscape.js";
+import { useTouchPrimary } from "../../../runtime/mobileUi.js";
 import "../walk/walk.css";
 
 const KEYS = { KeyW: "ahead", KeyS: "back", KeyA: "left", KeyD: "right", ShiftLeft: "fast", ShiftRight: "fast", Space: "jump" }, SEES = 65, NEARER = 48, wait = (ms) => new Promise((go) => { window.setTimeout(go, ms); });
@@ -51,7 +54,8 @@ const VESPER = "vesper", SAYS = 4200, mood = ({ hurt, loyal }) => (hurt ? "hurt"
 
 /** `ship`: the id of a ship of his with an inside (ofShip.js); `from`: where in it he stood before (walk/walker.js), or null; `bars(place)`: how green a world is; `onEnd()`: back to its page. */
 export default function Aboard({ ship: id, from = null, bars, onEnd }) {
-  const [stage, setStage] = useState("wait"), [near, setNear] = useState(null), [talk, setTalk] = useState(null), [things, setThings] = useState(false), [free, setFree] = useState(false), [report, setReport] = useState([]), says = report[0] || "";
+  const [stage, setStage] = useState("wait"), [near, setNear] = useState(null), [talk, setTalk] = useState(null), [things, setThings] = useState(false), [free, setFree] = useState(false), [report, setReport] = useState([]), says = report[0] || "", [simple, setSimple] = useState(false);
+  const touch = useTouchPrimary(); useLandscape(touch);
   useDoing("on foot in his ship"); useDoing(stage === "wait" ? "opening it" : "");
   const canvas = useRef(null), it = useRef(null), held = useRef({}), latest = useRef({}), left = useRef({}), begins = useRef(from), tells = useRef(null); useEffect(() => { left.current = { onEnd, bars }; });
   const world = useRuntimeState("world", (value) => value), date = useRuntimeState("game", (value) => String(value?.gameDate ?? "").slice(0, 10)), kind = ownShips(world).find((one) => one.id === id)?.kind || "", name = shipCalled(world, id), crew = useMemo(() => crewOf(world, id), [world, id]);
@@ -123,7 +127,7 @@ export default function Aboard({ ship: id, from = null, bars, onEnd }) {
     return () => { window.removeEventListener("keydown", onKey, true); window.removeEventListener("keyup", onKey, true); window.removeEventListener("blur", rest); document.removeEventListener("mousedown", onDown); document.removeEventListener("mousemove", onMove); };
   }, [lock, rest, speak]);
   const its = <span data-no-translate={kind === OWN_DESIGN ? undefined : ""}>{name}</span>;
-  return createPortal(<section className="oh-walk oh-seat" data-mode={mode} data-stage={stage} data-steers={plays ? "" : undefined} aria-label={`Aboard: ${name}`}>
+  return createPortal(<section className="oh-walk oh-seat" data-mode={mode} data-stage={stage} data-touch={touch ? "" : undefined} data-simple={simple ? "" : undefined} data-steers={plays ? "" : undefined} aria-label={`Aboard: ${name}`}>
     <canvas ref={canvas} />
     {stage === "wait" && <p className="oh-walk-word" role="status">Going aboard: {its}</p>}
     {stage === "none" && <p className="oh-walk-word" role="alert">Your ship can&apos;t be drawn: this browser gives the game no 3D.</p>}
@@ -133,5 +137,6 @@ export default function Aboard({ ship: id, from = null, bars, onEnd }) {
     {talk?.id === VESPER && <TalkToComputer ship={id} onClose={hush} />}
     {talk && talk.id !== VESPER && <TalkAboard id={talk.id} spot={spotOfRoom(roomAt(it.current.inside, talk.z).key)} onClose={hush} />}
     {things && <SavedThings onClose={() => setThings(false)} />}
+    {touch && plays && <TouchSeat holds={(what, on) => { held.current[what] = on; }} look={(dx, dy) => it.current?.walker.look(dx * 0.0032, -dy * 0.0032)} fast jumpKey="jump" use={near ? { label: "Talk", onTap: () => speak(near) } : null} simple={simple} onSimple={setSimple} />}
   </section>, document.body);
 }

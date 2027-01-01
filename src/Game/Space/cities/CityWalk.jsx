@@ -19,6 +19,9 @@ import { useSeat, useSlowTime } from "../seat/useSeat.js";
 import { createPace, inSteps } from "../fly/pace.js";
 import { createSharpness } from "../sharpness.js";
 import { TalkHint } from "../talk/TalkPanel.jsx";
+import TouchSeat from "../seat/TouchSeat.jsx";
+import { useLandscape } from "../seat/useLandscape.js";
+import { useTouchPrimary } from "../../../runtime/mobileUi.js";
 import { hourNow, today } from "../walk/company.js";
 import { createInCity, SEES } from "./inCity.js";
 import { STREETS } from "./streets.js";
@@ -30,7 +33,8 @@ const wait = (ms) => new Promise((go) => { window.setTimeout(go, ms); }), breath
 
 /** `place`: the world it is on; `from`: where in it he stood before (walk/walker.js), or null; `onShip()`: back to his ship, where it stands there: into it, or beside it on foot if he came in that way; `onEnd()`: back to the map. */
 export default function CityWalk({ place, from = null, onShip, onEnd }) {
-  const [stage, setStage] = useState("wait"), [near, setNear] = useState(null), [talk, setTalk] = useState(null), [free, setFree] = useState(false);
+  const [stage, setStage] = useState("wait"), [near, setNear] = useState(null), [talk, setTalk] = useState(null), [free, setFree] = useState(false), [simple, setSimple] = useState(false);
+  const touch = useTouchPrimary(); useLandscape(touch);
   const canvas = useRef(null), bubble = useRef(null), on = useRef(null), held = useRef({}), latest = useRef({}), begins = useRef(from), asked = useRef(new Map());
   const world = useRuntimeState("world", (value) => value), date = useRuntimeState("game", (game) => String(game?.gameDate ?? "").slice(0, 10)) || "", city = world && date ? cityBy(world, place, date) : null, name = city?.name || "", there = Boolean(city), stands = Boolean(world && date && shipAt(world, date)?.landed);
   useDoing(there ? `on foot in the city of ${city.people}` : ""); useDoing(stage === "wait" ? "opening it" : "");   // (`people`: their key in greatCities.js)
@@ -81,7 +85,7 @@ export default function CityWalk({ place, from = null, onShip, onEnd }) {
     return () => { window.removeEventListener("keydown", onKey, true); window.removeEventListener("keyup", onKey, true); window.removeEventListener("blur", rest); document.removeEventListener("mousedown", onDown); document.removeEventListener("mousemove", onMove); };
   }, [lock, rest]);
 
-  return createPortal(<section className="oh-walk oh-seat oh-station" data-mode={mode} data-stage={stage} data-steers={plays ? "" : undefined} aria-label={`On foot in ${name}`}>
+  return createPortal(<section className="oh-walk oh-seat oh-station" data-mode={mode} data-stage={stage} data-touch={touch ? "" : undefined} data-simple={simple ? "" : undefined} data-steers={plays ? "" : undefined} aria-label={`On foot in ${name}`}>
     <canvas ref={canvas} />
     {stage === "wait" && <p className="oh-walk-word" role="status">{`On your way into ${name}`}</p>}
     {stage === "none" && <p className="oh-walk-word" role="alert">The city can&apos;t be drawn: this browser gives the game no 3D.</p>}
@@ -94,5 +98,6 @@ export default function CityWalk({ place, from = null, onShip, onEnd }) {
     {plays && <div className="oh-walk-time"><TimeHere /></div>}
     <nav className="oh-walk-ways" hidden={mode !== "in"}>{stage === "walk" && <><button type="button" onClick={() => setMode("map")}>Map <kbd>M</kbd></button><button type="button" onClick={() => setMode("menus")}>Menus <kbd>Tab</kbd></button></>}{stage === "walk" && stands && <button type="button" onClick={onShip}>Back to your ship <kbd>F</kbd></button>}{stage === "walk" ? <button type="button" onClick={() => setMode("pause")}>Pause <kbd>Esc</kbd></button> : <button type="button" onClick={onEnd}>Leave</button>}</nav>
     {plays && <p className="oh-walk-keys"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> walk <kbd>Shift</kbd> run <kbd>Space</kbd> jump</p>}
+    {touch && plays && <TouchSeat holds={(what, on) => { held.current[what] = on; if (on && talk) { on.current?.talk(null); setTalk(null); } }} look={(dx, dy) => { const it = on.current; if (!it) return; const k = (Math.tan((it.city.camera.fov * Math.PI) / 360) / Math.tan((SEES * Math.PI) / 360)) * 0.0032; it.look(dx * k, -dy * k); }} fast jumpKey="jump" use={talk || near ? { label: "Talk", onTap: press } : null} simple={simple} onSimple={setSimple} />}
   </section>, document.body);
 }

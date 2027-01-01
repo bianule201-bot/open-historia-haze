@@ -53,6 +53,21 @@ import { RELEASES } from "./notesReleases.js";
 // The updates since the notice existed, newest first (new ones at the top); with the past (notesPast.js) they
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
+  // Touch controls for flying and walking aboard, with the screen turned sideways and a minimise button (Space/seat/TouchSeat.jsx).
+  {
+    id: "2027-01-touch-flight-controls",
+    kind: "minor",
+    date: "2027-01-01",
+    banners: [{
+      title: "Fly your ship and walk about with two thumbs",
+      items: [
+        "On a phone, the stick at the lower left moves you, and the pad at the lower right looks around or steers where your ship points.",
+        "A few buttons fire, speed up, jump, or talk, so the keys are not needed.",
+        "Flying, and walking aboard or on foot, turn the screen sideways, with fewer buttons on it.",
+        "Minimise hides the buttons for a clear view, and Controls brings them back.",
+      ],
+    }],
+  },
   // Space pinch zoom stays on the point under the fingers, with no pull to a star, a world or the galaxy's middle (Space/zoom/zoomView.js).
   {
     id: "2027-01-space-pinch-is-free",
