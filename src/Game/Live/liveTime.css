@@ -30,3 +30,8 @@
 body:has(.oh-earth-page) .oh-live-news { display: none; }
 /* A card of the Earth's maps stands under the date (PoliticalMap/map.css .oh-flat-card): the news goes beside it. */
 body:has(.oh-flat-card) .oh-live-news { right: 462px; }
+@media (max-width: 700px) {
+  .oh-live-buttons { gap: 0; }
+  .oh-live-press { width: 28px; height: 28px; border-radius: 7px; }
+  .oh-live-press svg { width: 16px; height: 16px; }
+}

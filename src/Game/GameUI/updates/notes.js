@@ -53,6 +53,34 @@ import { RELEASES } from "./notesReleases.js";
 // The updates since the notice existed, newest first (new ones at the top); with the past (notesPast.js) they
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
+  // Live time on phones, beside the skips (Live/LiveTime.jsx, GameUI/time.jsx).
+  {
+    id: "2027-01-live-time-on-the-phone",
+    kind: "minor",
+    date: "2027-01-01",
+    banners: [{
+      title: "Time runs by itself on your phone",
+      items: [
+        "Pause, Play and Fast now stand on the date bar on a phone, beside the skips.",
+        "Play moves a day a second and Fast a month a second. Time stops on a day of a vote and when something needs your answer.",
+        "It asks the AI nothing. Actions you have written still wait for a skip.",
+      ],
+    }],
+  },
+  // Space pinch zoom keeps the place between the fingers under them (Space/zoom/zoomView.js).
+  {
+    id: "2027-01-space-pinch-keeps-its-place",
+    kind: "minor",
+    date: "2027-01-01",
+    banners: [{
+      title: "Space pinch zoom stays where you point",
+      items: [
+        "On a phone, pinching in Space now keeps the place between your fingers under your fingers.",
+        "It stays put while you zoom in and out, even when you pinch to the side of the screen.",
+        "This works from the whole galaxy down to a star and its worlds.",
+      ],
+    }],
+  },
   // The Android update download resumes after a dropped connection (UpdatePlugin.java).
   {
     id: "2026-12-31-update-keeps-going",

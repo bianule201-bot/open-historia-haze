@@ -338,6 +338,31 @@ export const createZoom = (box, { still = () => false, onTell = () => {}, onPick
     }
     aim = clamp(next, bottom(), dl.whole()); if (still()) { now.l = aim; Object.assign(now, middle(aim)); }
   };
+  // (Two fingers on a touch screen: the spot under their middle stays under it, going in or out. The sums invert `seenAt`, so the middle
+  // that is given keeps that spot at the same place of the picture at every distance, from the galaxy down to a star and its worlds.)
+  const pinchBy = (px, py, change) => {
+    if (change > 0) asGround = false; else if (lived(ball) && aim < bottom() + 0.001) return;
+    const fresh = performance.now() - turned > 450; turned = performance.now(); stopHere();
+    const was = aim, wasFar = Math.exp(was), next = clamp(was + change, bottom(), dl.whole()), far = Math.exp(next);
+    const m = middle(was), k0 = H / 2 / HALF_LENS, u = (px - W / 2) / k0, v = -(py - H / 2) / k0, ry = v / Math.max(0.12, C - v * S);
+    const raw = { x: m.x + u * (1 + ry * S) * wasFar, y: m.y + ry * wasFar };
+    const P = was > dl.near ? inGalaxy(raw.x, raw.y) : raw;
+    let x = P.x - u * (1 + ry * S) * far, y = P.y - ry * far;
+    if (change < 0) {
+      if (was > dl.near) { const one = next <= dl.near ? nearestStar(px, py, was).one : null; if (one) arrive(one); else roam(x, y); }
+      else if (was > dl.pick) { if (fresh) { const one = nearestStar(px, py, was).one; if (one && one.key !== star.key && far > 0.8) arrive(one); } }
+      else {
+        if (!ball || (fresh && was > ln(wholeWorld(ball.size) * 2.6))) { const one = nearestWorld(px, py).one; if (one) choose(one); }
+        if (ball?.solid && was > ln(landing(ball.size)) && (fresh || !held)) { wish = { px, py, anew: fresh && was < ln(wholeWorld(ball.size) * 1.6) }; hold(); }
+      }
+      line = { x: P.x, y: P.y };
+    } else {
+      letLoose(); if (next > ln(SYSTEM * 1.6)) { ball = null; spot = null; }
+      const pulled = outwards({ x, y }, was, next, dl.whole());
+      if (Math.abs(pulled.x - x) > 1e-6 || Math.abs(pulled.y - y) > 1e-6) { x = pulled.x; y = pulled.y; line = null; } else line = { x: P.x, y: P.y };
+    }
+    keep(x, y, next); aim = clamp(next, bottom(), dl.whole()); if (still()) { now.l = aim; Object.assign(now, middle(aim)); }
+  };
   // (Which point that is is known only once the picture itself has come near, whatever his wheel has asked for by then: held from far off it made the world spin.)
   let wish = null; const letLoose = () => { held = null; wish = null; }, hold = () => { if (!wish || !ball?.solid || now.l > ln(wholeWorld(ball.size) * 1.6)) return; const { px, py, anew } = wish, at = now.l > ln(landing(ball.size)) ? pointOn(px, py) : null; wish = null; held = at ? { ...at, px, py } : null; if (at && anew && !fly.length) spot = null; };
   // Holds the middle at a spot of the galaxy, whatever star is chosen.
@@ -561,7 +586,7 @@ export const createZoom = (box, { still = () => false, onTell = () => {}, onPick
     if (touching.has(event.pointerId)) touching.set(event.pointerId, whereAt(event));
     if (touching.size >= 2) {
       const [a, b] = [...touching.values()], dist = Math.hypot(a[0] - b[0], a[1] - b[1]), mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-      if (pinch && pinch.dist > 0 && dist > 0) { const change = -Math.log(dist / pinch.dist) * quick(aim); if (Math.abs(change) > 0.0001) by(mid[0], mid[1], change); }
+      if (pinch && pinch.dist > 0 && dist > 0) { const change = -Math.log(dist / pinch.dist) * quick(aim); if (Math.abs(change) > 0.0001) pinchBy(mid[0], mid[1], change); }
       pinch = { dist }; pointer = null; return;
     }
     if (event.target.closest?.("[data-own]") && !hand) { pointer = null; return; } const at = whereAt(event); pointer = at; if (!hand) return; const dx = at[0] - hand.at[0], dy = at[1] - hand.at[1]; hand.moved += Math.hypot(dx, dy); if (hand.moved < 4) return; hand.at = at; stopHere(); turned = -1e9; aim = clamp(aim, now.l - 3, now.l + 3);

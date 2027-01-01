@@ -3648,7 +3648,7 @@ const DateWidget = ({
 
     // Time that runs by itself (AI/liveTime.js), beside the skips: in any scenario, whoever he plays. (What only a skip can settle stops it, liveDays.js cantRun.)
     // The Timeline's skips and its Undo begin from the day the save stands on, so opening it pauses.
-    const live = useLiveSpeed(), livePlays = Boolean(gameData?.country) && !inSharedGame() && !(sharedDays > 0) && !isMobile;
+    const live = useLiveSpeed(), livePlays = Boolean(gameData?.country) && !inSharedGame() && !(sharedDays > 0);
     const pressLive = (what) => {
         if (what === "pause") { void pauseLive(); return; }
         if (isLoading || isRetryingHeld || isApplyingParked || sceneInProgress) return;
