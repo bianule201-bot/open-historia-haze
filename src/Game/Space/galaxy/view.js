@@ -50,11 +50,13 @@ void main() {
   if (near > .3) { vec2 p = spot * 90.; float n = wave(p) * .5 + wave(p * 2.3 + 5.) * .3 + wave(p * 5.1 + 9.) * .2; c *= mix(1., .35 + 1.3 * n, (near - .3) * 1.1); }
   gl_FragColor = vec4(pow(c, vec3(2.3 - 1.15 * much)) * (.45 + .55 * much), 1.);
 }`;
+import { isConstrainedDevice } from "../../../runtime/deviceProfile.js";
 const FLAT = "varying vec2 spot; void main() { spot = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }";
 const DOT = "varying vec3 tint; varying float seen; void main() { float d = length(gl_PointCoord - .5) * 2.; float a = smoothstep(1., .15, d); if (a * seen < .004) discard; gl_FragColor = vec4(tint * a * seen, 1.); }";
 
 export const createGalaxyView = (canvas) => {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+  const phone = isConstrainedDevice();
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !phone, powerPreference: "high-performance" });
   renderer.setClearColor(DEEP, 1); renderer.outputColorSpace = THREE.LinearSRGBColorSpace;   // (its colours are written as they are to be seen)
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(LENS, 1, 100, 1e6), own = [], keep = (one) => { own.push(one); return one; };
   let width = 1, height = 1, ratio = 1, frame = 0, gone = false, lost = false, begun = false, prepared = false;
@@ -63,7 +65,7 @@ export const createGalaxyView = (canvas) => {
   const now = { x: 0, y: -2500, far: 200000 };
 
   // --- What there is to see ----------------------------------------------------------------------------------------------------------
-  const size = renderer.capabilities.maxTextureSize >= 4096 ? 3072 : 2048;
+  const size = !phone && renderer.capabilities.maxTextureSize >= 4096 ? 3072 : 2048;
   const picture = keep(new THREE.WebGLRenderTarget(size, size, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()) }));
   const sheet = keep(new THREE.PlaneGeometry(2, 2));
   const light = (() => {
@@ -166,7 +168,7 @@ export const createGalaxyView = (canvas) => {
   // from is asked for there too.)
   const fit = () => {
     let box = canvas.getBoundingClientRect(); if (!box.width || !box.height) box = canvas.parentElement?.getBoundingClientRect() || box; if (!box.width || !box.height) return;
-    width = box.width; height = box.height; ratio = Math.min(2, globalThis.devicePixelRatio || 1);
+    width = box.width; height = box.height; ratio = Math.min(phone ? 1.25 : 2, globalThis.devicePixelRatio || 1);
     renderer.setPixelRatio(ratio); renderer.setSize(width, height, false); camera.aspect = width / height; for (const m of [sky, stars, gold.dots, ...grains.map((one) => one.m)]) m.uniforms.ratio.value = ratio; ask();
   };
   const watch = new ResizeObserver(fit); watch.observe(canvas); if (canvas.parentElement) watch.observe(canvas.parentElement); fit();

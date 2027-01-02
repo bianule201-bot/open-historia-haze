@@ -22,6 +22,7 @@ import { fewOf, inFormation, seatOn, shareOn, wayOf } from "../ships/formation.j
 import { sized } from "../../../runtime/interfaceSize.js";
 import { daySaid, skyOf, spanSaid } from "../spaceView.js";
 import { clamp, ln, outOf, REACH, smooth, wholeWorld } from "./levels.js";
+import { isConstrainedDevice } from "../../../runtime/deviceProfile.js";
 import { weaponsSeen } from "../weapons/onMap.js";
 import { drawWorks, plannedWork, withLinks, worksDrawn, worksNear } from "./worksOn.js";
 
@@ -109,7 +110,7 @@ export const createShipsOn = (canvas, { onPick = () => {}, onAloft = () => {} } 
   // `covered`: what lies over the zoom, [[left, top, right, bottom]], so that no name is written under it.
   const draw = ({ view, W: w, H: h, seenAt, spotOf, seconds = null, covered = [], sizes = {}, weapons = [], trips = [], moving = false }) => {
     W = w; H = h; hits = []; words = []; texts = new Map(); boxes = covered.map((one) => [...one]);
-    const next = Math.min(2, globalThis.devicePixelRatio || 1), wide = Math.round(W * next), high = Math.round(H * next); if (canvas.width !== wide || canvas.height !== high) { canvas.width = wide; canvas.height = high; blank = true; } ratio = next;
+    const next = Math.min(isConstrainedDevice() ? 1 : 2, globalThis.devicePixelRatio || 1), wide = Math.round(W * next), high = Math.round(H * next); if (canvas.width !== wide || canvas.height !== high) { canvas.width = wide; canvas.height = high; blank = true; } ratio = next;
     if (!blank) { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, wide, high); blank = true; }
     if (!sky) return;
     g.setTransform(ratio, 0, 0, ratio, 0, 0); g.globalAlpha = 1; blank = false;

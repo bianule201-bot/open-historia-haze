@@ -53,6 +53,19 @@ import { RELEASES } from "./notesReleases.js";
 // The updates since the notice existed, newest first (new ones at the top); with the past (notesPast.js) they
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
+  // The Space map on a phone: its heavier layers draw with fewer points and less edge smoothing (Space/zoom/sky.js, Space/galaxy/view.js, Space/zoom/shipsOn.js, Space/ground/scene.js).
+  {
+    id: "2027-01-smoother-space-map-on-phones",
+    kind: "minor",
+    date: "2027-01-02",
+    banners: [{
+      title: "The Space map runs smoother on phones",
+      items: [
+        "On a phone, the Space map now draws its galaxy, stars and planets with less work, so moving around it is smoother.",
+        "To save this work, edges on the phone are less smooth.",
+      ],
+    }],
+  },
   // The Space map's hand: a world turns only under a touch on the world itself (Space/zoom/zoomView.js).
   {
     id: "2027-01-planet-turns-by-touch",

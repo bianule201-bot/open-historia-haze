@@ -19,6 +19,7 @@ import { createOddSuns, ODD_SUNS } from "./oddSuns.js";
 import { createRocks } from "./rocks.js";
 import { createCoat, WORN } from "./sunCoat.js";
 import { COLOURS, skinNumbers } from "./sunSkin.js";
+import { isConstrainedDevice } from "../../../runtime/deviceProfile.js";
 import { C, HALF_LENS, S, STAR, clamp, ln, smooth } from "./levels.js";
 
 export const LIGHT = Object.freeze({ red: [1, 0.55, 0.36], orange: [1, 0.74, 0.46], yellow: [1, 0.93, 0.78], white: [0.82, 0.9, 1], dead: [0.72, 0.85, 1], giant: [1, 0.4, 0.16], ...Object.fromEntries(Object.entries(ODD_SUNS).map(([key, { tint }]) => [key, tint])) });
@@ -55,7 +56,8 @@ export const fireOf = (look = "yellow") => {
 const MOST = 1500, WIDES = [48, 192, 768], FEW = 420, GRID = 7;
 
 export const createStars = (canvas) => {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, premultipliedAlpha: true, powerPreference: "high-performance" }); renderer.setClearColor(0, 0); renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+  const phone = isConstrainedDevice();
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !phone, alpha: true, premultipliedAlpha: true, powerPreference: "high-performance" }); renderer.setClearColor(0, 0); renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(32, 1, 0.02, 60), own = [], keep = (one) => { own.push(one); return one; }; camera.position.set(0, -S, C); camera.up.set(0, 1, 0); camera.lookAt(0, 0, 0);
   let width = 1, height = 1, ratio = 1;
   const add = (one, order) => { one.renderOrder = order; one.frustumCulled = false; scene.add(one); return one; };
@@ -107,10 +109,10 @@ export const createStars = (canvas) => {
   let nearBy = null; const weaponsHere = () => (nearBy ??= createNear(renderer));
 
   // --- What goes round it
-  const ring = keep(new THREE.BufferGeometry()).setFromPoints(Array.from({ length: 361 }, (_, n) => new THREE.Vector3(Math.cos((n * Math.PI) / 180), Math.sin((n * Math.PI) / 180), 0))), ball = keep(new THREE.SphereGeometry(1, 72, 48)), dotBall = keep(new THREE.SphereGeometry(1, 28, 18));
-  const bands = (() => { const g = keep(new THREE.RingGeometry(1.32, 2.3, 160, 1)), p = g.attributes.position, far = new Float32Array(p.count); for (let n = 0; n < p.count; n += 1) far[n] = Math.hypot(p.getX(n), p.getY(n)); g.setAttribute("far", new THREE.BufferAttribute(far, 1)); return g; })();
+  const ring = keep(new THREE.BufferGeometry()).setFromPoints(Array.from({ length: 361 }, (_, n) => new THREE.Vector3(Math.cos((n * Math.PI) / 180), Math.sin((n * Math.PI) / 180), 0))), ball = keep(phone ? new THREE.SphereGeometry(1, 40, 28) : new THREE.SphereGeometry(1, 72, 48)), dotBall = keep(phone ? new THREE.SphereGeometry(1, 18, 12) : new THREE.SphereGeometry(1, 28, 18));
+  const bands = (() => { const g = keep(new THREE.RingGeometry(1.32, 2.3, phone ? 96 : 160, 1)), p = g.attributes.position, far = new Float32Array(p.count); for (let n = 0; n < p.count; n += 1) far[n] = Math.hypot(p.getX(n), p.getY(n)); g.setAttribute("far", new THREE.BufferAttribute(far, 1)); return g; })();
   // (Those of the giant with vast rings, world/exotic.js: from near its clouds to six times as far out as it is wide.)
-  const vastBands = (() => { const g = keep(new THREE.RingGeometry(1.45, 6.2, 220, 1)), p = g.attributes.position, far = new Float32Array(p.count); for (let n = 0; n < p.count; n += 1) far[n] = Math.hypot(p.getX(n), p.getY(n)); g.setAttribute("far", new THREE.BufferAttribute(far, 1)); return g; })();
+  const vastBands = (() => { const g = keep(new THREE.RingGeometry(1.45, 6.2, phone ? 128 : 220, 1)), p = g.attributes.position, far = new Float32Array(p.count); for (let n = 0; n < p.count; n += 1) far[n] = Math.hypot(p.getX(n), p.getY(n)); g.setAttribute("far", new THREE.BufferAttribute(far, 1)); return g; })();
   const BALL_V = "uniform vec3 sun; varying vec3 n, own, from; void main() { own = position; from = normalize(transpose(mat3(modelViewMatrix)) * sun); n = normalize(mat3(modelViewMatrix) * position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }";
   // The rings of one: `seed` makes their pattern; `hoop`: from where to where they go, in its own radii, and how thick they are.
   const BANDS = "uniform float seed; uniform vec3 hoop; float h1(float x) { return fract(sin(x * 91.7 + seed) * 4375.5); } float w1(float x) { float i = floor(x), f = fract(x); return mix(h1(i), h1(i + 1.), f * f * (3. - 2. * f)); } float band(float r) { if (r < hoop.x || r > hoop.y) return 0.; float a = .25 + .75 * w1(r * 34.) * w1(r * 9. + 3.) + .15 * w1(r * 110.); a *= smoothstep(hoop.x, hoop.x + .16, r) * (1. - smoothstep(hoop.y - .1, hoop.y - .02, r)); float gap = mix(hoop.x, hoop.y, .55 + .25 * h1(7.)); a *= 1. - .92 * smoothstep(.032, .012, abs(r - gap)); if (hoop.y > 3.) { a *= .30 + 1.15 * smoothstep(.22, .62, w1(r * 3.1 + 5.)); for (int n = 0; n < 6; n++) { float at = 1.95 + float(n) * .68 + .3 * h1(float(n) + 20.), half_ = .035 + .10 * h1(float(n) + 40.); a *= 1. - .97 * smoothstep(half_ + .02, half_, abs(r - at)); } a *= .55 + .8 * w1(r * 61.); } return clamp(a * hoop.z, 0., .92); }";
