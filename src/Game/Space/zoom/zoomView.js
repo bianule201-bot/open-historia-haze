@@ -308,6 +308,8 @@ export const createZoom = (box, { still = () => false, onTell = () => {}, onPick
   let went = lon; const goRound = () => { const twin = ball.twin ? ball : worlds.find((one) => one.twin && one.of === ball), by = went - lon; if (!twin || !by) return; const was = spotOf(ball); twin.turn += by; const is = spotOf(ball); now.x += is.x - was.x; now.y += is.y - was.y; };
   const inFront = (one, here, size) => { const a = spotOf(one), b = spotOf(ball); if (a.y >= b.y) return null; const at = seenAt(view(), W, H, a.x, a.y); return [(at.x - here.x) / size, (here.y - at.y) / size, one.size / ball.size]; };
 
+  // A press on the world itself, inside its disc on screen (not the space around it).
+  const onTheBall = (px, py) => { if (!ball) return false; const v = view(), to = spotOf(ball), at = seenAt(v, W, H, to.x, to.y), r = (ball.size / v.far) * at.k; return r > 0 && Math.hypot(px - at.x, at.y - py) <= r; };
   // Where on the world he is at a point of the picture is, { lng, lat }, or null beside it.
   const pointOn = (px, py) => { if (!ball) return null; const v = view(), to = spotOf(ball), at = seenAt(v, W, H, to.x, to.y), r = (ball.size / v.far) * at.k, x = (px - at.x) / r, y = (at.y - py) / r, d = x * x + y * y; if (d > 0.96) return null; const z = Math.sqrt(1 - d), c = Math.cos(tilt), s = Math.sin(tilt), up = y * c + z * s, out = z * c - y * s; return { lng: ((((lon + Math.atan2(x, out)) * 180) / Math.PI + 540) % 360 + 360) % 360 - 180, lat: (Math.asin(clamp(up, -1, 1)) * 180) / Math.PI }; };
   // (What he points at may be beside the world by then: it comes as near to that as it can, and never all at once.)
@@ -578,7 +580,7 @@ export const createZoom = (box, { still = () => false, onTell = () => {}, onPick
     if (event.button > 0 || event.target.closest?.("[data-own]")) return;
     box.setPointerCapture?.(event.pointerId); touching.set(event.pointerId, whereAt(event));
     if (touching.size >= 2) { const [a, b] = [...touching.values()]; pinch = { dist: Math.hypot(a[0] - b[0], a[1] - b[1]) }; hand = null; stopHere(); return; }
-    hand = { at: whereAt(event), moved: 0 };
+    const first = whereAt(event); hand = { at: first, moved: 0, onBall: onTheBall(first[0], first[1]) };
   };
   const move = (event) => {
     if (touching.has(event.pointerId)) touching.set(event.pointerId, whereAt(event));
@@ -590,7 +592,7 @@ export const createZoom = (box, { still = () => false, onTell = () => {}, onPick
     if (event.target.closest?.("[data-own]") && !hand) { pointer = null; return; } const at = whereAt(event); pointer = at; if (!hand) return; const dx = at[0] - hand.at[0], dy = at[1] - hand.at[1]; hand.moved += Math.hypot(dx, dy); if (hand.moved < 4) return; hand.at = at; stopHere(); turned = -1e9; aim = clamp(aim, now.l - 3, now.l + 3);
     const l = now.l, k = HALF_LENS / (H / 2);
     if (ball && l < ln(landing(ball.size) * 1.1)) { ground?.own.turn(dx, dy); }
-    else if (ball && l < ln(ball.size * 14 * (ball.type?.wide || 1))) { hand.spin = true; bound = false; asGround = false; letLoose(); spot = null; const turn = 1 / Math.max(60, (ball.size / Math.exp(l)) / k); lon -= dx * turn; tilt = clamp(tilt + dy * turn, -1.2, 1.35); }
+    else if (ball && hand.onBall && l < ln(ball.size * 14 * (ball.type?.wide || 1))) { hand.spin = true; bound = false; asGround = false; letLoose(); spot = null; const turn = 1 / Math.max(60, (ball.size / Math.exp(l)) / k); lon -= dx * turn; tilt = clamp(tilt + dy * turn, -1.2, 1.35); }
     // (A black hole is gone round as a world is: to every side of its disc, over it and under it.)
     else if (star.hole && l < ln(0.5)) { hand.spin = true; const turn = 1 / Math.max(60, holeSize(star, Math.exp(l), 1 / k, H) * 1.6); about.turn += dx * turn; about.tilt = clamp(about.tilt + dy * turn, -1.5 - star.rise, 1.5 - star.rise); }
     else if (l < dl.pick) { pan.x = clamp(pan.x - dx * k, -0.5, 0.5); pan.y = clamp(pan.y + (dy * k) / C, -0.5, 0.5); now.x -= dx * k * Math.exp(l); now.y += ((dy * k) / C) * Math.exp(l); }

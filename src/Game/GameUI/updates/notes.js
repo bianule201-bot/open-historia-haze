@@ -53,6 +53,18 @@ import { RELEASES } from "./notesReleases.js";
 // The updates since the notice existed, newest first (new ones at the top); with the past (notesPast.js) they
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
+  // The Space map's hand: a world turns only under a touch on the world itself (Space/zoom/zoomView.js).
+  {
+    id: "2027-01-planet-turns-by-touch",
+    kind: "minor",
+    date: "2027-01-02",
+    banners: [{
+      title: "A planet turns only when you touch it",
+      items: [
+        "On the Space map, drag on a planet to turn it. Dragging the empty space around it no longer turns it.",
+      ],
+    }],
+  },
   // The Space map on a phone: the way back stands under the path, and a world's borders stay on it at close zoom (Space/seat/seat.css, spaceMap.css, Space/zoom/zoomView.js).
   {
     id: "2027-01-space-map-phone-fixes",
@@ -177,7 +189,57 @@ const NEW_UPDATES = [
         "In Space mode, you can now use two fingers to zoom in and out.",
         "On a phone, the map panels now have a minus button. Press it to fold the panel to a small strip above the bottom bar, and press the strip to open it again.",
         "The Space card, the Space buttons, and the Countries and Research pages now fit a phone screen without going off it.",
-        "The app can now install a new build over the old one and keep your saves. This build needs one fresh install; after that, updates install in place.",
+        "The app can now install a new build over the old one and keep your saves. This build needs one fresh install; after that, updates install in place."
+      ],
+    }],
+  },
+  // runtime/nature/, GameUI/people/Nature.jsx
+  {
+    id: "2027-01-what-people-are-like",
+    kind: "major",
+    date: "2027-01-01",
+    banners: [{
+      theme: "bornWith",
+      title: "Everybody has traits",
+      lead: "In a new game everybody has five numbers they were born with and a trait that life gave them: you, your family, whoever you know, leaders and governors.",
+      sections: [
+        { heading: "Born with", icon: "people", items: ["Mind, Looks, Body, Health and Reflexes, each from 1 to 10. From 7 up it has a name, such as Genius or Ironblood, and it helps. Nothing under 7 costs anything.", "A child gets half of each number from each parent. Press a number to see which half came from whom."] },
+        { heading: "Made by life", icon: "flame", items: ["Ambitious, Loyal, Brave, Ruthless, Greedy, Kind, Suspicious or Hot-headed.", "Press a trait to see what it does.", "Not doing anything yet: Brave, Kind, Suspicious, Hot-headed and the number for Reflexes. Body only helps your own Fitness so far."] },
+        { heading: "Who you give a job", icon: "coins", items: ["A company grows faster under a clever boss, and a colony's research goes quicker under a clever governor.", "Somebody Greedy makes you more money, and keeps a little of it."] },
+        { heading: "Change what you like", icon: "gear", items: ["Every number and trait can be changed by hand, on anybody's page and under Body and looks on your own. Undo takes it back.", "How good-looking you are is now your Looks: one number in one place.", "How much each one does is on the Rules & AI page, under What people are like."] },
+        { heading: "A calmer page", icon: "eye", items: ["Somebody's page shows less at once: who they are, what they are like, what they want and how you two get on. Press a line to open the rest."] },
+      ],
+    }],
+  },
+  // runtime/family/bornLook.js, SceneMaker/js/people/takesAfter.js.
+  {
+    id: "2027-01-children-take-after",
+    kind: "minor",
+    date: "2027-01-01",
+    banners: [{
+      title: "Children take after their parents",
+      items: [
+        "A child's face, skin, hair, eyes and height now come from both parents. Two white parents have a white child, and the child of a white and a black parent is in between. Brothers and sisters look related, but not the same.",
+        "It is the same with any other race: horns, ears, tails and wings are passed on whole, smaller or not at all, and so is the colour of the skin.",
+        "Hair and eyes can skip a generation, where the game knows the grandparents. A secret child takes after the real father.",
+        "The family tree says how somebody looks and what they are, such as half Liss, and so does the tag after their name.",
+        "Whoever you made a look for, and whoever you are or were with, keeps the face they have.",
+      ],
+    }],
+  },
+  // SceneMaker/js/page/carry.js, parts/on-part.js
+  {
+    id: "2027-01-parts-go-anywhere",
+    kind: "minor",
+    date: "2027-01-01",
+    banners: [{
+      title: "Parts go anywhere in the Editor",
+      items: [
+        "Drag any part onto the body, or press it in the list and drag it afterwards. It goes wherever you let it go: there is no list of places it has to keep to.",
+        "Parts stand on other parts too, such as horns on a wing, a gem on a horn or a hand on something you drew.",
+        "Any part can be one or one on each side, anywhere, also on the chin, down the back and on an arm you added.",
+        "Take off a head, an arm or a leg, and what stood there moves to what is left of it instead of hanging in the air.",
+        "Parts can be far smaller and far bigger than before, and somebody can wear up to 200 of each sort.",
       ],
     }],
   },
